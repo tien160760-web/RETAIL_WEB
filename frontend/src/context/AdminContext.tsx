@@ -8,8 +8,6 @@ import {
 } from '../config/api';
 import {
   BRANCHES,
-  INITIAL_CATALOG_CATEGORIES,
-  INITIAL_CATALOG_PRODUCTS,
   INITIAL_SUPPLIERS,
   ROLES,
 } from '../data/mockDashboardData';
@@ -100,6 +98,8 @@ interface AdminContextValue {
 
   products: CatalogProduct[];
   isLoadingProducts: boolean;
+  productsError: string | null;
+  categoriesError: string | null;
   addProduct: (input: Omit<CatalogProduct, 'id'>) => CatalogProduct;
   updateProduct: (id: string, input: Omit<CatalogProduct, 'id'>) => void;
   deleteProduct: (id: string) => void;
@@ -208,34 +208,18 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     INITIAL_STAFF_ACCOUNTS
   );
 
-  // Start at Login screen by default so Admin login flow (UC02) is immediately accessible
-  const [currentUser, setCurrentUser] = useState<StaffAccount | null>(() => {
-    try {
-      const savedEmail = sessionStorage.getItem('retail_admin_email');
-      if (savedEmail) {
-        const found = INITIAL_STAFF_ACCOUNTS.find(
-          (s) => s.email === savedEmail && s.isActive
-        );
-        if (found) return found;
-      }
-    } catch {
-      // ignore storage error
-    }
-    return null;
-  });
+  // Không dùng dữ liệu mock để khởi tạo phiên đăng nhập; chỉ xác thực qua Backend (/api/v1/auth/me)
+  const [currentUser, setCurrentUser] = useState<StaffAccount | null>(null);
 
-  const [role, setRoleState] = useState<UserRole>(currentUser?.role ?? 'ADMIN');
-  const [selectedBranchId, setSelectedBranchIdState] = useState<BranchId>(
-    currentUser?.branchId ?? 'all'
-  );
+  const [role, setRoleState] = useState<UserRole>('ADMIN');
+  const [selectedBranchId, setSelectedBranchIdState] = useState<BranchId>('all');
   const [quickSearch, setQuickSearch] = useState('');
 
-  const [categories, setCategories] = useState<CatalogCategory[]>(
-    INITIAL_CATALOG_CATEGORIES
-  );
-  const [products, setProducts] = useState<CatalogProduct[]>(
-    INITIAL_CATALOG_PRODUCTS
-  );
+  // Không dùng dữ liệu mock cho danh mục và sản phẩm; luôn lấy từ API thật
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [productsError, setProductsError] = useState<string | null>(null);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [vouchers, setVouchers] = useState<VoucherItem[]>(INITIAL_VOUCHERS);
   const [suppliers, setSuppliers] = useState<SupplierItem[]>(INITIAL_SUPPLIERS);
 
@@ -336,7 +320,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setRoleState(primaryRole);
       setSelectedBranchIdState(verifiedUser.branchId ?? 'all');
     } catch {
-      // keep existing session if backend unreachable
+      // Không fallback phiên mock nếu không thể xác thực với Backend
+      setCurrentUser(null);
+      setApiConnected(false);
     } finally {
       setIsAuthChecking(false);
     }
@@ -348,9 +334,18 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   const syncFromBackend = async () => {
     setIsLoadingProducts(true);
+    setProductsError(null);
+    setCategoriesError(null);
     try {
       const healthRes = await apiRequest('/health', {}, true);
-      if (!healthRes.ok) return;
+      if (!healthRes.ok) {
+        setApiConnected(false);
+        setCategories([]);
+        setProducts([]);
+        setCategoriesError('Không thể kết nối tới Backend API để tải danh mục.');
+        setProductsError('Không thể kết nối tới Backend API để tải danh sách sản phẩm.');
+        return;
+      }
       setApiConnected(true);
 
       const hasToken = Boolean(getStoredToken());
@@ -361,12 +356,26 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         apiRequest<CatalogProduct[]>(productsEndpoint, {}, true),
       ]);
 
-      if (catRes.ok && Array.isArray(catRes.data) && catRes.data.length > 0) {
+      if (catRes.ok && Array.isArray(catRes.data)) {
         setCategories(catRes.data);
+      } else {
+        setCategories([]);
+        setCategoriesError(
+          !catRes.ok
+            ? catRes.error.message
+            : 'Dữ liệu danh mục trả về từ API không hợp lệ.'
+        );
       }
 
       if (prodRes.ok && Array.isArray(prodRes.data)) {
         setProducts(prodRes.data);
+      } else {
+        setProducts([]);
+        setProductsError(
+          !prodRes.ok
+            ? prodRes.error.message
+            : 'Dữ liệu sản phẩm trả về từ API không hợp lệ.'
+        );
       }
 
       if (hasToken) {
@@ -376,16 +385,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         }
 
         const staffRes = await apiRequest<StaffAccount[]>('/staff', {}, true);
-        if (
-          staffRes.ok &&
-          Array.isArray(staffRes.data) &&
-          staffRes.data.length > 0
-        ) {
+        if (staffRes.ok && Array.isArray(staffRes.data)) {
           setStaffAccounts(staffRes.data);
         }
       }
     } catch {
       setApiConnected(false);
+      setCategories([]);
+      setProducts([]);
+      setCategoriesError(
+        'Lỗi kết nối tới máy chủ Backend. Không thể tải danh mục sản phẩm.'
+      );
+      setProductsError(
+        'Lỗi kết nối tới máy chủ Backend. Vui lòng kiểm tra server và bấm Thử lại.'
+      );
     } finally {
       setIsLoadingProducts(false);
     }
@@ -495,7 +508,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setSelectedBranchIdState(loggedAccount.branchId ?? 'all');
       return { ok: true };
     } catch {
-      return login(email, password);
+      setApiConnected(false);
+      return {
+        ok: false,
+        error:
+          'Không thể kết nối tới máy chủ Backend để xác thực đăng nhập. Vui lòng kiểm tra server và thử lại.',
+      };
     }
   };
 
@@ -534,7 +552,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setApiConnected(true);
       return { ok: true };
     } catch {
-      return { ok: true };
+      setApiConnected(false);
+      return {
+        ok: false,
+        error:
+          'Không thể kết nối tới máy chủ Backend để đăng ký tài khoản. Vui lòng kiểm tra server và thử lại.',
+      };
     }
   };
 
@@ -919,11 +942,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       }
       return { ok: true, data: res.data };
     } catch {
-      const localMatch = products.find((p) => p.id === id);
-      if (localMatch) return { ok: true, data: localMatch };
       return {
         ok: false,
-        error: 'Không thể nạp chi tiết sản phẩm từ Backend.',
+        error:
+          'Không thể kết nối tới máy chủ Backend để nạp chi tiết sản phẩm theo ID.',
       };
     }
   };
@@ -1534,6 +1556,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     deleteCategory,
     products,
     isLoadingProducts,
+    productsError,
+    categoriesError,
     addProduct,
     updateProduct,
     deleteProduct,

@@ -106,6 +106,10 @@ export function CatalogPage({
     updateCategory,
     deleteCategory,
     products,
+    isLoadingProducts,
+    productsError,
+    categoriesError,
+    refreshProducts,
     createProductAsync,
     updateProductAsync,
     deleteProductAsync,
@@ -940,7 +944,38 @@ export function CatalogPage({
 
         {/* Content: Products or Categories */}
         {mainView === 'products' ? (
-          displayMode === 'table' ? (
+          isLoadingProducts ? (
+            <div className="px-6 py-16 flex flex-col items-center justify-center text-center gap-2.5">
+              <Loader2 className="w-6 h-6 text-[#2563EB] animate-spin" />
+              <p className="text-[13.5px] font-semibold text-[#18181B]">
+                Đang tải danh sách sản phẩm từ Backend API...
+              </p>
+              <p className="text-[12px] text-[#71717A]">
+                Vui lòng chờ trong giây lát
+              </p>
+            </div>
+          ) : productsError ? (
+            <div className="px-6 py-14 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-11 h-11 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] flex items-center justify-center">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[14px] font-bold text-[#991B1B]">
+                  Không thể tải danh sách sản phẩm từ API
+                </p>
+                <p className="text-[12.5px] text-[#52525B] mt-1 max-w-[460px]">
+                  {productsError}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshProducts()}
+                className="h-[34px] px-4 rounded-[8px] bg-[#18181B] hover:bg-[#27272A] text-white text-[12.5px] font-semibold cursor-pointer"
+              >
+                Thử tải lại
+              </button>
+            </div>
+          ) : displayMode === 'table' ? (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left min-w-[820px]">
                 <thead>
@@ -1221,7 +1256,21 @@ export function CatalogPage({
             </div>
           ) : (
             /* Card Grid View with Mini Thumbnail Strip + Color/Size Chips */
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            filteredProducts.length === 0 ? (
+              <div className="px-6 py-14 text-center">
+                <p className="text-[14px] font-semibold text-[#18181B]">
+                  {products.length === 0
+                    ? 'Chưa có sản phẩm nào trong cơ sở dữ liệu'
+                    : 'Không tìm thấy sản phẩm phù hợp với bộ lọc'}
+                </p>
+                <p className="text-[12.5px] text-[#71717A] mt-1">
+                  {products.length === 0
+                    ? 'Bấm "Thêm sản phẩm mới" để tạo sản phẩm đầu tiên.'
+                    : 'Thử thay đổi từ khóa tìm kiếm hoặc chọn danh mục khác.'}
+                </p>
+              </div>
+            ) : (
+              <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filteredProducts.map((product) => {
                 const album =
                   product.images && product.images.length > 0
@@ -1341,11 +1390,50 @@ export function CatalogPage({
                   </div>
                 );
               })}
-            </div>
+              </div>
+            )
           )
         ) : (
           /* Categories View */
-          <div className="overflow-x-auto">
+          isLoadingProducts ? (
+            <div className="px-6 py-16 flex flex-col items-center justify-center text-center gap-2.5">
+              <Loader2 className="w-6 h-6 text-[#2563EB] animate-spin" />
+              <p className="text-[13.5px] font-semibold text-[#18181B]">
+                Đang tải danh mục ngành hàng từ Backend API...
+              </p>
+            </div>
+          ) : categoriesError ? (
+            <div className="px-6 py-14 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-11 h-11 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] flex items-center justify-center">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[14px] font-bold text-[#991B1B]">
+                  Không thể tải danh mục từ API
+                </p>
+                <p className="text-[12.5px] text-[#52525B] mt-1 max-w-[460px]">
+                  {categoriesError}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshProducts()}
+                className="h-[34px] px-4 rounded-[8px] bg-[#18181B] hover:bg-[#27272A] text-white text-[12.5px] font-semibold cursor-pointer"
+              >
+                Thử tải lại
+              </button>
+            </div>
+          ) : categories.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <p className="text-[14px] font-semibold text-[#18181B]">
+                Chưa có danh mục nào trong cơ sở dữ liệu
+              </p>
+              <p className="text-[12.5px] text-[#71717A] mt-1">
+                Bấm &ldquo;Thêm danh mục&rdquo; để tạo danh mục sản phẩm mới.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left min-w-[600px]">
               <thead>
                 <tr className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[#71717A] h-[40px]">
@@ -1410,7 +1498,8 @@ export function CatalogPage({
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          )
         )}
 
         {/* Table Footer */}
