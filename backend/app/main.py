@@ -5,6 +5,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.endpoints.auth import router as auth_router
 
+from app.api.v1.endpoints import catalog
 from app.core.exceptions import AppException
 from app.core.exception_handlers import (
     app_exception_handler,
@@ -60,6 +61,8 @@ app.include_router(
     prefix="/api/v1"
 )
 
+app.include_router(catalog.router, prefix="/api/v1")
+app.include_router(catalog.admin_router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 def health_check():
