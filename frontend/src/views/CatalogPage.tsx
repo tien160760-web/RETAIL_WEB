@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+'use client';
+
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Edit3,
+  Eye,
+  EyeOff,
   FolderPlus,
   ImagePlus,
   LayoutGrid,
@@ -22,7 +26,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useAdminContext } from '../context/AdminContext';
+import { slugifyVietnamese, useAdminContext } from '../context/AdminContext';
 import {
   CatalogCategory,
   CatalogProduct,
@@ -97,14 +101,12 @@ export function CatalogPage({
 }: {
   routeAction?: 'create' | 'edit';
 } = {}) {
-  const navigate = useNavigate();
-  const params = useParams<{ id?: string }>();
+  const router = useRouter();
+  const params = useParams<{ id?: string | string[] }>();
+  const editProductId = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const {
     currentUser,
     categories,
-    addCategory,
-    updateCategory,
-    deleteCategory,
     products,
     isLoadingProducts,
     productsError,
@@ -112,7 +114,7 @@ export function CatalogPage({
     refreshProducts,
     createProductAsync,
     updateProductAsync,
-    deleteProductAsync,
+    toggleProductActiveAsync,
     fetchAdminProductById,
   } = useAdminContext();
 
@@ -138,9 +140,13 @@ export function CatalogPage({
   const [editingProduct, setEditingProduct] = useState<CatalogProduct | null>(null);
 
   const [name, setName] = useState('');
-  const [categoryId, setCategoryId] = useState(categories[0]?.id ?? 'ao-thun');
+  const [slug, setSlug] = useState('');
+  const [isSlugTouched, setIsSlugTouched] = useState(false);
+  const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '');
   const [isAddingInlineCat, setIsAddingInlineCat] = useState(false);
   const [inlineCatName, setInlineCatName] = useState('');
+  const [isCreatingInlineCat, setIsCreatingInlineCat] = useState(false);
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'active' | 'hidden'>('active');
 
@@ -258,7 +264,9 @@ export function CatalogPage({
 
     setEditingProduct(null);
     setName('');
-    setCategoryId(categories[0]?.id ?? 'ao-thun');
+    setSlug('');
+    setIsSlugTouched(false);
+    setCategoryId(categories[0]?.id ?? '');
     setIsAddingInlineCat(false);
     setInlineCatName('');
     setDescription('');
@@ -294,6 +302,8 @@ export function CatalogPage({
 
     setEditingProduct(product);
     setName(product.name);
+    setSlug(product.slug ?? slugifyVietnamese(product.name));
+    setIsSlugTouched(true);
     setCategoryId(product.categoryId);
     setIsAddingInlineCat(false);
     setInlineCatName('');
@@ -321,7 +331,7 @@ export function CatalogPage({
   const closeProductModal = () => {
     setIsModalOpen(false);
     if (routeAction) {
-      navigate('/products', { replace: true });
+      router.replace('/products');
     }
   };
 
@@ -331,17 +341,17 @@ export function CatalogPage({
     if (!canManageCatalog) return;
     if (routeAction === 'create') {
       openCreateModal();
-    } else if (routeAction === 'edit' && params.id) {
+    } else if (routeAction === 'edit' && editProductId) {
       let cancelled = false;
       const loadById = async () => {
         setIsLoadingEditProduct(true);
         setBannerErr(null);
-        const res = await fetchAdminProductById(params.id!);
+        const res = await fetchAdminProductById(editProductId);
         if (cancelled) return;
         setIsLoadingEditProduct(false);
         if (!res.ok) {
           setBannerErr(res.error);
-          navigate('/products', { replace: true });
+          router.replace('/products');
           return;
         }
         openEditModal(res.data);
@@ -351,7 +361,7 @@ export function CatalogPage({
         cancelled = true;
       };
     }
-  }, [routeAction, params.id, canManageCatalog]);
+  }, [routeAction, editProductId, canManageCatalog]);
 
   // Multi-file upload handler
   const handleFilesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -510,29 +520,21 @@ export function CatalogPage({
     );
   };
 
-  const handleQuickAddCategoryInModal = () => {
-    const clean = inlineCatName.trim();
-    if (!clean) {
-      setFormErr('Vui lòng nhập tên danh mục mới.');
+  const handleToggleVisibility = async (product: CatalogProduct) => {
+    const nextActive = !product.isActive;
+    setTogglingProductId(product.id);
+    setBannerErr(null);
+    const res = await toggleProductActiveAsync(product.id, nextActive);
+    setTogglingProductId(null);
+    if (!res.ok) {
+      setBannerErr(res.error);
       return;
     }
-    const exists = categories.find(
-      (c) => c.name.toLowerCase() === clean.toLowerCase()
+    showToast(
+      nextActive
+        ? `Đã hiển thị công khai sản phẩm "${res.data.name}" (ID: #${res.data.id}).`
+        : `Đã ẩn sản phẩm "${res.data.name}" (ID: #${res.data.id}) khỏi cửa hàng khách hàng.`
     );
-    if (exists) {
-      setCategoryId(exists.id);
-      setIsAddingInlineCat(false);
-      setInlineCatName('');
-      return;
-    }
-    const created = addCategory({
-      name: clean,
-      description: `Danh mục ngành hàng ${clean}`,
-    });
-    setCategoryId(created.id);
-    setIsAddingInlineCat(false);
-    setInlineCatName('');
-    setFormErr(null);
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -568,21 +570,10 @@ export function CatalogPage({
       }
     }
 
-    let finalCategoryId = categoryId;
-    if (isAddingInlineCat && inlineCatName.trim()) {
-      const cleanCat = inlineCatName.trim();
-      const existing = categories.find(
-        (c) => c.name.toLowerCase() === cleanCat.toLowerCase()
-      );
-      if (existing) {
-        finalCategoryId = existing.id;
-      } else {
-        const created = addCategory({
-          name: cleanCat,
-          description: `Danh mục ngành hàng ${cleanCat}`,
-        });
-        finalCategoryId = created.id;
-      }
+    const finalCategoryId = categoryId;
+    if (!finalCategoryId) {
+      setFormErr('Vui lòng chọn một danh mục ngành hàng hợp lệ từ Backend.');
+      return;
     }
 
     const coverImage = images[0] ?? '';
@@ -590,6 +581,7 @@ export function CatalogPage({
 
     const payload: Omit<CatalogProduct, 'id'> = {
       name: cleanName,
+      slug: (slug.trim() || slugifyVietnamese(cleanName)).toLowerCase(),
       categoryId: finalCategoryId,
       basePrice: minPrice,
       description:
@@ -648,49 +640,13 @@ export function CatalogPage({
     setIsCatModalOpen(true);
   };
 
-  const handleSaveCategory = (e: React.FormEvent) => {
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCatErr(null);
-    const clean = catName.trim();
-    if (!clean) {
-      setCatErr('Tên danh mục không được để trống.');
-      return;
-    }
-    const duplicate = categories.some(
-      (c) =>
-        c.name.toLowerCase() === clean.toLowerCase() &&
-        c.id !== editingCat?.id
-    );
-    if (duplicate) {
-      setCatErr(`Danh mục "${clean}" đã tồn tại.`);
-      return;
-    }
-
-    if (editingCat) {
-      updateCategory(editingCat.id, {
-        name: clean,
-        description: catDesc.trim() || `Nhóm sản phẩm ${clean}`,
-      });
-      showToast(`Đã cập nhật danh mục "${clean}".`);
-    } else {
-      addCategory({
-        name: clean,
-        description: catDesc.trim() || `Nhóm sản phẩm ${clean}`,
-      });
-      showToast(`Đã thêm danh mục mới "${clean}".`);
-    }
-    setIsCatModalOpen(false);
+    setCatErr('API Backend Issue #12 hiện chỉ hỗ trợ đọc danh mục (GET /api/v1/admin/categories).');
   };
 
-  const handleDeleteCategory = (cat: CatalogCategory) => {
-    const ok = deleteCategory(cat.id);
-    if (!ok) {
-      setBannerErr(
-        `Không thể xóa danh mục "${cat.name}" vì đang có sản phẩm thuộc danh mục này.`
-      );
-      return;
-    }
-    showToast(`Đã xóa danh mục "${cat.name}".`);
+  const handleDeleteCategory = (_cat: CatalogCategory) => {
+    setBannerErr('API Backend Issue #12 hiện chưa hỗ trợ xóa danh mục.');
   };
 
   const getCategoryName = (catId: string) =>
@@ -734,7 +690,7 @@ export function CatalogPage({
 
             <button
               type="button"
-              onClick={() => navigate('/products/new')}
+              onClick={() => router.push('/products/new')}
               className="h-[36px] px-4 rounded-[8px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13px] font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -1026,9 +982,8 @@ export function CatalogPage({
                       const isExpanded = expandedProductId === product.id;
 
                       return (
-                        <>
+                        <Fragment key={product.id}>
                           <tr
-                            key={product.id}
                             className="group hover:bg-[#FAFAFA] transition-colors h-[74px]"
                           >
                             {/* Album Thumbnail Stack + Title */}
@@ -1158,7 +1113,7 @@ export function CatalogPage({
                                 <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => navigate(`/products/${product.id}/edit`)}
+                                    onClick={() => router.push(`/products/${product.id}/edit`)}
                                     className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[12px] font-medium text-[#18181B] inline-flex items-center gap-1 transition-colors cursor-pointer"
                                   >
                                     <Edit3 className="w-3.5 h-3.5 text-[#52525B]" />
@@ -1166,11 +1121,29 @@ export function CatalogPage({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => setConfirmDeleteProduct(product)}
-                                    className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[12px] font-medium text-[#52525B] hover:text-[#DC2626] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                    disabled={togglingProductId === product.id}
+                                    onClick={() => void handleToggleVisibility(product)}
+                                    className={`h-[30px] px-2.5 rounded-[7px] border bg-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                                      product.isActive
+                                        ? 'border-[#E4E4E7] hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[#52525B] hover:text-[#DC2626]'
+                                        : 'border-[#BBF7D0] hover:bg-[#F0FDF4] text-[#15803D]'
+                                    }`}
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Xóa</span>
+                                    {product.isActive ? (
+                                      <>
+                                        <EyeOff className="w-3.5 h-3.5" />
+                                        <span>
+                                          {togglingProductId === product.id ? 'Đang ẩn...' : 'Ẩn'}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="w-3.5 h-3.5" />
+                                        <span>
+                                          {togglingProductId === product.id ? 'Đang hiện...' : 'Hiện'}
+                                        </span>
+                                      </>
+                                    )}
                                   </button>
                                 </div>
                               ) : (
@@ -1247,7 +1220,7 @@ export function CatalogPage({
                               </td>
                             </tr>
                           )}
-                        </>
+                        </Fragment>
                       );
                     })
                   )}
@@ -1368,17 +1341,26 @@ export function CatalogPage({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => navigate(`/products/${product.id}/edit`)}
+                            onClick={() => router.push(`/products/${product.id}/edit`)}
                             className="h-[28px] px-2.5 rounded-[6px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[11.5px] font-medium text-[#18181B] cursor-pointer"
                           >
                             Sửa
                           </button>
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteProduct(product)}
-                            className="h-[28px] px-2 rounded-[6px] border border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:text-[#DC2626] text-[11.5px] text-[#71717A] cursor-pointer"
+                            disabled={togglingProductId === product.id}
+                            onClick={() => void handleToggleVisibility(product)}
+                            className={`h-[28px] px-2 rounded-[6px] border bg-white text-[11.5px] font-medium cursor-pointer disabled:opacity-50 ${
+                              product.isActive
+                                ? 'border-[#E4E4E7] hover:bg-[#FEF2F2] hover:text-[#DC2626] text-[#71717A]'
+                                : 'border-[#BBF7D0] hover:bg-[#F0FDF4] text-[#15803D]'
+                            }`}
                           >
-                            Xóa
+                            {togglingProductId === product.id
+                              ? '...'
+                              : product.isActive
+                                ? 'Ẩn'
+                                : 'Hiện'}
                           </button>
                         </div>
                       ) : (
@@ -1550,12 +1532,15 @@ export function CatalogPage({
                 disabled={isDeletingProduct}
                 onClick={async () => {
                   setIsDeletingProduct(true);
-                  const res = await deleteProductAsync(confirmDeleteProduct.id);
+                  const res = await toggleProductActiveAsync(
+                    confirmDeleteProduct.id,
+                    false
+                  );
                   setIsDeletingProduct(false);
                   if (!res.ok) {
-                    setBannerErr(res.error ?? 'Không thể xóa sản phẩm.');
+                    setBannerErr(res.error ?? 'Không thể ẩn sản phẩm.');
                   } else {
-                    showToast(`Đã xóa sản phẩm "${confirmDeleteProduct.name}".`);
+                    showToast(`Đã ẩn sản phẩm "${confirmDeleteProduct.name}".`);
                   }
                   setConfirmDeleteProduct(null);
                 }}
@@ -1749,7 +1734,7 @@ export function CatalogPage({
                   2. Thông tin cơ bản
                 </label>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
                     <label className="block text-[12px] font-semibold text-[#18181B] mb-1">
                       Tên sản phẩm *
@@ -1757,56 +1742,53 @@ export function CatalogPage({
                     <input
                       type="text"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="VD: Áo Polo Nam Coolmate, Giày Nike Air..."
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setName(nextName);
+                        if (!isSlugTouched) {
+                          setSlug(slugifyVietnamese(nextName));
+                        }
+                      }}
+                      placeholder="VD: Điện thoại demo công khai..."
                       className="w-full h-[38px] rounded-[8px] border border-[#E4E4E7] bg-white px-3 text-[13px] outline-none focus:border-[#2563EB]"
                     />
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[12px] font-semibold text-[#18181B]">
-                        Danh mục ngành hàng *
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingInlineCat((prev) => !prev)}
-                        className="text-[11.5px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                      >
-                        {isAddingInlineCat ? '← Chọn có sẵn' : '+ Tạo danh mục mới'}
-                      </button>
-                    </div>
+                    <label className="block text-[12px] font-semibold text-[#18181B] mb-1">
+                      Slug (URL) *
+                    </label>
+                    <input
+                      type="text"
+                      value={slug}
+                      onChange={(e) => {
+                        setIsSlugTouched(true);
+                        setSlug(e.target.value.toLowerCase());
+                      }}
+                      placeholder="vd: dien-thoai-demo"
+                      className="w-full h-[38px] rounded-[8px] border border-[#E4E4E7] bg-white px-3 text-[12.5px] font-mono outline-none focus:border-[#2563EB]"
+                    />
+                  </div>
 
-                    {!isAddingInlineCat ? (
-                      <select
-                        value={categoryId}
-                        onChange={(e) => setCategoryId(e.target.value)}
-                        className="w-full h-[38px] rounded-[8px] border border-[#E4E4E7] bg-white px-2.5 text-[13px] outline-none focus:border-[#2563EB]"
-                      >
-                        {categories.map((c) => (
+                  <div>
+                    <label className="block text-[12px] font-semibold text-[#18181B] mb-1">
+                      Danh mục ngành hàng *
+                    </label>
+                    <select
+                      value={categoryId}
+                      onChange={(e) => setCategoryId(e.target.value)}
+                      className="w-full h-[38px] rounded-[8px] border border-[#E4E4E7] bg-white px-2.5 text-[13px] outline-none focus:border-[#2563EB]"
+                    >
+                      {categories.length === 0 ? (
+                        <option value="">-- Chưa có danh mục --</option>
+                      ) : (
+                        categories.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name}
                           </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={inlineCatName}
-                          onChange={(e) => setInlineCatName(e.target.value)}
-                          placeholder="Tên ngành hàng mới..."
-                          className="flex-1 h-[38px] rounded-[8px] border border-[#2563EB] bg-white px-2.5 text-[12.5px] outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleQuickAddCategoryInModal}
-                          className="h-[38px] px-3 rounded-[8px] bg-[#2563EB] text-white text-[12px] font-semibold cursor-pointer"
-                        >
-                          Lưu
-                        </button>
-                      </div>
-                    )}
+                        ))
+                      )}
+                    </select>
                   </div>
                 </div>
 

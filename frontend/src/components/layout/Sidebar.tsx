@@ -1,17 +1,18 @@
-import { NavLink } from 'react-router-dom';
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
-  Building2,
   ChevronLeft,
   ChevronRight,
   Package,
+  PlusCircle,
   ShieldCheck,
   Store,
-  Users,
   X,
 } from 'lucide-react';
 import { useAdminContext } from '../../context/AdminContext';
-import { ROLES } from '../../data/mockDashboardData';
-import { UserRole } from '../../types/dashboard';
+import { ROLE_LABELS, UserRole } from '../../types/dashboard';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -25,8 +26,9 @@ interface MenuItemDef {
   label: string;
   path: string;
   icon: React.ComponentType<{ className?: string }>;
-  count: number;
+  count?: number;
   allowedRoles: UserRole[];
+  exact?: boolean;
 }
 
 export function Sidebar({
@@ -35,35 +37,28 @@ export function Sidebar({
   onToggleCollapse,
   onCloseMobile,
 }: SidebarProps) {
-  const { currentUser, products, suppliers, staffAccounts } = useAdminContext();
+  const pathname = usePathname();
+  const { currentUser, products } = useAdminContext();
   const currentRole: UserRole = currentUser?.role ?? 'SALES_STAFF';
-  const roleLabel =
-    ROLES.find((r) => r.id === currentRole)?.shortLabel ?? currentRole;
+  const roleLabel = ROLE_LABELS[currentRole] ?? currentRole;
 
   const allNavItems: MenuItemDef[] = [
     {
       id: 'products',
-      label: currentRole === 'ADMIN' ? 'Sản phẩm & Danh mục' : 'Tra cứu Sản phẩm',
+      label: currentRole === 'ADMIN' ? 'Danh sách Sản phẩm' : 'Tra cứu Sản phẩm',
       path: '/products',
       icon: Package,
       count: products.length,
       allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF', 'SALES_STAFF'],
+      exact: true,
     },
     {
-      id: 'suppliers',
-      label: 'Nhà cung cấp',
-      path: '/suppliers',
-      icon: Building2,
-      count: suppliers.length,
-      allowedRoles: ['ADMIN', 'BRANCH_MANAGER'],
-    },
-    {
-      id: 'staff',
-      label: 'Quản lý Nhân viên',
-      path: '/staff',
-      icon: Users,
-      count: staffAccounts.length,
+      id: 'products-new',
+      label: 'Thêm Sản phẩm mới',
+      path: '/products/new',
+      icon: PlusCircle,
       allowedRoles: ['ADMIN'],
+      exact: true,
     },
   ];
 
@@ -76,7 +71,7 @@ export function Sidebar({
       {!isCompact && (
         <div className="px-3 mb-2.5">
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#71717A]">
-            Danh mục quản lý
+            Quản trị Sản phẩm
           </p>
           <p className="text-[11px] text-[#2563EB] font-medium flex items-center gap-1 mt-0.5">
             <ShieldCheck className="w-3 h-3 shrink-0" />
@@ -87,51 +82,54 @@ export function Sidebar({
 
       {visibleNavItems.map((item) => {
         const Icon = item.icon;
+        const isActive = item.exact
+          ? pathname === item.path
+          : pathname === item.path || pathname.startsWith(`${item.path}/`);
         return (
-          <NavLink
+          <Link
             key={item.id}
-            to={item.path}
+            href={item.path}
             onClick={onSelect}
-            title={isCompact ? `${item.label} (${item.count})` : undefined}
-            className={({ isActive }) =>
-              `group relative w-full h-[40px] rounded-[8px] flex items-center justify-between text-[13px] transition-all ${
-                isCompact ? 'justify-center px-0' : 'px-3'
-              } ${
-                isActive
-                  ? 'bg-[#F4F4F5] text-[#09090B] font-semibold shadow-[inset_0_0_0_1px_#E4E4E7]'
-                  : 'text-[#52525B] font-medium hover:bg-[#F4F4F5]/60 hover:text-[#09090B]'
-              }`
+            title={
+              isCompact
+                ? item.count != null
+                  ? `${item.label} (${item.count})`
+                  : item.label
+                : undefined
             }
+            className={`group relative w-full h-[40px] rounded-[8px] flex items-center justify-between text-[13px] transition-all ${
+              isCompact ? 'justify-center px-0' : 'px-3'
+            } ${
+              isActive
+                ? 'bg-[#F4F4F5] text-[#09090B] font-semibold shadow-[inset_0_0_0_1px_#E4E4E7]'
+                : 'text-[#52525B] font-medium hover:bg-[#F4F4F5]/60 hover:text-[#09090B]'
+            }`}
           >
-            {({ isActive }) => (
-              <>
-                {isActive && !isCompact && (
-                  <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#2563EB]" />
-                )}
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 transition-colors ${
-                      isActive
-                        ? 'text-[#2563EB]'
-                        : 'text-[#71717A] group-hover:text-[#18181B]'
-                    }`}
-                  />
-                  {!isCompact && <span className="truncate">{item.label}</span>}
-                </div>
-                {!isCompact && (
-                  <span
-                    className={`ml-2 px-1.5 py-0.5 rounded-[5px] text-[11px] font-mono tabular-nums shrink-0 ${
-                      isActive
-                        ? 'bg-white text-[#18181B] border border-[#E4E4E7] font-semibold'
-                        : 'text-[#71717A]'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                )}
-              </>
+            {isActive && !isCompact && (
+              <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#2563EB]" />
             )}
-          </NavLink>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Icon
+                className={`w-4 h-4 shrink-0 transition-colors ${
+                  isActive
+                    ? 'text-[#2563EB]'
+                    : 'text-[#71717A] group-hover:text-[#18181B]'
+                }`}
+              />
+              {!isCompact && <span className="truncate">{item.label}</span>}
+            </div>
+            {!isCompact && item.count != null && (
+              <span
+                className={`ml-2 px-1.5 py-0.5 rounded-[5px] text-[11px] font-mono tabular-nums shrink-0 ${
+                  isActive
+                    ? 'bg-white text-[#18181B] border border-[#E4E4E7] font-semibold'
+                    : 'text-[#71717A]'
+                }`}
+              >
+                {item.count}
+              </span>
+            )}
+          </Link>
         );
       })}
     </nav>
@@ -139,7 +137,6 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop Sidebar */}
       <aside
         style={{ width: collapsed ? 64 : 240 }}
         className="hidden lg:flex shrink-0 h-full bg-white border-r border-[#E4E4E7] flex-col px-2.5 py-4 select-none transition-[width] duration-150 overflow-hidden"
@@ -164,7 +161,6 @@ export function Sidebar({
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div

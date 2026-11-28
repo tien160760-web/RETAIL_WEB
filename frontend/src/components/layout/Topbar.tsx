@@ -1,4 +1,6 @@
-import { useNavigate } from 'react-router-dom';
+'use client';
+
+import { useRouter } from 'next/navigation';
 import {
   ChevronRight,
   LogOut,
@@ -8,7 +10,7 @@ import {
   Store,
 } from 'lucide-react';
 import { useAdminContext } from '../../context/AdminContext';
-import { ROLES } from '../../data/mockDashboardData';
+import { ROLE_LABELS } from '../../types/dashboard';
 
 interface TopbarProps {
   pageTitle?: string;
@@ -29,11 +31,11 @@ export function Topbar({
   isSidebarCollapsed,
   onToggleSidebar,
 }: TopbarProps) {
-  const navigate = useNavigate();
+  const router = useRouter();
   const { currentUser, logout, apiConnected } = useAdminContext();
 
   const roleLabel =
-    ROLES.find((r) => r.id === currentUser?.role)?.shortLabel ?? 'Quản trị viên';
+    (currentUser?.role ? ROLE_LABELS[currentUser.role] : null) ?? 'Quản trị viên';
   const initials = getInitials(currentUser?.fullName ?? 'Admin');
 
   return (
@@ -110,7 +112,7 @@ export function Topbar({
           type="button"
           onClick={() => {
             logout();
-            navigate('/login');
+            router.replace('/login');
           }}
           title="Đăng xuất khỏi phiên làm việc"
           className="h-[32px] px-3 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[#52525B] hover:text-[#DC2626] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"

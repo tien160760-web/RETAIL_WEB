@@ -3,7 +3,7 @@
  * (Mục 2.1 - Issue #14: Xây dựng khu vực quản trị)
  */
 
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
+const rawBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
 
 export const API_BASE_URL = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, '') : '';
 export const API_V1_URL = `${API_BASE_URL}/api/v1`;
@@ -27,6 +27,7 @@ export function onApiAuthError(listener: AuthEventCallback | null) {
 }
 
 export function getStoredToken(): string | null {
+  if (typeof window === 'undefined') return null;
   try {
     return sessionStorage.getItem(TOKEN_STORAGE_KEY);
   } catch {
@@ -35,6 +36,7 @@ export function getStoredToken(): string | null {
 }
 
 export function setStoredToken(token: string | null, email?: string | null) {
+  if (typeof window === 'undefined') return;
   try {
     if (token) {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
@@ -70,7 +72,7 @@ export async function parseApiError(res: Response): Promise<ApiErrorResult> {
   const code =
     body?.error?.code ||
     `HTTP_${res.status}`;
-  const message =
+  const baseMessage =
     body?.error?.message ||
     body?.detail ||
     (res.status === 401
@@ -78,6 +80,17 @@ export async function parseApiError(res: Response): Promise<ApiErrorResult> {
       : res.status === 403
         ? 'Bạn không có quyền thực hiện thao tác quản trị này (403 Forbidden).'
         : `Yêu cầu thất bại (Mã lỗi ${res.status}).`);
+
+  const detailsList = Array.isArray(body?.error?.details)
+    ? (body.error.details as Array<{ field?: string; message?: string }>)
+        .map((d) => (d.field ? `${d.field}: ${d.message ?? ''}` : d.message ?? ''))
+        .filter(Boolean)
+    : [];
+
+  const message =
+    detailsList.length > 0
+      ? `${baseMessage} (${detailsList.join('; ')})`
+      : baseMessage;
 
   return {
     status: res.status,

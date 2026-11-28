@@ -1,12 +1,7 @@
-import React from 'react';
-import {
-  BrowserRouter,
-  Navigate,
-  Route,
-  Routes,
-  useLocation,
-  useNavigate,
-} from 'react-router-dom';
+'use client';
+
+import React, { useEffect } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowLeft,
@@ -15,16 +10,11 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { AdminProvider, useAdminContext } from './context/AdminContext';
-import { AdminLayout } from './components/layout/AdminLayout';
-import { LoginPage } from './pages/LoginPage';
-import { CatalogPage } from './pages/CatalogPage';
-import { SuppliersPage } from './pages/SuppliersPage';
-import { OrganizationPage } from './pages/OrganizationPage';
-import { UserRole } from './types/dashboard';
-import { ROLES } from './data/mockDashboardData';
+import { useAdminContext } from '../../context/AdminContext';
+import { AdminLayout } from './AdminLayout';
+import { ROLE_LABELS, UserRole } from '../../types/dashboard';
 
-function RoleGuard({
+export function RoleGuard({
   allowedRoles,
   featureName,
   actorRequiredLabel,
@@ -35,7 +25,7 @@ function RoleGuard({
   actorRequiredLabel: string;
   children: React.ReactNode;
 }) {
-  const navigate = useNavigate();
+  const router = useRouter();
   const { currentUser, logout } = useAdminContext();
   const userRole = currentUser?.role ?? 'CUSTOMER';
 
@@ -43,13 +33,8 @@ function RoleGuard({
     return <>{children}</>;
   }
 
-  const currentRoleLabel =
-    userRole === 'CUSTOMER'
-      ? 'Khách hàng (CUSTOMER)'
-      : ROLES.find((r) => r.id === userRole)?.shortLabel ?? userRole;
-
-  const fallbackPath =
-    userRole === 'BRANCH_MANAGER' ? '/suppliers' : '/products';
+  const currentRoleLabel = ROLE_LABELS[userRole] ?? userRole;
+  const fallbackPath = '/products';
 
   return (
     <div className="my-8 max-w-[560px] mx-auto polaris-card p-6 text-center space-y-4">
@@ -74,7 +59,7 @@ function RoleGuard({
         {userRole !== 'CUSTOMER' && (
           <button
             type="button"
-            onClick={() => navigate(fallbackPath, { replace: true })}
+            onClick={() => router.replace(fallbackPath)}
             className="h-[36px] px-4 rounded-[8px] bg-[#18181B] hover:bg-[#27272A] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -85,7 +70,7 @@ function RoleGuard({
           type="button"
           onClick={() => {
             logout();
-            navigate('/login', { replace: true });
+            router.replace('/login');
           }}
           className="h-[36px] px-4 rounded-[8px] border border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[#18181B] hover:text-[#DC2626] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
@@ -97,7 +82,7 @@ function RoleGuard({
   );
 }
 
-function GlobalAuthBanner() {
+export function GlobalAuthBanner() {
   const { authAlert, clearAuthAlert } = useAdminContext();
   if (!authAlert) return null;
 
@@ -120,12 +105,34 @@ function GlobalAuthBanner() {
   );
 }
 
-function AppRoutes() {
-  const location = useLocation();
+export function AdminGuardShell({
+  pageTitle,
+  allowedRoles,
+  featureName,
+  actorRequiredLabel,
+  children,
+}: {
+  pageTitle: string;
+  allowedRoles?: UserRole[];
+  featureName?: string;
+  actorRequiredLabel?: string;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
   const { currentUser, isAuthChecking } = useAdminContext();
 
-  // Mục 2.1: Đang xác thực token & vai trò với Backend (/api/v1/auth/me) khi mở trang hoặc nhập URL trực tiếp
-  if (isAuthChecking) {
+  useEffect(() => {
+    if (!isAuthChecking && !currentUser) {
+      const target =
+        pathname && pathname !== '/login'
+          ? `/login?from=${encodeURIComponent(pathname)}`
+          : '/login';
+      router.replace(target);
+    }
+  }, [isAuthChecking, currentUser, pathname, router]);
+
+  if (isAuthChecking || !currentUser) {
     return (
       <div className="min-h-screen w-full bg-[#FAFAFA] flex flex-col items-center justify-center p-4">
         <div className="polaris-card px-6 py-5 flex items-center gap-3">
@@ -143,26 +150,7 @@ function AppRoutes() {
     );
   }
 
-  // Chưa đăng nhập -> Bắt buộc chuyển về /login, lưu lại đường dẫn người dùng vừa nhập trực tiếp
-  if (!currentUser) {
-    return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route
-          path="*"
-          element={
-            <Navigate
-              to="/login"
-              replace
-              state={{ from: location.pathname }}
-            />
-          }
-        />
-      </Routes>
-    );
-  }
-
-  // Mục 2.1 & Tiêu chí 4: Nếu tài khoản có vai trò CUSTOMER cố truy cập bất kỳ URL quản trị nào
+  // Mục 2.1 & Tiêu chí 4: Chặn tài khoản CUSTOMER truy cập mọi URL quản trị
   if (currentUser.role === 'CUSTOMER') {
     return (
       <AdminLayout pageTitle="Khu vực Quản trị (Hạn chế quyền truy cập)">
@@ -178,90 +166,20 @@ function AppRoutes() {
     );
   }
 
-  const defaultRoute =
-    currentUser.role === 'BRANCH_MANAGER' ? '/suppliers' : '/products';
-
-  if (location.pathname === '/login') {
-    return <Navigate to={defaultRoute} replace />;
-  }
-
-  let pageTitle = 'Quản lý Danh mục & Sản phẩm';
-  if (location.pathname === '/products/new') {
-    pageTitle = 'Thêm Sản phẩm mới';
-  } else if (/^\/products\/[^/]+\/edit$/.test(location.pathname)) {
-    pageTitle = 'Chỉnh sửa Sản phẩm';
-  } else if (location.pathname.startsWith('/suppliers')) {
-    pageTitle = 'Quản lý Nhà cung cấp';
-  } else if (location.pathname.startsWith('/staff')) {
-    pageTitle = 'Quản lý Tài khoản & Phân quyền Nhân viên';
-  }
-
   return (
     <AdminLayout pageTitle={pageTitle}>
       <GlobalAuthBanner />
-      <Routes>
-        <Route path="/" element={<Navigate to={defaultRoute} replace />} />
-        <Route path="/products" element={<CatalogPage />} />
-        <Route
-          path="/products/new"
-          element={
-            <RoleGuard
-              allowedRoles={['ADMIN']}
-              featureName="Thêm sản phẩm mới"
-              actorRequiredLabel="Quản trị viên (ADMIN)"
-            >
-              <CatalogPage routeAction="create" />
-            </RoleGuard>
-          }
-        />
-        <Route
-          path="/products/:id/edit"
-          element={
-            <RoleGuard
-              allowedRoles={['ADMIN']}
-              featureName="Chỉnh sửa sản phẩm"
-              actorRequiredLabel="Quản trị viên (ADMIN)"
-            >
-              <CatalogPage routeAction="edit" />
-            </RoleGuard>
-          }
-        />
-        <Route
-          path="/suppliers"
-          element={
-            <RoleGuard
-              allowedRoles={['ADMIN', 'BRANCH_MANAGER']}
-              featureName="Quản lý Nhà cung cấp"
-              actorRequiredLabel="Quản lý chi nhánh / Quản trị viên"
-            >
-              <SuppliersPage />
-            </RoleGuard>
-          }
-        />
-        <Route
-          path="/staff"
-          element={
-            <RoleGuard
-              allowedRoles={['ADMIN']}
-              featureName="Quản lý tài khoản và phân quyền nhân viên"
-              actorRequiredLabel="Quản trị viên (Admin)"
-            >
-              <OrganizationPage />
-            </RoleGuard>
-          }
-        />
-        <Route path="*" element={<Navigate to={defaultRoute} replace />} />
-      </Routes>
+      {allowedRoles && featureName && actorRequiredLabel ? (
+        <RoleGuard
+          allowedRoles={allowedRoles}
+          featureName={featureName}
+          actorRequiredLabel={actorRequiredLabel}
+        >
+          {children}
+        </RoleGuard>
+      ) : (
+        children
+      )}
     </AdminLayout>
-  );
-}
-
-export default function App() {
-  return (
-    <BrowserRouter>
-      <AdminProvider>
-        <AppRoutes />
-      </AdminProvider>
-    </BrowserRouter>
   );
 }

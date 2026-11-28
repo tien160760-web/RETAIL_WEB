@@ -1,5 +1,7 @@
+'use client';
+
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   ArrowRight,
@@ -15,8 +17,8 @@ import {
 import { useAdminContext } from '../context/AdminContext';
 
 export function LoginPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const {
     loginWithBackend,
     registerCustomerWithBackend,
@@ -61,17 +63,13 @@ export function LoginPage() {
       return;
     }
 
-    const fromPath = (location.state as { from?: string } | null)?.from;
-    if (fromPath && fromPath !== '/login') {
-      navigate(fromPath, { replace: true });
+    const fromPath = searchParams.get('from');
+    if (fromPath && fromPath.startsWith('/') && fromPath !== '/login') {
+      router.replace(fromPath);
       return;
     }
 
-    if (res.role === 'BRANCH_MANAGER') {
-      navigate('/suppliers', { replace: true });
-    } else {
-      navigate('/products', { replace: true });
-    }
+    router.replace('/products');
   };
 
   const handleRegisterCustomer = async (e: React.FormEvent) => {
@@ -368,15 +366,7 @@ export function LoginPage() {
           )}
         </div>
 
-        {/* Footer: Backend Auth Note */}
-        {mode === 'login' && (
-          <div className="px-6 py-3.5 bg-[#FAFAFA] border-t border-[#E4E4E7] text-[11.5px] text-[#52525B] leading-relaxed">
-            Xác thực trực tiếp qua <code className="font-mono text-[#18181B]">POST /api/v1/auth/login</code> và{' '}
-            <code className="font-mono text-[#18181B]">GET /api/v1/auth/me</code>. Sử dụng tài khoản đã seed từ{' '}
-            <code className="font-mono text-[#18181B]">backend/scripts/seed_dev.py</code> (ví dụ{' '}
-            <code className="font-mono text-[#18181B]">dev-admin@example.test</code>).
-          </div>
-        )}
+        {/* Footer removed */}
       </div>
     </div>
   );
