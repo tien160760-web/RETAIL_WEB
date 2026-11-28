@@ -18,16 +18,16 @@ import {
 } from 'lucide-react';
 import { AdminProvider, useAdminContext } from './context/AdminContext';
 import { AdminLayout } from './components/layout/AdminLayout';
-import { LoginPage } from './pages/LoginPage';
-import { CatalogPage } from './pages/CatalogPage';
-import { SuppliersPage } from './pages/SuppliersPage';
-import { OrganizationPage } from './pages/OrganizationPage';
+import { LoginPage } from './screens/LoginPage';
+import { CatalogPage } from './screens/CatalogPage';
+import { SuppliersPage } from './screens/SuppliersPage';
+import { OrganizationPage } from './screens/OrganizationPage';
 import { CustomerLayout } from './components/customer/CustomerLayout';
-import { CustomerHomePage } from './pages/customer/CustomerHomePage';
-import { CustomerProductListPage } from './pages/customer/CustomerProductListPage';
-import { CustomerProductDetailPage } from './pages/customer/CustomerProductDetailPage';
-import { CustomerLoginPage } from './pages/customer/CustomerLoginPage';
-import { CustomerRegisterPage } from './pages/customer/CustomerRegisterPage';
+import { CustomerHomePage } from './screens/customer/CustomerHomePage';
+import { CustomerProductListPage } from './screens/customer/CustomerProductListPage';
+import { CustomerProductDetailPage } from './screens/customer/CustomerProductDetailPage';
+import { CustomerLoginPage } from './screens/customer/CustomerLoginPage';
+import { CustomerRegisterPage } from './screens/customer/CustomerRegisterPage';
 import type { UserRole } from './types/dashboard';
 import { ROLES } from './data/mockDashboardData';
 

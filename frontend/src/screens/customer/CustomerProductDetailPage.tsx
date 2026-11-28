@@ -82,7 +82,7 @@ export function CustomerProductDetailPage() {
   return (
     <div className="customer-page customer-detail-page">
       <Link to="/shop/products" className="customer-back-link"><ArrowLeft size={16} /> Quay lại cửa hàng</Link>
-      {isFallback && <div className="customer-data-notice">Đang hiển thị dữ liệu sản phẩm mẫu do chưa kết nối được Backend.</div>}
+      {isFallback && <div className="customer-data-notice">Không thể xác nhận dữ liệu sản phẩm từ Backend. Vui lòng kiểm tra kết nối.</div>}
       <div className="customer-detail-layout">
         <div className="customer-detail-gallery">
           <div className="customer-detail-main-image">

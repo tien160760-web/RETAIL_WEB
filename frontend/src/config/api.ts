@@ -3,7 +3,7 @@
  * (Mục 2.1 - Issue #14: Xây dựng khu vực quản trị)
  */
 
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
+const rawBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL as string | undefined;
 
 export const API_BASE_URL = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, '') : '';
 export const API_V1_URL = `${API_BASE_URL}/api/v1`;

@@ -50,7 +50,7 @@ export function CustomerProductListPage() {
 
       {isFallback && (
         <div className="customer-data-notice" role="status">
-          Không thể tải dữ liệu từ Backend. Đang sử dụng dữ liệu mẫu có sẵn trong frontend.
+          Không thể tải dữ liệu từ Backend. Hãy kiểm tra kết nối API và thử lại.
         </div>
       )}
 
