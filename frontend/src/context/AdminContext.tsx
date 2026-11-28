@@ -48,6 +48,7 @@ import {
 export interface LoginResult {
   ok: boolean;
   error?: string;
+  role?: UserRole;
 }
 
 interface AdminContextValue {
@@ -289,7 +290,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         phone: string | null;
         is_active: boolean;
         roles: UserRole[];
-        branch_codes?: string[];
+        branch_ids: number[];
       }>('/auth/me');
 
       if (!meRes.ok) {
@@ -303,16 +304,23 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setApiConnected(true);
       const profile = meRes.data;
       const primaryRole: UserRole = profile.roles?.[0] ?? 'CUSTOMER';
-      const branchCode = profile.branch_codes?.[0] ?? null;
+      const branchIds = Array.isArray(profile.branch_ids) ? profile.branch_ids : [];
+      const primaryBranchId =
+        primaryRole === 'ADMIN'
+          ? null
+          : branchIds[0] != null
+            ? String(branchIds[0])
+            : null;
 
       const verifiedUser: StaffAccount = {
         id: String(profile.user_id),
         fullName: profile.full_name || profile.username,
         email: profile.email,
-        password: '123',
+        password: '',
         phone: profile.phone || '',
         role: primaryRole,
-        branchId: primaryRole === 'ADMIN' ? null : branchCode ?? 'cn-hn',
+        branchId: primaryBranchId,
+        branchIds,
         isActive: profile.is_active,
       };
 
@@ -466,13 +474,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await apiRequest<{
         access_token: string;
+        token_type: string;
         user_id: number;
         username: string;
-        email?: string;
-        full_name?: string;
-        phone?: string;
         roles: UserRole[];
-        branch_codes?: string[];
+        branch_ids: number[];
       }>(
         '/auth/login',
         {
@@ -488,25 +494,59 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       const data = res.data;
       setApiConnected(true);
-      setStoredToken(data.access_token, data.email || email.trim());
+      setStoredToken(data.access_token, data.username || email.trim());
 
-      const primaryRole: UserRole = data.roles?.[0] ?? 'CUSTOMER';
-      const branchCode: string | null = data.branch_codes?.[0] || null;
+      // Đồng bộ hồ sơ đầy đủ từ /auth/me (email, full_name, phone, roles, branch_ids)
+      const meRes = await apiRequest<{
+        user_id: number;
+        username: string;
+        email: string;
+        full_name: string;
+        phone: string | null;
+        is_active: boolean;
+        roles: UserRole[];
+        branch_ids: number[];
+      }>('/auth/me', {}, true);
+
+      const roles = meRes.ok ? meRes.data.roles : data.roles;
+      const branchIds = meRes.ok
+        ? Array.isArray(meRes.data.branch_ids)
+          ? meRes.data.branch_ids
+          : []
+        : Array.isArray(data.branch_ids)
+          ? data.branch_ids
+          : [];
+      const primaryRole: UserRole = roles?.[0] ?? 'CUSTOMER';
+      const primaryBranchId =
+        primaryRole === 'ADMIN'
+          ? null
+          : branchIds[0] != null
+            ? String(branchIds[0])
+            : null;
+
+      const resolvedEmail = meRes.ok
+        ? meRes.data.email
+        : email.trim().toLowerCase();
+      setStoredToken(data.access_token, resolvedEmail);
+
       const loggedAccount: StaffAccount = {
-        id: String(data.user_id),
-        fullName: data.full_name || data.username,
-        email: data.email || email.trim().toLowerCase(),
-        password,
-        phone: data.phone || '',
+        id: String(meRes.ok ? meRes.data.user_id : data.user_id),
+        fullName: meRes.ok
+          ? meRes.data.full_name || meRes.data.username
+          : data.username,
+        email: resolvedEmail,
+        password: '',
+        phone: meRes.ok ? meRes.data.phone || '' : '',
         role: primaryRole,
-        branchId: primaryRole === 'ADMIN' ? null : branchCode ?? 'cn-hn',
-        isActive: true,
+        branchId: primaryBranchId,
+        branchIds,
+        isActive: meRes.ok ? meRes.data.is_active : true,
       };
 
       setCurrentUser(loggedAccount);
       setRoleState(primaryRole);
       setSelectedBranchIdState(loggedAccount.branchId ?? 'all');
-      return { ok: true };
+      return { ok: true, role: primaryRole };
     } catch {
       setApiConnected(false);
       return {
@@ -585,7 +625,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const getBranchLabel = (id: BranchId) => {
     if (id === 'all') return 'Chi nhánh: Tất cả';
     const found = branches.find((b) => b.id === id);
-    return found ? found.name : 'Chi nhánh';
+    if (found) return found.name;
+    return /^\d+$/.test(id) ? `Chi nhánh #${id}` : `Chi nhánh (${id})`;
   };
 
   // --- Helper to mutate stock & log movement ---
@@ -685,7 +726,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         password: input.password || '123',
         phone: input.phone,
         role: input.role,
-        branch_code: input.branchId,
+        branch_ids:
+          input.branchId && /^\d+$/.test(input.branchId)
+            ? [Number(input.branchId)]
+            : [],
       }),
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -717,7 +761,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           password: input.password,
           phone: input.phone,
           role: input.role,
-          branch_code: input.branchId,
+          branch_ids:
+            input.branchId && /^\d+$/.test(input.branchId)
+              ? [Number(input.branchId)]
+              : undefined,
           is_active: input.isActive,
         }),
       }).catch(() => {});

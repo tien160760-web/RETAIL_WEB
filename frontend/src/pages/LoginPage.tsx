@@ -9,38 +9,10 @@ import {
   Lock,
   Mail,
   Phone,
-  ShieldCheck,
   Store,
   User,
 } from 'lucide-react';
 import { useAdminContext } from '../context/AdminContext';
-
-const DEMO_ACCOUNTS = [
-  {
-    role: 'Quản trị viên (Admin)',
-    email: 'admin@retail.vn',
-    password: '123',
-    permNote: 'Toàn quyền: Nhân viên · Sản phẩm · NCC',
-  },
-  {
-    role: 'Quản lý Chi nhánh',
-    email: 'manager.hn@retail.vn',
-    password: '123',
-    permNote: 'Quản lý Nhà cung cấp · Xem Sản phẩm',
-  },
-  {
-    role: 'Nhân viên Kho',
-    email: 'warehouse.dn@retail.vn',
-    password: '123',
-    permNote: 'Tra cứu Sản phẩm (CN Đà Nẵng)',
-  },
-  {
-    role: 'Nhân viên Bán hàng',
-    email: 'sales.hcm@retail.vn',
-    password: '123',
-    permNote: 'Tra cứu Sản phẩm (CN TP.HCM)',
-  },
-];
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -48,7 +20,6 @@ export function LoginPage() {
   const {
     loginWithBackend,
     registerCustomerWithBackend,
-    staffAccounts,
     authAlert,
     clearAuthAlert,
   } = useAdminContext();
@@ -56,9 +27,9 @@ export function LoginPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Login form state
-  const [email, setEmail] = useState('admin@retail.vn');
-  const [password, setPassword] = useState('123');
+  // Login form state (không điền sẵn tài khoản mock)
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // Customer Registration form state
@@ -77,7 +48,7 @@ export function LoginPage() {
     setSuccessMsg(null);
 
     if (!email.trim() || !password.trim()) {
-      setErrorMsg('Vui lòng nhập đầy đủ địa chỉ email và mật khẩu.');
+      setErrorMsg('Vui lòng nhập đầy đủ email / tên đăng nhập và mật khẩu.');
       return;
     }
 
@@ -96,10 +67,7 @@ export function LoginPage() {
       return;
     }
 
-    const acc = staffAccounts.find(
-      (s) => s.email.toLowerCase() === email.trim().toLowerCase()
-    );
-    if (acc?.role === 'BRANCH_MANAGER') {
+    if (res.role === 'BRANCH_MANAGER') {
       navigate('/suppliers', { replace: true });
     } else {
       navigate('/products', { replace: true });
@@ -251,18 +219,18 @@ export function LoginPage() {
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label className="block text-[12.5px] font-medium text-[#18181B] mb-1.5">
-                  Email đăng nhập
+                  Email hoặc tên đăng nhập
                 </label>
                 <div className="h-[38px] rounded-[8px] border border-[#E4E4E7] bg-white focus-within:border-[#18181B] focus-within:ring-2 focus-within:ring-[#18181B]/10 px-3 flex items-center gap-2.5 transition-all">
                   <Mail className="w-4 h-4 text-[#71717A] shrink-0" />
                   <input
-                    type="email"
+                    type="text"
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       setErrorMsg(null);
                     }}
-                    placeholder="admin@retail.vn"
+                    placeholder="dev-admin@example.test hoặc dev-admin"
                     className="w-full bg-transparent text-[13px] text-[#09090B] placeholder:text-[#A1A1AA] outline-none"
                   />
                 </div>
@@ -273,9 +241,6 @@ export function LoginPage() {
                   <label className="text-[12.5px] font-medium text-[#18181B]">
                     Mật khẩu
                   </label>
-                  <span className="text-[11px] text-[#71717A]">
-                    Mặc định: <code className="font-mono font-semibold text-[#18181B]">123</code>
-                  </span>
                 </div>
                 <div className="h-[38px] rounded-[8px] border border-[#E4E4E7] bg-white focus-within:border-[#18181B] focus-within:ring-2 focus-within:ring-[#18181B]/10 px-3 flex items-center gap-2.5 transition-all">
                   <Lock className="w-4 h-4 text-[#71717A] shrink-0" />
@@ -403,58 +368,13 @@ export function LoginPage() {
           )}
         </div>
 
-        {/* Footer: Quick Demo Account Picker */}
+        {/* Footer: Backend Auth Note */}
         {mode === 'login' && (
-          <div className="px-6 py-4 bg-[#FAFAFA] border-t border-[#E4E4E7]">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#2563EB]" />
-                <span>Chọn nhanh tài khoản theo vai trò</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('locked@retail.vn');
-                  setPassword('123');
-                  setErrorMsg(null);
-                }}
-                className="text-[11px] font-medium text-[#71717A] hover:text-[#DC2626] hover:underline cursor-pointer"
-              >
-                Thử TK bị vô hiệu hóa
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const selected = email.toLowerCase() === acc.email.toLowerCase();
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => {
-                      setEmail(acc.email);
-                      setPassword(acc.password);
-                      setErrorMsg(null);
-                    }}
-                    className={`p-2 rounded-[8px] border text-left transition-all cursor-pointer ${
-                      selected
-                        ? 'bg-white border-[#2563EB] ring-1 ring-[#2563EB]/20 shadow-2xs'
-                        : 'bg-white border-[#E4E4E7] hover:border-[#A1A1AA]'
-                    }`}
-                  >
-                    <p className="text-[11.5px] font-bold text-[#09090B] truncate">
-                      {acc.role}
-                    </p>
-                    <p className="text-[10px] font-mono text-[#2563EB] truncate mt-0.5">
-                      {acc.email}
-                    </p>
-                    <p className="text-[10px] text-[#71717A] truncate mt-0.5">
-                      {acc.permNote}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="px-6 py-3.5 bg-[#FAFAFA] border-t border-[#E4E4E7] text-[11.5px] text-[#52525B] leading-relaxed">
+            Xác thực trực tiếp qua <code className="font-mono text-[#18181B]">POST /api/v1/auth/login</code> và{' '}
+            <code className="font-mono text-[#18181B]">GET /api/v1/auth/me</code>. Sử dụng tài khoản đã seed từ{' '}
+            <code className="font-mono text-[#18181B]">backend/scripts/seed_dev.py</code> (ví dụ{' '}
+            <code className="font-mono text-[#18181B]">dev-admin@example.test</code>).
           </div>
         )}
       </div>

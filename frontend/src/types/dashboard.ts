@@ -46,6 +46,7 @@ export interface StaffAccount {
   phone: string;
   role: UserRole;
   branchId: string | null;
+  branchIds?: number[];
   isActive: boolean;
 }
 

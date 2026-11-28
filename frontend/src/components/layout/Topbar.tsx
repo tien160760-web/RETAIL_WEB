@@ -63,7 +63,7 @@ export function Topbar({
             title={
               apiConnected
                 ? 'Đã kết nối trực tiếp với FastAPI Backend (/api/v1)'
-                : 'Đang chạy chế độ Local'
+                : 'Chưa kết nối tới Backend API'
             }
             className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
               apiConnected
@@ -76,7 +76,7 @@ export function Topbar({
                 apiConnected ? 'bg-[#16A34A]' : 'bg-[#71717A]'
               }`}
             />
-            <span>{apiConnected ? 'API Connected' : 'Local Mode'}</span>
+            <span>{apiConnected ? 'API Connected' : 'API Offline'}</span>
           </span>
         </div>
 

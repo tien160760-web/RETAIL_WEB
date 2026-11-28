@@ -11,13 +11,14 @@
 
 ### 1.1. Khu vực quản trị & Phân quyền (Mục 2.1)
 - **Định tuyến quản trị (`src/App.tsx`)**:
-  - `/login`: Trang đăng nhập quản trị & đăng ký tài khoản khách hàng.
-  - `/products`: Danh sách sản phẩm quản trị (hiển thị cả trạng thái **Đang bán** và **Tạm ẩn**), bộ lọc theo trạng thái, danh mục, tìm kiếm theo tên/SKU/màu/size, chế độ xem Bảng & Lưới ảnh.
+  - `/login`: Trang đăng nhập quản trị & đăng ký tài khoản khách hàng (không dùng đăng nhập fallback bằng dữ liệu giả).
+  - `/products`: Danh sách sản phẩm quản trị (lấy từ API thật; hiển thị rõ trạng thái đang tải, lỗi API kèm nút Thử lại, hoặc trạng thái trống khi chưa có dữ liệu).
   - `/products/new`: Mở trực tiếp form thêm sản phẩm mới.
   - `/products/:id/edit`: Mở trực tiếp form chỉnh sửa sản phẩm theo ID.
   - `/suppliers`: Quản lý nhà cung cấp (dành cho Quản lý chi nhánh & Admin).
   - `/staff`: Quản lý tài khoản và phân quyền nhân viên (chỉ dành riêng cho Admin).
-- **Bảo vệ Route & Xác thực phiên (`src/context/AdminContext.tsx`, `src/config/api.ts`)**:
+- **Bảo vệ Route & Đồng bộ Contract Auth với `main` (`src/context/AdminContext.tsx`, `src/config/api.ts`)**:
+  - Gọi `POST /api/v1/auth/login` (nhận `access_token`, `user_id`, `username`, `roles`, `branch_ids: number[]`) và `GET /api/v1/auth/me` (nhận đầy đủ `email`, `full_name`, `phone`, `is_active`, `roles`, `branch_ids: number[]`).
   - Tự động gọi `GET /api/v1/auth/me` khi tải lại trang hoặc khi người dùng nhập URL trực tiếp.
   - Tài khoản `CUSTOMER` bị chặn truy cập khu vực quản trị (hiển thị màn hình `403 Forbidden`).
   - Xử lý tập trung phản hồi `401 Unauthorized` (xóa token, đưa về `/login` kèm thông báo) và `403 Forbidden` (hiển thị cảnh báo quyền hạn).
@@ -25,7 +26,7 @@
 ### 1.2. Quản lý sản phẩm, biến thể và hình ảnh (Mục 2.2)
 - **Tải nhiều hình ảnh**: Hỗ trợ tải tối đa 9 ảnh từ máy tính, dán URL hoặc chọn ảnh mẫu, đặt ảnh bìa.
 - **Phân loại 2 cấp (Màu sắc × Kích cỡ)**: Tự động sinh bảng biến thể SKU, giá bán và tồn kho, hỗ trợ áp dụng giá/tồn/tiền tố SKU đồng loạt.
-- **Nạp dữ liệu theo ID từ API**: Khi mở `/products/:id/edit`, gọi `GET /api/v1/admin/products/{id}` để nạp chính xác sản phẩm và danh sách biến thể hiện có.
+- **Nạp dữ liệu theo ID từ API**: Khi mở `/products/:id/edit`, gọi `GET /api/v1/admin/products/{id}` để nạp sản phẩm và danh sách biến thể hiện có.
 - **Xác nhận lưu từ Backend & Giữ dữ liệu khi lỗi**:
   - Chỉ hiển thị thông báo thành công và đóng form sau khi Backend xác nhận `HTTP 200/201`.
   - Khi Backend trả lỗi (`409` trùng SKU, `422` dữ liệu không hợp lệ, `403` không đủ quyền), form giữ nguyên toàn bộ dữ liệu người dùng đang nhập để chỉnh sửa và gửi lại.
@@ -49,16 +50,24 @@ Nội dung `frontend/.env`:
 VITE_API_BASE_URL=
 ```
 
-### Bước 2: Cài đặt thư viện và chạy Backend (FastAPI)
+### Bước 2: Chạy Backend (nhánh `main`) và Seed dữ liệu mẫu
 ```bash
 cd backend
 pip install -r requirements.txt
+alembic upgrade head
+python -m scripts.seed_dev
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 - Kiểm tra Backend đang chạy tại: `http://localhost:8000/health`
 - Xem tài liệu Swagger API tại: `http://localhost:8000/docs`
+- Tài khoản mẫu do `backend/scripts/seed_dev.py` tạo (mật khẩu cấu hình qua biến môi trường `SEED_*_PASSWORD`):
+  - `dev-admin@example.test` (`ADMIN`)
+  - `dev-manager-hanoi@example.test` (`BRANCH_MANAGER`)
+  - `dev-warehouse@example.test` (`WAREHOUSE_STAFF`)
+  - `dev-sales@example.test` (`SALES_STAFF`)
+  - `dev-customer@example.test` (`CUSTOMER`)
 
-### Bước 3: Cài đặt thư viện và chạy Frontend Admin (Vite + React)
+### Bước 3: Chạy Frontend Admin (Vite + React)
 ```bash
 cd frontend
 npm install
@@ -66,25 +75,18 @@ npm run dev
 ```
 - Truy cập giao diện quản trị tại: `http://localhost:5173/`
 
-### Tài khoản thử nghiệm mặc định
-| Vai trò | Email | Mật khẩu | Phạm vi truy cập |
-| :--- | :--- | :--- | :--- |
-| **Admin** | `admin@retail.vn` | `123` | Toàn quyền: Sản phẩm, Danh mục, Nhà cung cấp, Nhân viên |
-| **Quản lý chi nhánh** | `manager.hn@retail.vn` | `123` | Quản lý Nhà cung cấp, Tra cứu Sản phẩm (không có quyền sửa SP / quản lý nhân viên) |
-| **Nhân viên kho** | `warehouse.dn@retail.vn` | `123` | Chỉ xem & tra cứu Sản phẩm |
-| **Nhân viên bán hàng** | `sales.hcm@retail.vn` | `123` | Chỉ xem & tra cứu Sản phẩm |
-| **Tài khoản bị khóa** | `locked@retail.vn` | `123` | Bị chặn đăng nhập (`403`) |
-
 ---
 
-## 3. Kết quả kiểm tra tích hợp (Mục 2.3 – Issue #14)
+## 3. Trạng thái kiểm thử & Tích hợp (Mục 2.3 – Issue #14)
 
-Tất cả 5 tiêu chí hoàn thành của Issue #14 đã được kiểm thử qua Vite Proxy (`http://localhost:5173/api/v1` → FastAPI `http://127.0.0.1:8000/api/v1`):
+> **Lưu ý về phạm vi Backend trên nhánh `main` hiện tại:**  
+> Tại thời điểm mở PR này, nhánh `main` mới có router xác thực `backend/app/api/v1/endpoints/auth.py` (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/me`) và migration/seed dữ liệu sản phẩm; **chưa có router API sản phẩm & danh mục (thuộc Issue #12)**.  
+> PR này chỉ chứa mã nguồn `frontend/` (không đưa router backend tạm vào để tránh xung đột với Issue #12). Vì vậy trạng thái kiểm thử được tách rõ như sau:
 
-| STT | Kịch bản kiểm thử | Kết quả thực tế | Trạng thái |
+| STT | Hạng mục kiểm thử | Ghi chú thực tế | Trạng thái |
 | :---: | :--- | :--- | :---: |
-| 1 | Admin đăng nhập (`POST /auth/login`), tạo sản phẩm mới kèm 2 biến thể (`POST /products`) và tải lại trang | Trả về `HTTP 201` (ID tự tăng), tải lại danh sách `GET /admin/products` thấy đúng sản phẩm đã lưu | **PASS** |
-| 2 | Mở form sửa theo ID (`/products/:id/edit` → `GET /admin/products/{id}`), cập nhật tên, giá và lưu (`PUT /products/{id}`) | Nạp đủ 2 biến thể hiện có; sau khi lưu trả `HTTP 200`, dữ liệu giao diện khớp với Database | **PASS** |
-| 3 | Đối chiếu hiển thị công khai vs ẩn trên API Customer (`GET /products`, `GET /products/{id}`) | Khi `isActive = true`: API công khai trả `HTTP 200`. Khi Admin đổi sang Tạm ẩn (`isActive = false`): API công khai loại khỏi danh sách và trả `HTTP 404` cho đường dẫn chi tiết | **PASS** |
-| 4 | Kiểm tra phân quyền: thiếu token (`401`) và dùng token `CUSTOMER` truy cập trang quản trị / gửi yêu cầu ghi (`403`) | Thiếu token trả `HTTP 401`; đăng nhập tài khoản `CUSTOMER` bị chặn màn hình quản trị và mọi yêu cầu ghi `POST /products` hoặc đọc `GET /admin/products` đều trả `HTTP 403 Forbidden` | **PASS** |
-| 5 | Nhập mã SKU trùng lặp (`POST /products`) hoặc dữ liệu không hợp lệ | Backend trả `HTTP 409 Conflict` kèm thông báo mã SKU trùng; Form giữ nguyên dữ liệu đang nhập để người dùng sửa và gửi lại | **PASS** |
+| 1 | Build TypeScript + Vite (`npm run build`), Route Guards, xử lý `401`/`403`, chặn vai trò `CUSTOMER`, đồng bộ schema Auth (`branch_ids`) | Đã kiểm tra build sạch 0 lỗi; đồng bộ đầy đủ field `branch_ids: number[]` và gọi `/auth/me` khớp `backend/app/api/v1/endpoints/auth.py` trên `main` | **ĐÃ KIỂM TRA (Frontend + Auth Contract)** |
+| 2 | Đăng nhập Admin, tạo sản phẩm mới kèm 2 biến thể (`POST /products`) và tải lại danh sách (`GET /admin/products`) | Frontend đã gọi API thật và chờ xác nhận từ Backend; cần chạy test End-to-End ngay sau khi Issue #12 merge router sản phẩm | **CHỜ TÍCH HỢP (Issue #12)** |
+| 3 | Mở form sửa theo ID (`/products/:id/edit` → `GET /admin/products/{id}`), cập nhật tên, giá và lưu (`PUT /products/{id}`) | Đã có sẵn luồng gọi API và hiển thị lỗi/loading khi API chưa sẵn sàng | **CHỜ TÍCH HỢP (Issue #12)** |
+| 4 | Đối chiếu hiển thị công khai vs ẩn trên API Customer (`GET /products`, `GET /products/{id}`) | Phụ thuộc router sản phẩm công khai (Issue #12) và giao diện khách hàng (Issue #13) | **CHỜ TÍCH HỢP (Issue #12 & #13)** |
+| 5 | Xử lý lỗi `409 Conflict` khi trùng mã SKU và giữ nguyên dữ liệu form | Frontend đã xử lý giữ form khi nhận lỗi từ Backend; cần verify trực tiếp trên API thật của Issue #12 | **CHỜ TÍCH HỢP (Issue #12)** |
