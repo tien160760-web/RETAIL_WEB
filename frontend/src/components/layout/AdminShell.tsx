@@ -56,7 +56,16 @@ export function RoleGuard({
         </p>
       </div>
       <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
-        {userRole !== 'CUSTOMER' && (
+        {userRole === 'CUSTOMER' ? (
+          <button
+            type="button"
+            onClick={() => router.replace('/shop')}
+            className="h-[36px] px-4 rounded-[8px] bg-[#18181B] hover:bg-[#27272A] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Quay về Cửa hàng</span>
+          </button>
+        ) : (
           <button
             type="button"
             onClick={() => router.replace(fallbackPath)}

@@ -43,33 +43,6 @@ const AVATAR_PALETTES = [
   'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
 ];
 
-const SAMPLE_IMAGES = [
-  {
-    label: 'Áo Polo',
-    url: 'https://images.unsplash.com/photo-1581655353564-df123a1eb820?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    label: 'Áo Sơ mi',
-    url: 'https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    label: 'Tai nghe',
-    url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    label: 'Giày Sneaker',
-    url: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    label: 'Mỹ phẩm',
-    url: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    label: 'Gia dụng',
-    url: 'https://images.unsplash.com/photo-1585515320310-259814833e62?auto=format&fit=crop&w=600&q=80',
-  },
-];
-
 const QUICK_COLORS = ['Đen', 'Trắng', 'Xanh Navy', 'Xám', 'Đỏ', 'Be', 'Hồng'];
 const QUICK_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'FreeSize', '128GB', '256GB'];
 
@@ -150,9 +123,10 @@ export function CatalogPage({
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'active' | 'hidden'>('active');
 
-  // Multi-image Album state (up to 9 images like Shopee)
+  // Multi-image Album state (up to 9 images)
   const [images, setImages] = useState<string[]>([]);
   const [urlInput, setUrlInput] = useState('');
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Shopee 2-tier Classification State (Nhóm Màu sắc & Nhóm Kích cỡ)
@@ -363,37 +337,60 @@ export function CatalogPage({
     }
   }, [routeAction, editProductId, canManageCatalog]);
 
-  // Multi-file upload handler
-  const handleFilesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Multi-file upload handler (tải ảnh từ thư mục máy tính qua /local-upload để lấy URL http(s):// chuẩn cho Backend)
+  const handleFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
     const files = Array.from(fileList);
+    e.target.value = '';
+
     if (images.length + files.length > 9) {
-      setFormErr('Tối đa 9 hình ảnh cho một sản phẩm (chuẩn Shopee).');
+      setFormErr('Tối đa 9 hình ảnh cho một sản phẩm.');
       return;
     }
 
+    const formData = new FormData();
     files.forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setImages((prev) =>
-            prev.length < 9 ? [...prev, reader.result as string] : prev
-          );
-        }
-      };
-      reader.readAsDataURL(file);
+      if (file.type.startsWith('image/')) {
+        formData.append('files', file);
+      }
     });
 
-    e.target.value = '';
     setFormErr(null);
+    setIsUploadingImages(true);
+    try {
+      const res = await fetch('/local-upload', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = (await res.json().catch(() => null)) as {
+        urls?: string[];
+        error?: string;
+      } | null;
+
+      if (!res.ok || !Array.isArray(data?.urls)) {
+        setFormErr(data?.error ?? 'Không thể tải ảnh từ máy tính lên.');
+        return;
+      }
+
+      setImages((prev) => [...prev, ...data.urls!].slice(0, 9));
+    } catch {
+      setFormErr('Lỗi kết nối khi tải ảnh từ máy tính.');
+    } finally {
+      setIsUploadingImages(false);
+    }
   };
 
   const handleAddImageUrl = () => {
     const clean = urlInput.trim();
     if (!clean) return;
+    if (!/^https?:\/\/\S+$/i.test(clean)) {
+      setFormErr(
+        'Backend chỉ chấp nhận đường dẫn ảnh dạng http:// hoặc https:// (ví dụ: https://images.unsplash.com/...).'
+      );
+      return;
+    }
     if (images.length >= 9) {
       setFormErr('Đã đạt tối đa 9 hình ảnh.');
       return;
@@ -1609,20 +1606,23 @@ export function CatalogPage({
                     type="file"
                     accept="image/*"
                     multiple
-                    onChange={handleFilesUpload}
+                    onChange={(e) => void handleFilesUpload(e)}
                     className="hidden"
                   />
                   <button
                     type="button"
+                    disabled={isUploadingImages || images.length >= 9}
                     onClick={() => fileInputRef.current?.click()}
-                    className="h-[34px] px-3 rounded-[8px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="h-[34px] px-3 rounded-[8px] bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Tải nhiều ảnh từ máy</span>
+                    <span>
+                      {isUploadingImages ? 'Đang tải ảnh...' : 'Tải ảnh từ máy'}
+                    </span>
                   </button>
                 </div>
 
-                {/* Grid of Uploaded Images + Add More Slot */}
+                {/* Grid of Added Images + Upload Slot */}
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {images.map((imgUrl, idx) => (
                     <div
@@ -1671,20 +1671,21 @@ export function CatalogPage({
                   {images.length < 9 && (
                     <button
                       type="button"
+                      disabled={isUploadingImages}
                       onClick={() => fileInputRef.current?.click()}
-                      className="w-[84px] h-[84px] rounded-[10px] border-2 border-dashed border-[#93C5FD] bg-[#EFF6FF]/40 hover:bg-[#EFF6FF] text-[#2563EB] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
+                      className="w-[84px] h-[84px] rounded-[10px] border-2 border-dashed border-[#93C5FD] bg-[#EFF6FF]/40 hover:bg-[#EFF6FF] disabled:opacity-60 text-[#2563EB] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
                     >
                       <Plus className="w-5 h-5" />
                       <span className="text-[10.5px] font-semibold">
-                        Thêm ảnh ({images.length}/9)
+                        {isUploadingImages ? 'Đang tải...' : `Thêm ảnh (${images.length}/9)`}
                       </span>
                     </button>
                   )}
                 </div>
 
-                {/* Add Image via URL or Sample Gallery */}
-                <div className="pt-2 border-t border-[#E4E4E7] flex flex-col sm:flex-row sm:items-center gap-2">
-                  <div className="flex-1 h-[34px] rounded-[8px] border border-[#E4E4E7] bg-white px-2.5 flex items-center gap-2">
+                {/* Add Image via URL */}
+                <div className="pt-2 border-t border-[#E4E4E7]">
+                  <div className="h-[34px] rounded-[8px] border border-[#E4E4E7] bg-white px-2.5 flex items-center gap-2">
                     <Link2 className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
                     <input
                       type="text"
@@ -1696,7 +1697,7 @@ export function CatalogPage({
                           handleAddImageUrl();
                         }
                       }}
-                      placeholder="Hoặc dán link ảnh URL rồi bấm Thêm..."
+                      placeholder="Hoặc dán link ảnh https://... rồi bấm + Thêm URL"
                       className="w-full bg-transparent text-[12px] text-[#09090B] outline-none"
                     />
                     <button
@@ -1706,24 +1707,6 @@ export function CatalogPage({
                     >
                       + Thêm URL
                     </button>
-                  </div>
-
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="text-[11px] text-[#71717A]">Mẫu nhanh:</span>
-                    {SAMPLE_IMAGES.map((sample) => (
-                      <button
-                        key={sample.label}
-                        type="button"
-                        onClick={() => {
-                          if (images.length < 9) {
-                            setImages((prev) => [...prev, sample.url]);
-                          }
-                        }}
-                        className="px-2 py-0.5 rounded-[5px] bg-white border border-[#E4E4E7] hover:border-[#2563EB] hover:text-[#2563EB] text-[11px] font-medium text-[#52525B] cursor-pointer"
-                      >
-                        +{sample.label}
-                      </button>
-                    ))}
                   </div>
                 </div>
               </div>
