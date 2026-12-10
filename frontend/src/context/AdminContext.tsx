@@ -147,12 +147,11 @@ export function slugifyVietnamese(raw: string): string {
 
 function filterValidHttpUrls(
   urls?: (string | undefined | null)[]
-): string[] | null {
-  if (!urls || urls.length === 0) return null;
-  const valid = urls
+): string[] {
+  if (!urls || urls.length === 0) return [];
+  return urls
     .map((u) => (typeof u === 'string' ? u.trim() : ''))
     .filter((u) => /^https?:\/\/\S+$/i.test(u));
-  return valid.length > 0 ? valid : null;
 }
 
 function mapCategoryOut(cat: BackendCategoryOut): CatalogCategory {
@@ -263,7 +262,13 @@ function buildBackendProductWrite(
       size: v.size?.trim() || null,
       price: Number(Number(v.price).toFixed(2)),
       is_active: v.isActive ?? true,
-      images: filterValidHttpUrls(v.images ?? (v.imageUrl ? [v.imageUrl] : [])),
+      // Gửi mảng [] khi người dùng xóa hết ảnh để Backend thực hiện DELETE FROM product_images
+      images:
+        v.images !== undefined
+          ? filterValidHttpUrls(v.images)
+          : v.imageUrl
+            ? filterValidHttpUrls([v.imageUrl])
+            : [],
     };
     if (parsedVariantId != null) {
       variantPayload.variant_id = parsedVariantId;
@@ -279,9 +284,13 @@ function buildBackendProductWrite(
     base_price: Number(Number(input.basePrice).toFixed(2)),
     is_active: Boolean(input.isActive),
     variants,
-    images: filterValidHttpUrls(
-      input.images ?? (input.imageUrl ? [input.imageUrl] : [])
-    ),
+    // Gửi mảng [] (không phải null) khi danh sách ảnh rỗng để xóa sạch ảnh cũ trong DB
+    images:
+      input.images !== undefined
+        ? filterValidHttpUrls(input.images)
+        : input.imageUrl
+          ? filterValidHttpUrls([input.imageUrl])
+          : [],
   };
 
   return { ok: true, payload };
@@ -670,9 +679,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           size: v.size ?? null,
           price: Number(v.price),
           is_active: v.is_active,
-          images: filterValidHttpUrls(v.images?.map((i) => i.image_url)),
+          // Khi chỉ Ẩn/Hiện sản phẩm, gửi images: null để Backend giữ nguyên toàn bộ ảnh hiện có
+          images: null,
         })),
-        images: filterValidHttpUrls(d.images?.map((i) => i.image_url)),
+        images: null,
       };
 
       const putRes = await apiRequest<BackendProductDetail>(`/admin/products/${id}`, {

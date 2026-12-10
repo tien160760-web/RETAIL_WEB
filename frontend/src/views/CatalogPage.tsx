@@ -594,6 +594,7 @@ export function CatalogPage({
         ...v,
         sku: v.sku.trim().toUpperCase(),
         imageUrl: coverImage,
+        images: coverImage ? [coverImage] : [],
       })),
     };
 
