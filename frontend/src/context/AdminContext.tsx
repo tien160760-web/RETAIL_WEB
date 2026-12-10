@@ -13,6 +13,7 @@ import {
   CatalogProduct,
   UserRole,
 } from '../types/dashboard';
+import { notifyCatalogChanged } from '../services/customerCatalog';
 
 export interface LoginResult {
   ok: boolean;
@@ -403,13 +404,19 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       const isAdmin = Boolean(getStoredToken()) && currentUser?.role === 'ADMIN';
       const categoriesEndpoint = isAdmin ? '/admin/categories' : '/categories';
-      const productsEndpoint = isAdmin
-        ? '/admin/products?page=1&page_size=100'
-        : '/products?page=1&page_size=100';
+      const productsBaseEndpoint = isAdmin ? '/admin/products' : '/products';
 
-      const [catRes, prodRes] = await Promise.all([
-        apiRequest<BackendCategoryOut[]>(categoriesEndpoint, {}, true),
-        apiRequest<BackendProductPage>(productsEndpoint, {}, true),
+      const [catRes, firstProdRes] = await Promise.all([
+        apiRequest<BackendCategoryOut[]>(
+          categoriesEndpoint,
+          { cache: 'no-store' },
+          true
+        ),
+        apiRequest<BackendProductPage>(
+          `${productsBaseEndpoint}?page=1&page_size=100`,
+          { cache: 'no-store' },
+          true
+        ),
       ]);
 
       if (catRes.ok && Array.isArray(catRes.data)) {
@@ -423,13 +430,29 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      if (prodRes.ok && Array.isArray(prodRes.data?.items)) {
-        setProducts(prodRes.data.items.map(mapProductSummary));
+      if (firstProdRes.ok && Array.isArray(firstProdRes.data?.items)) {
+        const allItems = [...firstProdRes.data.items];
+        const total = Number(firstProdRes.data.total) || allItems.length;
+        const pageSize = Number(firstProdRes.data.page_size) || 100;
+        const totalPages = Math.ceil(total / pageSize);
+
+        for (let page = 2; page <= totalPages; page += 1) {
+          const nextRes = await apiRequest<BackendProductPage>(
+            `${productsBaseEndpoint}?page=${page}&page_size=${pageSize}`,
+            { cache: 'no-store' },
+            true
+          );
+          if (nextRes.ok && Array.isArray(nextRes.data?.items)) {
+            allItems.push(...nextRes.data.items);
+          }
+        }
+
+        setProducts(allItems.map(mapProductSummary));
       } else {
         setProducts([]);
         setProductsError(
-          !prodRes.ok
-            ? prodRes.error.message
+          !firstProdRes.ok
+            ? firstProdRes.error.message
             : 'Dữ liệu sản phẩm trả về từ API không hợp lệ.'
         );
       }
@@ -453,6 +476,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    if (!currentUser || currentUser.role === 'CUSTOMER') {
+      setCategories([]);
+      setProducts([]);
+      setCategoriesError(null);
+      setProductsError(null);
+      setIsLoadingProducts(false);
+      return;
+    }
     void syncFromBackend();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
@@ -565,7 +596,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
             email: cleanEmail,
             password: payload.password,
             full_name: payload.fullName.trim(),
-            phone: payload.phone.trim(),
+            phone: payload.phone.trim() || null,
           }),
         },
         true
@@ -614,6 +645,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setApiConnected(true);
       const mapped = mapProductDetail(res.data);
       setProducts((prev) => [mapped, ...prev]);
+      notifyCatalogChanged({
+        type: 'product_created',
+        productId: mapped.id,
+        isActive: mapped.isActive,
+      });
       return { ok: true, data: mapped };
     } catch {
       return {
@@ -645,6 +681,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setApiConnected(true);
       const mapped = mapProductDetail(res.data);
       setProducts((prev) => prev.map((p) => (p.id === id ? mapped : p)));
+      notifyCatalogChanged({
+        type: 'product_updated',
+        productId: mapped.id,
+        isActive: mapped.isActive,
+      });
       return { ok: true, data: mapped };
     } catch {
       return {
@@ -696,6 +737,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       const mapped = mapProductDetail(putRes.data);
       setProducts((prev) => prev.map((p) => (p.id === id ? mapped : p)));
+      notifyCatalogChanged({
+        type: 'product_visibility_changed',
+        productId: mapped.id,
+        isActive: mapped.isActive,
+      });
       return { ok: true, data: mapped };
     } catch {
       return {

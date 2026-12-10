@@ -7,11 +7,145 @@ import type {
 
 type RecordData = Record<string, unknown>;
 
+export const CUSTOMER_DEFAULT_PAGE_SIZE = 20;
+
+const CATALOG_SYNC_CHANNEL = 'retail_customer_catalog_sync';
+const CATALOG_SYNC_STORAGE_KEY = 'retail_customer_catalog_sync_event';
+
 export interface CustomerCategory {
   id: string;
   name: string;
   parentId: string | null;
   isActive: boolean;
+}
+
+export interface CustomerProductPage {
+  items: CatalogProduct[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface FetchCustomerProductsParams {
+  page?: number;
+  pageSize?: number;
+  categoryId?: string | null;
+}
+
+export interface CatalogSyncPayload {
+  type: 'product_updated' | 'product_visibility_changed' | 'product_created';
+  productId?: string;
+  isActive?: boolean;
+  timestamp: number;
+}
+
+export class CustomerApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'CustomerApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function isNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof CustomerApiError &&
+    (error.status === 404 || error.code === 'PRODUCT_NOT_FOUND')
+  );
+}
+
+export function notifyCatalogChanged(
+  payload: Omit<CatalogSyncPayload, 'timestamp'>
+): void {
+  if (typeof window === 'undefined') return;
+
+  const event: CatalogSyncPayload = {
+    ...payload,
+    timestamp: Date.now(),
+  };
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel(CATALOG_SYNC_CHANNEL);
+      channel.postMessage(event);
+      channel.close();
+    }
+  } catch {
+    // ignore BroadcastChannel failures
+  }
+
+  try {
+    window.localStorage.setItem(CATALOG_SYNC_STORAGE_KEY, JSON.stringify(event));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function subscribeCatalogChanged(
+  listener: (payload: CatalogSyncPayload) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  let lastTimestamp = 0;
+  const emit = (raw: unknown) => {
+    const data = asRecord(raw);
+    const ts = asNumber(data.timestamp, 0);
+    if (!ts || ts <= lastTimestamp) return;
+    lastTimestamp = ts;
+
+    const type = data.type;
+    if (
+      type !== 'product_updated' &&
+      type !== 'product_visibility_changed' &&
+      type !== 'product_created'
+    ) {
+      return;
+    }
+
+    listener({
+      type,
+      productId:
+        data.productId !== undefined && data.productId !== null
+          ? String(data.productId)
+          : undefined,
+      isActive:
+        typeof data.isActive === 'boolean' ? data.isActive : undefined,
+      timestamp: ts,
+    });
+  };
+
+  let channel: BroadcastChannel | null = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(CATALOG_SYNC_CHANNEL);
+      channel.onmessage = (event) => emit(event.data);
+    }
+  } catch {
+    channel = null;
+  }
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== CATALOG_SYNC_STORAGE_KEY || !event.newValue) return;
+    try {
+      emit(JSON.parse(event.newValue));
+    } catch {
+      // ignore invalid JSON
+    }
+  };
+
+  window.addEventListener('storage', handleStorage);
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    if (channel) {
+      channel.close();
+    }
+  };
 }
 
 function asRecord(value: unknown): RecordData {
@@ -158,12 +292,16 @@ export async function fetchCustomerCategories():
 Promise<CustomerCategory[]> {
   const response = await apiRequest<unknown>(
     '/categories',
-    {},
+    { cache: 'no-store' },
     true
   );
 
   if (!response.ok) {
-    throw new Error(response.error.message);
+    throw new CustomerApiError(
+      response.status,
+      response.error.code,
+      response.error.message
+    );
   }
 
   return readArray(response.data)
@@ -183,43 +321,115 @@ Promise<CustomerCategory[]> {
     .filter((category) => category.id && category.name && category.isActive);
 }
 
-export async function fetchCustomerProducts():
-Promise<CatalogProduct[]> {
-  const pageSize = 100;
+export async function fetchCustomerProductsPage(
+  params: FetchCustomerProductsParams = {}
+): Promise<CustomerProductPage> {
+  const safePage =
+    typeof params.page === 'number' && Number.isFinite(params.page) && params.page >= 1
+      ? Math.floor(params.page)
+      : 1;
+  const safePageSize =
+    typeof params.pageSize === 'number' && Number.isFinite(params.pageSize)
+      ? Math.min(100, Math.max(1, Math.floor(params.pageSize)))
+      : CUSTOMER_DEFAULT_PAGE_SIZE;
 
-  const fetchPage = async (page: number) => {
-    const response = await apiRequest<unknown>(
-      `/products?page=${page}&page_size=${pageSize}`,
-      {},
-      true
-    );
+  const queryParams = new URLSearchParams({
+    page: String(safePage),
+    page_size: String(safePageSize),
+  });
 
-    if (!response.ok) {
-      throw new Error(response.error.message);
-    }
-
-    return response.data;
-  };
-
-  const firstPage = await fetchPage(1);
-  const firstRecord = asRecord(firstPage);
-
-  const allRows = [...readArray(firstPage)];
-  const total = asNumber(firstRecord.total, allRows.length);
-
-  const totalPages = Math.ceil(total / pageSize);
-
-  for (let page = 2; page <= totalPages; page += 1) {
-    const nextPage = await fetchPage(page);
-    allRows.push(...readArray(nextPage));
+  if (params.categoryId && params.categoryId !== 'all') {
+    queryParams.set('category_id', params.categoryId);
   }
 
-  return allRows
+  const response = await apiRequest<unknown>(
+    `/products?${queryParams.toString()}`,
+    { cache: 'no-store' },
+    true
+  );
+
+  if (!response.ok) {
+    throw new CustomerApiError(
+      response.status,
+      response.error.code,
+      response.error.message
+    );
+  }
+
+  const record = asRecord(response.data);
+  const rawItems = readArray(response.data);
+  const items = rawItems
     .map(normalizeCustomerProduct)
     .filter(
       (product): product is CatalogProduct =>
         product !== null && product.isActive
     );
+
+  const total = Math.max(0, asNumber(record.total, items.length));
+  const page = Math.max(1, asNumber(record.page, safePage));
+  const pageSize = Math.max(1, asNumber(record.page_size, safePageSize));
+  const totalPages = total > 0 ? Math.ceil(total / pageSize) : 1;
+
+  return {
+    items,
+    total,
+    page,
+    pageSize,
+    totalPages,
+  };
+}
+
+export async function fetchCustomerProductsBySearch(
+  query: string,
+  params: FetchCustomerProductsParams = {}
+): Promise<CustomerProductPage> {
+  const normalizedQuery = query.trim().toLocaleLowerCase('vi-VN');
+  if (!normalizedQuery) {
+    return fetchCustomerProductsPage(params);
+  }
+
+  const safePage =
+    typeof params.page === 'number' && Number.isFinite(params.page) && params.page >= 1
+      ? Math.floor(params.page)
+      : 1;
+  const safePageSize =
+    typeof params.pageSize === 'number' && Number.isFinite(params.pageSize)
+      ? Math.min(100, Math.max(1, Math.floor(params.pageSize)))
+      : CUSTOMER_DEFAULT_PAGE_SIZE;
+
+  const firstPage = await fetchCustomerProductsPage({
+    page: 1,
+    pageSize: 100,
+    categoryId: params.categoryId,
+  });
+
+  const allItems = [...firstPage.items];
+  for (let current = 2; current <= firstPage.totalPages; current += 1) {
+    const nextPage = await fetchCustomerProductsPage({
+      page: current,
+      pageSize: 100,
+      categoryId: params.categoryId,
+    });
+    allItems.push(...nextPage.items);
+  }
+
+  const matched = allItems.filter((product) => {
+    const haystack = `${product.name} ${product.description} ${product.variants.map((v) => v.sku).join(' ')}`.toLocaleLowerCase('vi-VN');
+    return haystack.includes(normalizedQuery);
+  });
+
+  const total = matched.length;
+  const totalPages = total > 0 ? Math.ceil(total / safePageSize) : 1;
+  const clampedPage = Math.min(safePage, totalPages);
+  const offset = (clampedPage - 1) * safePageSize;
+
+  return {
+    items: matched.slice(offset, offset + safePageSize),
+    total,
+    page: clampedPage,
+    pageSize: safePageSize,
+    totalPages,
+  };
 }
 
 function unwrapProduct(payload: unknown): unknown {
@@ -240,12 +450,16 @@ export async function fetchCustomerProductById(
 ): Promise<CatalogProduct | null> {
   const response = await apiRequest<unknown>(
     `/products/${encodeURIComponent(id)}`,
-    {},
+    { cache: 'no-store' },
     true
   );
 
   if (!response.ok) {
-    throw new Error(response.error.message);
+    throw new CustomerApiError(
+      response.status,
+      response.error.code,
+      response.error.message
+    );
   }
 
   const product = normalizeCustomerProduct(
