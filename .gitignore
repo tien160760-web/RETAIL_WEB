@@ -11,4 +11,5 @@ frontend/dist/
 frontend/.next/
 frontend/out/
 frontend/public/uploads/
+frontend/uploads/
 *.tsbuildinfo

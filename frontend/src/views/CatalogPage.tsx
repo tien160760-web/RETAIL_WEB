@@ -26,6 +26,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { getStoredToken } from '../config/api';
 import { slugifyVietnamese, useAdminContext } from '../context/AdminContext';
 import {
   CatalogCategory,
@@ -360,8 +361,10 @@ export function CatalogPage({
     setFormErr(null);
     setIsUploadingImages(true);
     try {
+      const token = getStoredToken();
       const res = await fetch('/local-upload', {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: formData,
       });
       const data = (await res.json().catch(() => null)) as {
