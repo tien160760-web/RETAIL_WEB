@@ -18,7 +18,6 @@ type CustomerProductCardProps = {
 };
 
 export function CustomerProductCard({ product, categoryName }: CustomerProductCardProps) {
-  const availableStock = product.variants.reduce((sum, variant) => sum + (variant.stock ?? 0), 0);
   const prices = product.variants.map((variant) => variant.price).filter((price) => price > 0);
   const displayPrice = prices.length ? Math.min(...prices) : product.basePrice;
 
@@ -29,9 +28,6 @@ export function CustomerProductCard({ product, categoryName }: CustomerProductCa
           <img className="customer-product-image" src={product.imageUrl} alt={product.name} loading="lazy" />
         ) : (
           <div className="customer-product-placeholder"><Package size={38} strokeWidth={1.25} /></div>
-        )}
-        {availableStock <= 0 && product.variants.length > 0 && (
-          <span className="customer-product-badge">Tạm hết hàng</span>
         )}
       </Link>
       <div className="customer-product-info">

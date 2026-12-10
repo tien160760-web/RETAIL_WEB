@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Package, ShieldCheck, Truck } from 'lucide-react';
+import { ArrowLeft, Package, ShieldCheck, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import type { CatalogProduct } from '../../types/dashboard';
@@ -66,7 +66,6 @@ export function CustomerProductDetailPage() {
   const productImages = product ? [product.imageUrl, ...(product.images ?? []), ...product.variants.map((variant) => variant.imageUrl)] .filter((value): value is string => Boolean(value)) : [];
   const uniqueImages = Array.from(new Set(productImages));
   const imageToShow = selectedImage || uniqueImages[0];
-  const stock = selectedVariant?.stock;
 
   if (loading && !product) {
     return <div className="customer-page"><div className="customer-loading">Đang tải chi tiết sản phẩm...</div></div>;
@@ -129,12 +128,6 @@ export function CustomerProductDetailPage() {
               </div>
             </div>
           )}
-
-          <div className="customer-stock-status">
-            <span className={stock === undefined ? 'is-unknown' : stock > 0 ? 'is-available' : 'is-unavailable'}>
-              <Check size={15} /> {stock === undefined ? 'Tồn kho chưa cập nhật' : stock > 0 ? `Còn ${stock} sản phẩm` : 'Tạm hết hàng'}
-            </span>
-          </div>
 
           <div className="customer-detail-actions">
             {currentUser?.role === 'CUSTOMER' ? (

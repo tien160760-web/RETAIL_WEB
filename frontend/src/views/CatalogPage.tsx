@@ -82,6 +82,13 @@ export function CatalogPage({
     currentUser,
     categories,
     products,
+    productPage,
+    productPageSize,
+    productTotal,
+    productCategoryFilter,
+    setProductPage,
+    setProductPageSize,
+    setProductCategoryFilter,
     isLoadingProducts,
     productsError,
     categoriesError,
@@ -99,7 +106,9 @@ export function CatalogPage({
   const [displayMode, setDisplayMode] = useState<'table' | 'grid'>('table');
   const [statusTab, setStatusTab] = useState<'all' | 'active' | 'hidden'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterCategoryId, setFilterCategoryId] = useState<string>('all');
+  const filterCategoryId = productCategoryFilter;
+  const setFilterCategoryId = setProductCategoryFilter;
+  const totalPages = Math.max(1, Math.ceil(productTotal / productPageSize));
 
   // Expanded product row to view full Shopee-style variant matrix
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
@@ -261,12 +270,8 @@ export function CatalogPage({
   };
 
   const openEditModal = (product: CatalogProduct) => {
-    const existingImages =
-      product.images && product.images.length > 0
-        ? product.images
-        : product.imageUrl
-          ? [product.imageUrl]
-          : [];
+    // Chỉ nạp ảnh cấp sản phẩm (variant_id IS NULL); không trộn ảnh riêng của biến thể vào album sản phẩm
+    const existingImages = Array.isArray(product.images) ? product.images : [];
 
     const uniqueColors = Array.from(
       new Set(product.variants.map((v) => v.color))
@@ -593,8 +598,6 @@ export function CatalogPage({
       variants: variantRows.map((v) => ({
         ...v,
         sku: v.sku.trim().toUpperCase(),
-        imageUrl: coverImage,
-        images: coverImage ? [coverImage] : [],
       })),
     };
 
@@ -794,7 +797,7 @@ export function CatalogPage({
                   : 'text-[#52525B] hover:text-[#09090B] hover:bg-[#F4F4F5]'
               }`}
             >
-              Sản phẩm ({products.length})
+              Sản phẩm ({productTotal})
             </button>
             <button
               type="button"
@@ -1209,9 +1212,6 @@ export function CatalogPage({
                                             <p className="font-bold text-[#2563EB] tabular-nums">
                                               {formatVND(v.price)}
                                             </p>
-                                            <p className="text-[11px] text-[#64748B]">
-                                              Kho: {v.stock ?? 25}
-                                            </p>
                                           </div>
                                         </div>
                                       ))}
@@ -1485,14 +1485,93 @@ export function CatalogPage({
           )
         )}
 
-        {/* Table Footer */}
-        {mainView === 'products' && (
-          <div className="px-5 py-3 bg-[#FAFAFA] border-t border-[#E4E4E7] flex items-center justify-between text-[12px] text-[#71717A]">
-            <span>
-              Hiển thị <strong className="text-[#18181B]">{filteredProducts.length}</strong> /{' '}
-              <strong className="text-[#18181B]">{products.length}</strong> sản phẩm
-            </span>
-            <span>Bấm vào &ldquo;phân loại SKU&rdquo; dưới tên sản phẩm để xem toàn bộ ảnh &amp; bảng Màu/Size</span>
+        {/* Server-side Pagination Footer */}
+        {mainView === 'products' && !productsError && (
+          <div className="px-5 py-3 bg-[#FAFAFA] border-t border-[#E4E4E7] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#71717A]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Hiển thị{' '}
+                <strong className="text-[#18181B]">
+                  {productTotal === 0
+                    ? 0
+                    : (productPage - 1) * productPageSize + 1}
+                  –
+                  {Math.min(
+                    (productPage - 1) * productPageSize + products.length,
+                    productTotal
+                  )}
+                </strong>{' '}
+                / <strong className="text-[#18181B]">{productTotal}</strong> sản phẩm
+                {' · '}Trang{' '}
+                <strong className="text-[#18181B]">
+                  {productPage}/{totalPages}
+                </strong>
+              </span>
+
+              <label className="inline-flex items-center gap-1.5">
+                <span>Mỗi trang:</span>
+                <select
+                  value={productPageSize}
+                  disabled={isLoadingProducts}
+                  onChange={(e) => setProductPageSize(Number(e.target.value))}
+                  className="h-[28px] rounded-[6px] border border-[#E4E4E7] bg-white px-2 text-[12px] font-medium text-[#18181B] outline-none focus:border-[#2563EB] cursor-pointer"
+                >
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isLoadingProducts || productPage <= 1}
+                onClick={() => setProductPage(productPage - 1)}
+                className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-45 text-[12px] font-medium text-[#18181B] cursor-pointer disabled:cursor-not-allowed"
+              >
+                ← Trước
+              </button>
+
+              {Array.from({ length: totalPages }, (_, i) => i + 1)
+                .filter(
+                  (p) =>
+                    p === 1 ||
+                    p === totalPages ||
+                    Math.abs(p - productPage) <= 1
+                )
+                .map((p, idx, arr) => {
+                  const showEllipsis = idx > 0 && p - arr[idx - 1] > 1;
+                  return (
+                    <Fragment key={p}>
+                      {showEllipsis && (
+                        <span className="px-1 text-[#A1A1AA]">…</span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isLoadingProducts}
+                        onClick={() => setProductPage(p)}
+                        className={`h-[30px] min-w-[30px] px-2 rounded-[7px] border text-[12px] font-semibold tabular-nums cursor-pointer ${
+                          p === productPage
+                            ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                            : 'bg-white border-[#E4E4E7] text-[#18181B] hover:bg-[#F4F4F5]'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    </Fragment>
+                  );
+                })}
+
+              <button
+                type="button"
+                disabled={isLoadingProducts || productPage >= totalPages}
+                onClick={() => setProductPage(productPage + 1)}
+                className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-45 text-[12px] font-medium text-[#18181B] cursor-pointer disabled:cursor-not-allowed"
+              >
+                Sau →
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -1961,7 +2040,7 @@ export function CatalogPage({
 
                 {/* Shopee Bulk Apply Bar: Thiết lập đồng loạt cho tất cả phân loại */}
                 <div className="p-3 rounded-[10px] bg-[#EFF6FF]/70 border border-[#BFDBFE] flex flex-wrap items-end justify-between gap-2.5">
-                  <div className="grid grid-cols-3 gap-2 flex-1 min-w-[260px]">
+                  <div className="grid grid-cols-2 gap-2 flex-1 min-w-[240px]">
                     <div>
                       <label className="block text-[11px] font-semibold text-[#1E40AF] mb-0.5">
                         Giá đồng loạt (VNĐ)
@@ -1970,17 +2049,6 @@ export function CatalogPage({
                         type="number"
                         value={bulkPrice}
                         onChange={(e) => setBulkPrice(e.target.value)}
-                        className="w-full h-[32px] rounded-[6px] border border-[#93C5FD] bg-white px-2.5 text-[12px] outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#1E40AF] mb-0.5">
-                        Kho hàng đồng loạt
-                      </label>
-                      <input
-                        type="number"
-                        value={bulkStock}
-                        onChange={(e) => setBulkStock(e.target.value)}
                         className="w-full h-[32px] rounded-[6px] border border-[#93C5FD] bg-white px-2.5 text-[12px] outline-none"
                       />
                     </div>
@@ -2014,7 +2082,6 @@ export function CatalogPage({
                         <th className="px-3.5">Màu sắc</th>
                         <th className="px-3.5">Size / Quy cách</th>
                         <th className="px-3.5">Giá bán (VNĐ) *</th>
-                        <th className="px-3.5">Tồn kho</th>
                         <th className="px-3.5">Mã SKU phân loại *</th>
                       </tr>
                     </thead>
@@ -2037,16 +2104,6 @@ export function CatalogPage({
                                 handleUpdateVariantRow(idx, 'price', e.target.value)
                               }
                               className="w-[120px] h-[30px] rounded-[6px] border border-[#CBD5E1] px-2 text-[12.5px] font-semibold tabular-nums outline-none focus:border-[#2563EB]"
-                            />
-                          </td>
-                          <td className="px-3.5">
-                            <input
-                              type="number"
-                              value={row.stock ?? 25}
-                              onChange={(e) =>
-                                handleUpdateVariantRow(idx, 'stock', e.target.value)
-                              }
-                              className="w-[80px] h-[30px] rounded-[6px] border border-[#CBD5E1] px-2 text-[12.5px] tabular-nums outline-none focus:border-[#2563EB]"
                             />
                           </td>
                           <td className="px-3.5">

@@ -40,6 +40,13 @@ interface AdminContextValue {
   // Catalog & Products (Backend Issue #12 /api/v1/admin/* & /api/v1/*)
   categories: CatalogCategory[];
   products: CatalogProduct[];
+  productPage: number;
+  productPageSize: number;
+  productTotal: number;
+  productCategoryFilter: string;
+  setProductPage: (page: number) => void;
+  setProductPageSize: (size: number) => void;
+  setProductCategoryFilter: (catId: string) => void;
   isLoadingProducts: boolean;
   productsError: string | null;
   categoriesError: string | null;
@@ -199,12 +206,8 @@ function mapProductDetail(p: BackendProductDetail): CatalogProduct {
     basePrice: Number(p.base_price) || 0,
     description: p.description ?? '',
     imageUrl: cover,
-    images:
-      sortedProductImages.length > 0
-        ? sortedProductImages
-        : cover
-          ? [cover]
-          : [],
+    // Chỉ lưu danh sách ảnh cấp sản phẩm (variant_id IS NULL), không trộn ảnh riêng của biến thể
+    images: sortedProductImages,
     colorHex: '#2563EB',
     isActive: Boolean(p.is_active),
     variants: (p.variants ?? []).map((v) => {
@@ -262,13 +265,9 @@ function buildBackendProductWrite(
       size: v.size?.trim() || null,
       price: Number(Number(v.price).toFixed(2)),
       is_active: v.isActive ?? true,
-      // Gửi mảng [] khi người dùng xóa hết ảnh để Backend thực hiện DELETE FROM product_images
-      images:
-        v.images !== undefined
-          ? filterValidHttpUrls(v.images)
-          : v.imageUrl
-            ? filterValidHttpUrls([v.imageUrl])
-            : [],
+      // Gửi null khi form không chỉnh sửa riêng ảnh của từng biến thể
+      // để Backend giữ nguyên ảnh riêng của biến thể (không ghi đè bằng ảnh bìa sản phẩm)
+      images: null,
     };
     if (parsedVariantId != null) {
       variantPayload.variant_id = parsedVariantId;
@@ -300,6 +299,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [productPage, setProductPageState] = useState<number>(1);
+  const [productPageSize, setProductPageSizeState] = useState<number>(20);
+  const [productTotal, setProductTotal] = useState<number>(0);
+  const [productCategoryFilter, setProductCategoryFilterState] =
+    useState<string>('all');
   const [productsError, setProductsError] = useState<string | null>(null);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [apiConnected, setApiConnected] = useState<boolean>(false);
@@ -385,7 +389,15 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     void verifyCurrentSession();
   }, []);
 
-  const syncFromBackend = async () => {
+  const syncFromBackend = async (opts?: {
+    page?: number;
+    pageSize?: number;
+    categoryFilter?: string;
+  }) => {
+    const targetPage = Math.max(1, opts?.page ?? productPage);
+    const targetPageSize = Math.min(100, Math.max(1, opts?.pageSize ?? productPageSize));
+    const targetCat = opts?.categoryFilter ?? productCategoryFilter;
+
     setIsLoadingProducts(true);
     setProductsError(null);
     setCategoriesError(null);
@@ -395,6 +407,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         setApiConnected(false);
         setCategories([]);
         setProducts([]);
+        setProductTotal(0);
         setCategoriesError('Không thể kết nối tới Backend API để tải danh mục.');
         setProductsError('Không thể kết nối tới Backend API để tải danh sách sản phẩm.');
         return;
@@ -403,9 +416,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       const isAdmin = Boolean(getStoredToken()) && currentUser?.role === 'ADMIN';
       const categoriesEndpoint = isAdmin ? '/admin/categories' : '/categories';
-      const productsEndpoint = isAdmin
-        ? '/admin/products?page=1&page_size=100'
-        : '/products?page=1&page_size=100';
+      const qs = new URLSearchParams({
+        page: String(targetPage),
+        page_size: String(targetPageSize),
+      });
+      if (targetCat && targetCat !== 'all' && /^\d+$/.test(targetCat)) {
+        qs.set('category_id', targetCat);
+      }
+      const productsEndpoint = `${isAdmin ? '/admin/products' : '/products'}?${qs.toString()}`;
 
       const [catRes, prodRes] = await Promise.all([
         apiRequest<BackendCategoryOut[]>(categoriesEndpoint, {}, true),
@@ -425,8 +443,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       if (prodRes.ok && Array.isArray(prodRes.data?.items)) {
         setProducts(prodRes.data.items.map(mapProductSummary));
+        setProductTotal(Number(prodRes.data.total) || 0);
       } else {
         setProducts([]);
+        setProductTotal(0);
         setProductsError(
           !prodRes.ok
             ? prodRes.error.message
@@ -437,6 +457,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setApiConnected(false);
       setCategories([]);
       setProducts([]);
+      setProductTotal(0);
       setCategoriesError(
         'Lỗi kết nối tới máy chủ Backend. Không thể tải danh mục sản phẩm.'
       );
@@ -448,6 +469,21 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setProductPage = (nextPage: number) => {
+    setProductPageState(Math.max(1, nextPage));
+  };
+
+  const setProductPageSize = (nextSize: number) => {
+    const clamped = Math.min(100, Math.max(1, nextSize));
+    setProductPageSizeState(clamped);
+    setProductPageState(1);
+  };
+
+  const setProductCategoryFilter = (catId: string) => {
+    setProductCategoryFilterState(catId);
+    setProductPageState(1);
+  };
+
   const refreshProducts = async () => {
     await syncFromBackend();
   };
@@ -455,7 +491,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void syncFromBackend();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser]);
+  }, [currentUser, productPage, productPageSize, productCategoryFilter]);
 
   const loginWithBackend = async (
     email: string,
@@ -613,7 +649,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       setApiConnected(true);
       const mapped = mapProductDetail(res.data);
-      setProducts((prev) => [mapped, ...prev]);
+      setProductTotal((prev) => prev + 1);
+      await syncFromBackend();
       return { ok: true, data: mapped };
     } catch {
       return {
@@ -738,6 +775,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     verifyCurrentSession,
     categories,
     products,
+    productPage,
+    productPageSize,
+    productTotal,
+    productCategoryFilter,
+    setProductPage,
+    setProductPageSize,
+    setProductCategoryFilter,
     isLoadingProducts,
     productsError,
     categoriesError,
