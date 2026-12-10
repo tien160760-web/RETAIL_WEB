@@ -1,0 +1,112 @@
+# API danh mục và sản phẩm
+
+Tài liệu bàn giao cho Frontend Customer và Frontend Admin theo issue #12.
+Các đường dẫn dưới đây dùng tiền tố `/api/v1`. Request và response sử dụng JSON.
+Khi gọi API Admin, gửi header `Authorization: Bearer <access_token>` của tài khoản có vai trò `ADMIN`.
+
+## 1. Các endpoint
+
+| Quyền | Method | Đường dẫn | Chức năng |
+|---|---|---|---|
+| Công khai | GET | `/categories` | Lấy danh mục đang hoạt động |
+| Công khai | GET | `/products` | Lấy danh sách sản phẩm công khai |
+| Công khai | GET | `/products/{product_id}` | Xem chi tiết sản phẩm và các biến thể đang hoạt động |
+| ADMIN | GET | `/admin/categories` | Lấy danh mục cho form quản trị, gồm cả danh mục ẩn |
+| ADMIN | GET | `/admin/products` | Lấy danh sách sản phẩm, gồm cả sản phẩm ẩn |
+| ADMIN | GET | `/admin/products/{product_id}` | Lấy chi tiết sản phẩm, ảnh và biến thể để chỉnh sửa |
+| ADMIN | POST | `/admin/products` | Tạo sản phẩm cùng các biến thể |
+| ADMIN | PUT | `/admin/products/{product_id}` | Cập nhật sản phẩm, biến thể, ảnh và trạng thái hiển thị |
+
+## 2. Danh sách và phân trang
+
+Ví dụ: `GET /api/v1/products?page=1&page_size=20&category_id=2`
+
+`page` bắt đầu từ 1. `page_size` mặc định là 20, tối đa 100.
+Có thể bỏ `category_id` để lấy sản phẩm thuộc tất cả danh mục.
+Danh sách Admin dùng cùng tham số và cấu trúc phân trang.
+
+Ví dụ response `200`:
+
+```json
+{
+  "items": [
+    {
+      "product_id": 12,
+      "category_id": 2,
+      "product_name": "Áo thun cơ bản",
+      "slug": "ao-thun-co-ban",
+      "description": "Áo cotton",
+      "base_price": "150000.00",
+      "is_active": true,
+      "thumbnail_url": null
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+Frontend dùng `total` và `page_size` để tính số trang. Khi người dùng mở một sản phẩm, gọi endpoint chi tiết để lấy `variants` và `images`.
+
+## 3. Tạo, sửa và ẩn sản phẩm
+
+Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID có thật từ `/admin/categories`.
+
+```json
+{
+  "category_id": 2,
+  "product_name": "Áo thun cơ bản",
+  "slug": "ao-thun-co-ban",
+  "description": "Áo cotton",
+  "base_price": 150000,
+  "is_active": true,
+  "images": [],
+  "variants": [
+    {
+      "sku": "AO-COTTON-DEN-M",
+      "color": "Đen",
+      "size": "M",
+      "price": 150000,
+      "is_active": true,
+      "images": []
+    }
+  ]
+}
+```
+
+Tạo thành công trả `201` cùng chi tiết sản phẩm, gồm `product_id` và `variant_id` do backend cấp. Backend tính lại `base_price` theo giá thấp nhất của các biến thể.
+
+Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hiện tại, sau đó gửi đầy đủ các trường bắt buộc bằng `PUT /admin/products/{product_id}`. Cập nhật thành công trả `200` cùng chi tiết mới.
+
+- Giữ `variant_id` của biến thể đã có. Bỏ `variant_id` khi thêm biến thể mới. Biến thể cũ bị bỏ khỏi danh sách gửi lên sẽ chuyển sang trạng thái ẩn.
+- Với trường `images`, bỏ trường hoặc gửi `null` để giữ ảnh hiện tại. Gửi `[]` để xóa hết ảnh, hoặc gửi danh sách URL để thay thế.
+- Để ẩn sản phẩm, gửi payload cập nhật với `is_active: false`. Sau khi lưu, sản phẩm biến mất khỏi danh sách công khai và `GET /products/{product_id}` trả `404`. Admin vẫn đọc được sản phẩm qua endpoint quản trị.
+
+## 4. Các lỗi frontend cần xử lý
+
+| HTTP | Mã lỗi | Trường hợp |
+|---|---|---|
+| 401 | `HTTP_401` | Gọi API Admin khi thiếu token hoặc token không hợp lệ |
+| 403 | `HTTP_403` | Dùng token Customer để gọi API Admin |
+| 404 | `PRODUCT_NOT_FOUND` | ID không tồn tại hoặc khách mở sản phẩm đã ẩn |
+| 404 | `CATEGORY_NOT_FOUND` | Gửi `category_id` không tồn tại khi lưu |
+| 409 | `SKU_ALREADY_EXISTS` | SKU xung đột với dữ liệu đã lưu |
+| 409 | `SLUG_ALREADY_EXISTS` | Slug xung đột với sản phẩm đã lưu |
+| 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, hoặc ID không thuộc sản phẩm đang sửa |
+| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, giá không hợp lệ hoặc SKU lặp ngay trong request |
+
+Ví dụ response khi trùng SKU:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "SKU_ALREADY_EXISTS",
+    "message": "SKU đã được sử dụng",
+    "details": null
+  }
+}
+```
+
+Nếu lưu sản phẩm hoặc bất kỳ biến thể nào thất bại, backend rollback toàn bộ thay đổi của lần lưu đó. Frontend giữ nguyên dữ liệu trên form và hiển thị lỗi để người dùng sửa rồi gửi lại.
