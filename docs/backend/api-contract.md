@@ -110,3 +110,55 @@ Ví dụ response khi trùng SKU:
 ```
 
 Nếu lưu sản phẩm hoặc bất kỳ biến thể nào thất bại, backend rollback toàn bộ thay đổi của lần lưu đó. Frontend giữ nguyên dữ liệu trên form và hiển thị lỗi để người dùng sửa rồi gửi lại.
+## 5. Response mẫu cho API danh mục
+
+`GET /api/v1/categories` trả về mảng các danh mục đang hoạt động. `parent_id` bằng `null` với danh mục gốc.
+
+```json
+[
+  {"category_id": 1, "parent_id": null, "category_name": "Điện thoại", "slug": "dien-thoai", "is_active": true}
+]
+```
+
+`GET /api/v1/admin/categories` yêu cầu token ADMIN và trả về cả danh mục đang hoạt động lẫn danh mục đã ẩn. Ví dụ, với cùng bộ dữ liệu, Admin thấy thêm danh mục có `is_active: false`.
+
+```json
+[
+  {"category_id": 1, "parent_id": null, "category_name": "Điện thoại", "slug": "dien-thoai", "is_active": true},
+  {"category_id": 2, "parent_id": 1, "category_name": "Phụ kiện cũ", "slug": "phu-kien-cu", "is_active": false}
+]
+```
+
+Cả hai endpoint trả `200` với mảng `[]` khi không có danh mục phù hợp.
+
+## 6. Dữ liệu ảnh sản phẩm và biến thể
+
+Khi đọc chi tiết sản phẩm, `images` chứa ảnh chung của sản phẩm. Mỗi phần tử trong `variants` cũng có mảng `images` riêng. Hai mảng dùng cùng cấu trúc:
+
+```json
+[
+  {"image_id": 31, "image_url": "https://example.com/ao-den-truoc.jpg", "is_primary": true, "display_order": 0},
+  {"image_id": 32, "image_url": "https://example.com/ao-den-sau.jpg", "is_primary": false, "display_order": 1}
+]
+```
+
+`image_id` là ID do backend cấp. `image_url` là địa chỉ dùng để hiển thị ảnh. Backend trả ảnh chính trước, sau đó sắp theo `display_order` tăng dần. Nếu thứ tự trùng nhau, ảnh có `image_id` nhỏ hơn đứng trước.
+
+Khi tạo hoặc cập nhật sản phẩm, frontend gửi `images` dưới dạng mảng URL theo thứ tự muốn hiển thị, ví dụ `["https://example.com/ao-den-truoc.jpg", "https://example.com/ao-den-sau.jpg"]`. Backend đặt ảnh đầu tiên làm ảnh chính và gán `display_order` từ 0. Gửi `[]` để xóa hết ảnh trong mảng tương ứng. Khi cập nhật, bỏ trường `images` hoặc gửi `null` để giữ nguyên ảnh.
+
+## 7. Lấy token, gửi token và xử lý hết phiên
+
+1. Gọi `POST /api/v1/auth/login` với `Content-Type: application/json`. Trường `username` chấp nhận tên đăng nhập hoặc email.
+
+   ```json
+   {"username": "dev-admin@example.test", "password": "<mật khẩu của tài khoản>"}
+   ```
+
+2. Khi đăng nhập thành công (`200`), lấy giá trị `access_token` trong response. Khi gọi API quản trị, gửi token trong HTTP header:
+
+   ```http
+   Authorization: Bearer <access_token>
+   ```
+
+3. Nếu một API cần xác thực trả `401` do token hết hạn hoặc không hợp lệ, frontend xóa token đã lưu và yêu cầu người dùng đăng nhập lại. Backend hiện chưa có endpoint refresh token.
+4. Nếu API trả `403`, frontend thông báo tài khoản không có quyền hoặc đã bị vô hiệu hóa. Ví dụ, tài khoản CUSTOMER có token còn hạn vẫn nhận `403` khi gọi `/api/v1/admin/products`.
