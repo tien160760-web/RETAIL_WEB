@@ -1,49 +1,159 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerProductCard } from '../../components/customer/CustomerProductCard';
 import { useCustomerCatalog } from '../../hooks/useCustomerCatalog';
+import { CUSTOMER_DEFAULT_PAGE_SIZE } from '../../services/customerCatalog';
+
+function parsePositivePage(value: string | null): number {
+  if (!value) return 1;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+function getPaginationItems(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const items: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+
+  if (start > 2) {
+    items.push('ellipsis');
+  }
+
+  for (let pageNumber = start; pageNumber <= end; pageNumber += 1) {
+    items.push(pageNumber);
+  }
+
+  if (end < totalPages - 1) {
+    items.push('ellipsis');
+  }
+
+  items.push(totalPages);
+  return items;
+}
 
 export function CustomerProductListPage() {
-  const { products, categories, isLoading, isFallback } = useCustomerCatalog();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [search, setSearch] = useState(searchParams.get('q') ?? '');
-  const [sort, setSort] = useState('featured');
+  const urlQuery = searchParams.get('q') ?? '';
   const selectedCategory = searchParams.get('category') ?? 'all';
+  const currentPage = parsePositivePage(searchParams.get('page'));
 
-  const filteredProducts = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('vi-VN');
-    const result = products.filter((product) => {
-      const matchesText = !query || `${product.name} ${product.description} ${product.variants.map((v) => v.sku).join(' ')}`.toLocaleLowerCase('vi-VN').includes(query);
-      const matchesCategory = selectedCategory === 'all' || product.categoryId === selectedCategory;
-      return matchesText && matchesCategory;
-    });
+  const [search, setSearch] = useState(urlQuery);
+  const [sort, setSort] = useState('featured');
+
+  useEffect(() => {
+    setSearch(urlQuery);
+  }, [urlQuery]);
+
+  const {
+    products,
+    categories,
+    page,
+    pageSize,
+    total,
+    totalPages,
+    isLoading,
+    isFallback,
+  } = useCustomerCatalog({
+    page: currentPage,
+    pageSize: CUSTOMER_DEFAULT_PAGE_SIZE,
+    categoryId: selectedCategory === 'all' ? null : selectedCategory,
+    searchQuery: urlQuery,
+  });
+
+  // Nếu người dùng đang ở trang vượt quá tổng số trang thực tế (ví dụ sản phẩm vừa bị ẩn hoặc gõ URL sai),
+  // tự động chuyển về trang cuối hợp lệ.
+  useEffect(() => {
+    if (!isLoading && total > 0 && currentPage > totalPages) {
+      const next = new URLSearchParams(searchParams.toString());
+      if (totalPages <= 1) next.delete('page');
+      else next.set('page', String(totalPages));
+      const qs = next.toString();
+      router.replace(qs ? `/shop/products?${qs}` : '/shop/products');
+    }
+  }, [currentPage, isLoading, router, searchParams, total, totalPages]);
+
+  const displayedProducts = useMemo(() => {
+    const result = [...products];
 
     if (sort === 'price-asc') result.sort((a, b) => a.basePrice - b.basePrice);
     if (sort === 'price-desc') result.sort((a, b) => b.basePrice - a.basePrice);
     if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     return result;
-  }, [products, search, selectedCategory, sort]);
+  }, [products, sort]);
+
+  function navigateWithParams(
+    updater: (params: URLSearchParams) => void,
+    mode: 'push' | 'replace' = 'replace'
+  ) {
+    const next = new URLSearchParams(searchParams.toString());
+    updater(next);
+    const qs = next.toString();
+    const target = qs ? `/shop/products?${qs}` : '/shop/products';
+    if (mode === 'push') {
+      router.push(target);
+    } else {
+      router.replace(target);
+    }
+  }
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const next = new URLSearchParams(searchParams.toString());
-    if (search.trim()) next.set('q', search.trim());
-    else next.delete('q');
-    const qs = next.toString();
-    router.replace(qs ? `/shop/products?${qs}` : '/shop/products');
+    const trimmed = search.trim();
+    navigateWithParams((next) => {
+      if (trimmed) next.set('q', trimmed);
+      else next.delete('q');
+      next.delete('page');
+    });
   }
 
   function selectCategory(value: string) {
-    const next = new URLSearchParams(searchParams.toString());
-    if (value === 'all') next.delete('category');
-    else next.set('category', value);
-    const qs = next.toString();
-    router.replace(qs ? `/shop/products?${qs}` : '/shop/products');
+    navigateWithParams((next) => {
+      if (value === 'all') next.delete('category');
+      else next.set('category', value);
+      next.delete('page');
+    });
   }
+
+  function clearFilters() {
+    setSearch('');
+    router.replace('/shop/products');
+  }
+
+  function goToPage(nextPage: number) {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    if (clamped === currentPage) return;
+
+    navigateWithParams(
+      (next) => {
+        if (clamped <= 1) next.delete('page');
+        else next.set('page', String(clamped));
+      },
+      'push'
+    );
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  const paginationItems = useMemo(
+    () => getPaginationItems(page, totalPages),
+    [page, totalPages]
+  );
+
+  const rangeStart = total > 0 && displayedProducts.length > 0 ? (page - 1) * pageSize + 1 : 0;
+  const rangeEnd = total > 0 && displayedProducts.length > 0
+    ? Math.min(total, rangeStart + displayedProducts.length - 1)
+    : 0;
+  const hasActiveFilters = selectedCategory !== 'all' || Boolean(urlQuery.trim());
 
   return (
     <div className="customer-page customer-list-page">
@@ -62,7 +172,11 @@ export function CustomerProductListPage() {
       <div className="customer-catalog-toolbar">
         <form className="customer-catalog-search" onSubmit={applySearch}>
           <Search size={18} />
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo tên hoặc mã SKU..." />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Tìm theo tên hoặc mã SKU..."
+          />
           <button type="submit">Tìm kiếm</button>
         </form>
         <label className="customer-sort-control">
@@ -80,7 +194,13 @@ export function CustomerProductListPage() {
       <div className="customer-catalog-layout">
         <aside className="customer-filter-panel">
           <h2>Danh mục</h2>
-          <button className={selectedCategory === 'all' ? 'is-active' : ''} onClick={() => selectCategory('all')} type="button">Tất cả sản phẩm</button>
+          <button
+            className={selectedCategory === 'all' ? 'is-active' : ''}
+            onClick={() => selectCategory('all')}
+            type="button"
+          >
+            Tất cả sản phẩm
+          </button>
           {categories.map((category) => (
             <button
               key={category.id}
@@ -95,21 +215,82 @@ export function CustomerProductListPage() {
 
         <section className="customer-catalog-results" aria-live="polite">
           <div className="customer-results-heading">
-            <span>{filteredProducts.length} sản phẩm</span>
-            {selectedCategory !== 'all' && <button type="button" onClick={() => selectCategory('all')}>Xóa bộ lọc ×</button>}
+            <span>
+              {total > 0 && rangeStart > 0
+                ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total} sản phẩm · Trang ${page}/${totalPages}`
+                : `${total} sản phẩm`}
+            </span>
+            {hasActiveFilters && (
+              <button type="button" onClick={clearFilters}>
+                Xóa bộ lọc ×
+              </button>
+            )}
           </div>
-          {isLoading && filteredProducts.length === 0 ? (
+
+          {isLoading ? (
             <div className="customer-loading">Đang tải sản phẩm...</div>
-          ) : filteredProducts.length > 0 ? (
-            <div className="customer-product-grid">
-              {filteredProducts.map((product) => (
-                <CustomerProductCard
-                  key={product.id}
-                  product={product}
-                  categoryName={categories.find((category) => category.id === product.categoryId)?.name}
-                />
-              ))}
-            </div>
+          ) : displayedProducts.length > 0 ? (
+            <>
+              <div className="customer-product-grid">
+                {displayedProducts.map((product) => (
+                  <CustomerProductCard
+                    key={product.id}
+                    product={product}
+                    categoryName={
+                      categories.find((category) => category.id === product.categoryId)?.name
+                    }
+                  />
+                ))}
+              </div>
+
+              {totalPages > 1 && (
+                <nav className="customer-pagination" aria-label="Phân trang sản phẩm">
+                  <button
+                    type="button"
+                    className="customer-pagination-nav"
+                    disabled={page <= 1}
+                    onClick={() => goToPage(page - 1)}
+                  >
+                    <ChevronLeft size={16} />
+                    <span>Trang trước</span>
+                  </button>
+
+                  <div className="customer-pagination-pages">
+                    {paginationItems.map((item, index) =>
+                      item === 'ellipsis' ? (
+                        <span
+                          key={`ellipsis-${index}`}
+                          className="customer-pagination-ellipsis"
+                          aria-hidden="true"
+                        >
+                          …
+                        </span>
+                      ) : (
+                        <button
+                          key={item}
+                          type="button"
+                          className={`customer-pagination-page${item === page ? ' is-active' : ''}`}
+                          aria-current={item === page ? 'page' : undefined}
+                          onClick={() => goToPage(item)}
+                        >
+                          {item}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="customer-pagination-nav"
+                    disabled={page >= totalPages}
+                    onClick={() => goToPage(page + 1)}
+                  >
+                    <span>Trang sau</span>
+                    <ChevronRight size={16} />
+                  </button>
+                </nav>
+              )}
+            </>
           ) : (
             <div className="customer-empty-state">
               Không tìm thấy sản phẩm phù hợp. Hãy thử từ khóa hoặc danh mục khác.

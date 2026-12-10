@@ -6,7 +6,10 @@ import { CustomerProductCard } from '../../components/customer/CustomerProductCa
 import { useCustomerCatalog } from '../../hooks/useCustomerCatalog';
 
 export function CustomerHomePage() {
-  const { products, categories, isLoading, isFallback } = useCustomerCatalog();
+  const { products, categories, isLoading, isFallback } = useCustomerCatalog({
+    page: 1,
+    pageSize: 8,
+  });
   const featured = products.slice(0, 8);
 
   return (

@@ -1,16 +1,25 @@
-
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CatalogProduct } from '../types/dashboard';
 import {
-  CustomerCategory,
+  CUSTOMER_DEFAULT_PAGE_SIZE,
+  type CustomerCategory,
   fetchCustomerCategories,
-  fetchCustomerProducts,
+  fetchCustomerProductsBySearch,
+  fetchCustomerProductsPage,
+  isNotFoundError,
+  subscribeCatalogChanged,
 } from '../services/customerCatalog';
 
-export function useCustomerCatalog() {
-  const [products, setProducts] = useState<CatalogProduct[]>([]);
+export interface UseCustomerCatalogOptions {
+  page?: number;
+  pageSize?: number;
+  categoryId?: string | null;
+  searchQuery?: string;
+}
+
+export function useCustomerCategories() {
   const [categories, setCategories] = useState<CustomerCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -18,43 +27,28 @@ export function useCustomerCatalog() {
   useEffect(() => {
     let active = true;
 
-    async function loadCatalog() {
+    async function loadCategories() {
       setIsLoading(true);
       setError('');
 
-      const [productResult, categoryResult] = await Promise.allSettled([
-        fetchCustomerProducts(),
-        fetchCustomerCategories(),
-      ]);
-
-      if (!active) return;
-
-      if (productResult.status === 'fulfilled') {
-        setProducts(productResult.value);
-      } else {
-        setProducts([]);
-        setError(
-          productResult.reason instanceof Error
-            ? productResult.reason.message
-            : 'Không thể tải danh sách sản phẩm.'
-        );
-      }
-
-      if (categoryResult.status === 'fulfilled') {
-        setCategories(categoryResult.value);
-      } else {
+      try {
+        const result = await fetchCustomerCategories();
+        if (!active) return;
+        setCategories(result);
+      } catch (err: unknown) {
+        if (!active) return;
         setCategories([]);
-        setError((previous) =>
-          previous
-            ? `${previous} Không thể tải danh mục.`
+        setError(
+          err instanceof Error
+            ? err.message
             : 'Không thể tải danh mục sản phẩm.'
         );
+      } finally {
+        if (active) setIsLoading(false);
       }
-
-      setIsLoading(false);
     }
 
-    void loadCatalog();
+    void loadCategories();
 
     return () => {
       active = false;
@@ -62,10 +56,147 @@ export function useCustomerCatalog() {
   }, []);
 
   return {
+    categories,
+    isLoading,
+    error,
+  };
+}
+
+export function useCustomerCatalog(options: UseCustomerCatalogOptions = {}) {
+  const requestedPage =
+    typeof options.page === 'number' && Number.isFinite(options.page) && options.page >= 1
+      ? Math.floor(options.page)
+      : 1;
+  const requestedPageSize =
+    typeof options.pageSize === 'number' && Number.isFinite(options.pageSize)
+      ? Math.min(100, Math.max(1, Math.floor(options.pageSize)))
+      : CUSTOMER_DEFAULT_PAGE_SIZE;
+  const categoryId =
+    options.categoryId && options.categoryId !== 'all'
+      ? options.categoryId
+      : null;
+  const searchQuery = options.searchQuery?.trim() ?? '';
+
+  const { categories, error: categoriesError } = useCustomerCategories();
+
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [page, setPage] = useState(requestedPage);
+  const [pageSize, setPageSize] = useState(requestedPageSize);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [productsError, setProductsError] = useState('');
+
+  const requestIdRef = useRef(0);
+  const lastRevalidateAtRef = useRef(0);
+
+  const loadProducts = useCallback(
+    async (background = false) => {
+      const requestId = ++requestIdRef.current;
+
+      if (!background) {
+        setIsLoading(true);
+      }
+      setProductsError('');
+
+      try {
+        const result = searchQuery
+          ? await fetchCustomerProductsBySearch(searchQuery, {
+              page: requestedPage,
+              pageSize: requestedPageSize,
+              categoryId,
+            })
+          : await fetchCustomerProductsPage({
+              page: requestedPage,
+              pageSize: requestedPageSize,
+              categoryId,
+            });
+
+        if (requestId !== requestIdRef.current) return;
+
+        setProducts(result.items);
+        setPage(result.page);
+        setPageSize(result.pageSize);
+        setTotal(result.total);
+        setTotalPages(result.totalPages);
+      } catch (err: unknown) {
+        if (requestId !== requestIdRef.current) return;
+
+        setProducts([]);
+        setTotal(0);
+        setTotalPages(1);
+
+        if (isNotFoundError(err)) {
+          setProductsError('');
+        } else {
+          setProductsError(
+            err instanceof Error
+              ? err.message
+              : 'Không thể tải danh sách sản phẩm.'
+          );
+        }
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [requestedPage, requestedPageSize, categoryId, searchQuery]
+  );
+
+  useEffect(() => {
+    void loadProducts(false);
+
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [loadProducts]);
+
+  useEffect(() => {
+    const revalidate = () => {
+      const now = Date.now();
+      if (now - lastRevalidateAtRef.current < 800) return;
+      lastRevalidateAtRef.current = now;
+      void loadProducts(true);
+    };
+
+    const unsubscribe = subscribeCatalogChanged(() => {
+      lastRevalidateAtRef.current = Date.now();
+      void loadProducts(true);
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        revalidate();
+      }
+    };
+
+    const handleFocus = () => {
+      revalidate();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [loadProducts]);
+
+  const error = [productsError, categoriesError].filter(Boolean).join(' ');
+
+  return {
     products,
     categories,
+    page,
+    pageSize,
+    total,
+    totalPages,
     isLoading,
     isFallback: Boolean(error),
     error,
+    reload: () => void loadProducts(false),
   };
 }
