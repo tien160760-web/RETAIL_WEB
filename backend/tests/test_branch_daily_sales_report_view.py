@@ -205,7 +205,7 @@ class BranchDailySalesReportPostgresTests(unittest.TestCase):
                     'Test customer', '0000000000', 'Test address',
                     :subtotal_amount, :discount_amount, :shipping_fee,
                     :subtotal_amount - :discount_amount + :shipping_fee,
-                    'CASH', :payment_status, :order_status, :created_at
+                    'COD', :payment_status, :order_status, :created_at
                 )
                 """
             ),
