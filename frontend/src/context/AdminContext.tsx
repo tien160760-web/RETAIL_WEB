@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   apiRequest,
   getStoredToken,
@@ -310,6 +310,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [apiConnected, setApiConnected] = useState<boolean>(false);
   const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(false);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const syncRequestIdRef = useRef<number>(0);
   const [authAlert, setAuthAlert] = useState<{
     status: 401 | 403;
     message: string;
@@ -390,11 +391,47 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     void verifyCurrentSession();
   }, []);
 
+  const hydrateProductDetails = async (
+    items: BackendProductSummary[],
+    isAdmin: boolean
+  ): Promise<CatalogProduct[]> => {
+    const detailBase = isAdmin ? '/admin/products' : '/products';
+    const results: CatalogProduct[] = new Array(items.length);
+    const BATCH_SIZE = 10;
+
+    for (let start = 0; start < items.length; start += BATCH_SIZE) {
+      const slice = items.slice(start, start + BATCH_SIZE);
+      const batchMapped = await Promise.all(
+        slice.map(async (item) => {
+          try {
+            const detailRes = await apiRequest<BackendProductDetail>(
+              `${detailBase}/${item.product_id}`,
+              { cache: 'no-store' },
+              true
+            );
+            if (detailRes.ok && detailRes.data) {
+              return mapProductDetail(detailRes.data);
+            }
+          } catch {
+            // fallback to summary if single detail call fails
+          }
+          return mapProductSummary(item);
+        })
+      );
+      batchMapped.forEach((mapped, idx) => {
+        results[start + idx] = mapped;
+      });
+    }
+
+    return results;
+  };
+
   const syncFromBackend = async (opts?: {
     page?: number;
     pageSize?: number;
     categoryFilter?: string;
   }) => {
+    const requestId = ++syncRequestIdRef.current;
     const targetPage = Math.max(1, opts?.page ?? productPage);
     const targetPageSize = Math.min(100, Math.max(1, opts?.pageSize ?? productPageSize));
     const targetCat = opts?.categoryFilter ?? productCategoryFilter;
@@ -404,6 +441,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setCategoriesError(null);
     try {
       const healthRes = await apiRequest('/health', {}, true);
+      if (requestId !== syncRequestIdRef.current) return;
       if (!healthRes.ok) {
         setApiConnected(false);
         setCategories([]);
@@ -438,6 +476,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           true
         ),
       ]);
+      if (requestId !== syncRequestIdRef.current) return;
 
       if (catRes.ok && Array.isArray(catRes.data)) {
         setCategories(catRes.data.map(mapCategoryOut));
@@ -451,8 +490,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (prodRes.ok && Array.isArray(prodRes.data?.items)) {
-        setProducts(prodRes.data.items.map(mapProductSummary));
         setProductTotal(Number(prodRes.data.total) || 0);
+        // Nạp chi tiết biến thể (SKU, màu, size, giá) cho các sản phẩm trên trang hiện tại
+        const hydrated = await hydrateProductDetails(prodRes.data.items, isAdmin);
+        if (requestId !== syncRequestIdRef.current) return;
+        setProducts(hydrated);
       } else {
         setProducts([]);
         setProductTotal(0);
@@ -463,6 +505,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         );
       }
     } catch {
+      if (requestId !== syncRequestIdRef.current) return;
       setApiConnected(false);
       setCategories([]);
       setProducts([]);
@@ -474,7 +517,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         'Lỗi kết nối tới máy chủ Backend. Vui lòng kiểm tra server và bấm Thử lại.'
       );
     } finally {
-      setIsLoadingProducts(false);
+      if (requestId === syncRequestIdRef.current) {
+        setIsLoadingProducts(false);
+      }
     }
   };
 

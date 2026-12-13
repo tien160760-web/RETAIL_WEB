@@ -1,35 +1,43 @@
-# Frontend Admin – RETAIL_WEB (Issue #14)
+# Frontend Admin – RETAIL_WEB (Issue #14 – v1)
 
 **Phân hệ:** Giao diện Quản trị & Quản lý Sản phẩm (Admin Backoffice)  
-**Công nghệ:** React 19 + Next.js (App Router) + TypeScript + Tailwind CSS v4  
+**Công nghệ:** React 19 + Next.js 15 (App Router) + TypeScript + Tailwind CSS v4  
 **Người phụ trách:** Phạm Ngọc Tài  
 **Người kiểm tra (Reviewer):** Vũ Mạnh Hiếu  
 **Thành viên phối hợp:** Dương Đức Tiến, Phạm Đức Thắng  
 
 ---
 
-## 1. Cấu trúc tính năng đã triển khai
+## 1. Phạm vi tính năng đã triển khai (v1)
 
-### 1.1. Khu vực quản trị & Phân quyền (Mục 2.1)
-- **Định tuyến quản trị Next.js App Router (`src/app/`)**:
-  - `/login` (`src/app/login/page.tsx`): Trang đăng nhập quản trị & đăng ký tài khoản khách hàng (không dùng đăng nhập fallback bằng dữ liệu giả).
-  - `/products` (`src/app/products/page.tsx`): Danh sách sản phẩm quản trị (lấy từ API thật; hiển thị rõ trạng thái đang tải, lỗi API kèm nút Thử lại, hoặc trạng thái trống khi chưa có dữ liệu).
+### 1.1. Khu vực quản trị & Phân quyền
+- **Định tuyến quản trị Next.js App Router (`src/app/`):**
+  - `/login` (`src/app/login/page.tsx`): Trang đăng nhập quản trị & đăng ký tài khoản khách hàng (xác thực trực tiếp qua Backend API, không dùng tài khoản mock hay đăng nhập fallback).
+  - `/products` (`src/app/products/page.tsx`): Danh sách sản phẩm quản trị (cả trạng thái **Đang bán** và **Tạm ẩn**), hiển thị trạng thái đang tải, lỗi API kèm nút Thử lại, hoặc trạng thái trống.
   - `/products/new` (`src/app/products/new/page.tsx`): Mở trực tiếp form thêm sản phẩm mới.
   - `/products/[id]/edit` (`src/app/products/[id]/edit/page.tsx`): Mở trực tiếp form chỉnh sửa sản phẩm theo ID.
-- **Bảo vệ Route & Đồng bộ Contract Auth với `main` (`src/components/layout/AdminShell.tsx`, `src/context/AdminContext.tsx`, `src/config/api.ts`)**:
-  - Gọi `POST /api/v1/auth/login` (nhận `access_token`, `user_id`, `username`, `roles`, `branch_ids: number[]`) và `GET /api/v1/auth/me` (nhận đầy đủ `email`, `full_name`, `phone`, `is_active`, `roles`, `branch_ids: number[]`).
-  - Tự động gọi `GET /api/v1/auth/me` khi tải lại trang hoặc khi người dùng nhập URL trực tiếp.
-  - Tài khoản `CUSTOMER` bị chặn truy cập khu vực quản trị (hiển thị màn hình `403 Forbidden`).
-  - Xử lý tập trung phản hồi `401 Unauthorized` (xóa token, đưa về `/login` kèm thông báo) và `403 Forbidden` (hiển thị cảnh báo quyền hạn).
+- **Bảo vệ Route & Đồng bộ Contract Auth (`src/components/layout/AdminShell.tsx`, `src/context/AdminContext.tsx`, `src/config/api.ts`):**
+  - Gọi `POST /api/v1/auth/login` và `GET /api/v1/auth/me` khớp schema `roles` và `branch_ids: number[]`.
+  - Tự động kiểm tra phiên qua `GET /api/v1/auth/me` khi tải lại trang hoặc khi người dùng nhập URL quản trị trực tiếp.
+  - Tài khoản `CUSTOMER` bị chặn truy cập khu vực quản trị (hiển thị màn hình `403 Forbidden` kèm nút quay về `/shop`).
+  - Xử lý tập trung phản hồi `401 Unauthorized` (xóa token, đưa về `/login` kèm thông báo) và `403 Forbidden`.
 
-### 1.2. Quản lý sản phẩm, biến thể và hình ảnh (Mục 2.2)
-- **Tải nhiều hình ảnh**: Hỗ trợ tải tối đa 9 ảnh từ máy tính, dán URL hoặc chọn ảnh mẫu, đặt ảnh bìa.
-- **Phân loại 2 cấp (Màu sắc × Kích cỡ)**: Tự động sinh bảng biến thể SKU, giá bán và tồn kho, hỗ trợ áp dụng giá/tồn/tiền tố SKU đồng loạt.
-- **Tạo danh mục bất đồng bộ chờ ID thật**: Chỉ cho phép dùng danh mục vừa tạo sau khi `POST /api/v1/categories` trả về ID thật từ Backend.
-- **Nạp dữ liệu theo ID từ API**: Khi mở `/products/[id]/edit`, gọi `GET /api/v1/admin/products/{id}` để nạp sản phẩm và danh sách biến thể hiện có.
-- **Xác nhận lưu từ Backend & Giữ dữ liệu khi lỗi**:
-  - Chỉ hiển thị thông báo thành công và đóng form sau khi Backend xác nhận `HTTP 200/201`.
-  - Khi Backend trả lỗi (`409` trùng SKU, `422` dữ liệu không hợp lệ, `403` không đủ quyền), form giữ nguyên toàn bộ dữ liệu người dùng đang nhập để chỉnh sửa và gửi lại.
+### 1.2. Quản lý sản phẩm, biến thể, hình ảnh & phân trang
+- **Phân trang phía server & nạp biến thể thực:**
+  - Kết nối trực tiếp `GET /api/v1/admin/products?page={page}&page_size={20|50|100}&category_id={id}` (hỗ trợ danh sách >100 sản phẩm, chuyển trang và thao tác sửa/ẩn ngay trên từng trang).
+  - Tự động nạp chi tiết biến thể (`GET /api/v1/admin/products/{id}`) cho các sản phẩm trên trang hiện tại để hiển thị chính xác số lượng phân loại SKU, Màu sắc, Kích cỡ và khoảng giá.
+- **Tải ảnh & quản lý ảnh bìa sản phẩm:**
+  - Hỗ trợ tải tối đa 9 ảnh từ máy tính (JPG, PNG, WEBP, GIF, AVIF, tối đa 5MB) hoặc dán URL `http(s)://`, chọn ảnh bìa và xóa ảnh.
+  - Endpoint `POST /local-upload` (`src/app/local-upload/route.ts`) kiểm tra quyền `ADMIN` trực tiếp phía server qua `GET /api/v1/auth/me` (trả `401`/`403` nếu không hợp lệ), lưu file runtime tại `frontend/uploads/` và phục vụ qua Route Handler động `GET /uploads/[filename]` (`src/app/uploads/[filename]/route.ts`) để không bị 404 khi chạy bản build (`next build && next start`).
+  - **Tách biệt ảnh cấp sản phẩm và ảnh riêng của biến thể:** khi sửa tên, đổi ảnh bìa hoặc xóa ảnh bìa cuối (`images: []`), chỉ cập nhật/xóa ảnh cấp sản phẩm (`variant_id IS NULL`), giữ nguyên toàn bộ ảnh riêng của từng biến thể (`variant.images: null`).
+- **Phân loại 2 cấp (Màu sắc × Kích cỡ):**
+  - Tự động sinh bảng biến thể (Giá bán, Mã SKU), hỗ trợ áp dụng giá & tiền tố SKU đồng loạt.
+  - **Phạm vi v1:** ẩn các trường tồn kho trên giao diện sản phẩm (chờ tích hợp phân hệ Kho ở giai đoạn tiếp theo).
+- **Xác nhận từ Backend & giữ dữ liệu khi lỗi:**
+  - Lấy danh mục từ `GET /api/v1/admin/categories`.
+  - Tạo sản phẩm qua `POST /api/v1/admin/products`, sửa & ẩn/hiện qua `PUT /api/v1/admin/products/{id}`.
+  - Chỉ thông báo thành công và đóng form sau khi Backend xác nhận `HTTP 200/201`; khi lỗi (`409` trùng SKU/slug, `422`, `403`), form giữ nguyên dữ liệu đã nhập để chỉnh sửa và gửi lại.
+  - *Ghi chú v1:* ô lọc nhanh trên `/products` hiện lọc trên trang hiện tại; tìm kiếm SKU toàn cơ sở dữ liệu sẽ tích hợp sau khi Backend bổ sung API tìm kiếm.
 
 ---
 
@@ -45,13 +53,13 @@ cp .env.example .env.local
 
 Nội dung `frontend/.env.local`:
 ```env
-# Để trống để dùng Next.js Rewrites tự động chuyển tiếp /api/* và /health -> BACKEND_INTERNAL_URL
-# Hoặc chỉ định rõ địa chỉ Backend khi triển khai 3 VM, ví dụ: NEXT_PUBLIC_API_BASE_URL=http://192.168.1.20:8012
+# Để trống để dùng Next.js Rewrites chuyển tiếp /api/* và /health -> BACKEND_INTERNAL_URL
+# Hoặc chỉ định địa chỉ Backend trực tiếp khi triển khai 3 VM: NEXT_PUBLIC_API_BASE_URL=http://<ip-backend>:8012
 NEXT_PUBLIC_API_BASE_URL=
 BACKEND_INTERNAL_URL=http://127.0.0.1:8012
 ```
 
-### Bước 2: Chạy Backend (nhánh `backend/issue-12-catalog-api`) trên cổng `8012` và Seed dữ liệu mẫu (DB đã migrate tới `010`)
+### Bước 2: Chạy Backend (`main`, đã gồm Issue #12) trên cổng `8012` và Seed dữ liệu mẫu
 ```bash
 cd backend
 pip install -r requirements.txt
@@ -59,43 +67,46 @@ alembic upgrade head
 python -m scripts.seed_dev
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8012
 ```
-- Kiểm tra Backend đang chạy tại: `http://localhost:8012/health`
-- Xem tài liệu Swagger API tại: `http://localhost:8012/docs`
-- Các endpoint Catalog đã nối đồng bộ với Issue #12:
-  - `GET /api/v1/admin/categories` (hoặc `GET /api/v1/categories`)
-  - `GET /api/v1/admin/products?page=1&page_size=100`
-  - `GET /api/v1/admin/products/{product_id}`
-  - `POST /api/v1/admin/products` (tạo sản phẩm kèm biến thể, `slug`, `category_id`, `images` dạng `http(s)://`)
-  - `PUT /api/v1/admin/products/{product_id}` (sửa sản phẩm/biến thể và ẩn/hiện sản phẩm qua `is_active: false/true`)
-- Tài khoản mẫu do `backend/scripts/seed_dev.py` tạo (mật khẩu cấu hình qua biến môi trường `SEED_*_PASSWORD`):
+- Kiểm tra Backend: `http://localhost:8012/health`
+- Swagger API: `http://localhost:8012/docs`
+- Tài khoản mẫu do `backend/scripts/seed_dev.py` tạo (mật khẩu đặt qua biến môi trường `SEED_*_PASSWORD`, tối thiểu 12 ký tự):
   - `dev-admin@example.test` (`ADMIN`)
   - `dev-manager-hanoi@example.test` (`BRANCH_MANAGER`)
   - `dev-warehouse@example.test` (`WAREHOUSE_STAFF`)
   - `dev-sales@example.test` (`SALES_STAFF`)
   - `dev-customer@example.test` (`CUSTOMER`)
 
-### Bước 3: Chạy Frontend Admin (React + Next.js)
+### Bước 3: Chạy Frontend (Next.js)
+
+**Chế độ phát triển (Development):**
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
-- Truy cập giao diện quản trị tại: `http://localhost:3000/`
+
+**Chế độ bản dựng (Production Build):**
+```bash
+cd frontend
+npm ci
+npm run build
+npm run start
+```
+- Trang Quản trị (Admin): `http://localhost:3000/login` → `http://localhost:3000/products`
+- Trang Khách hàng (Customer): `http://localhost:3000/shop` → `http://localhost:3000/shop/products`
 
 ---
 
-## 3. Kết quả kiểm thử tích hợp thực tế (Mục 2.3 – Issue #14)
+## 3. Kết quả kiểm thử tích hợp thực tế (Issue #14 – v1)
 
-> **Môi trường kiểm thử thực tế:**
-> - **Frontend Admin:** Next.js 15 + React 19 (nhánh `frontend/issue-14-admin-products`, cổng `3000`, Next.js rewrites `/api/*` → `http://127.0.0.1:8012`)
-> - **Backend API:** FastAPI nhánh `backend/issue-12-catalog-api` (commit `4fe6d8e`, cổng `8012`, Swagger `http://localhost:8012/docs`)
-> - **Database:** PostgreSQL 18 (`retail_web`), đã chạy `alembic upgrade head` tới bản **`010`** và seed bằng `python -m scripts.seed_dev`
+> **Môi trường kiểm thử:** Next.js 15 (`localhost:3000`, `npm ci` + `next build` + `next start`) ↔ FastAPI Backend (`localhost:8012`, `main` / PR #23) ↔ PostgreSQL 18 (`retail_web`, migration `010` + `seed_dev.py`).
 
 | STT | Kịch bản kiểm thử | Kết quả thực tế | Trạng thái |
 | :---: | :--- | :--- | :---: |
-| 1 | Kiểm tra TypeScript & Production Build (`npm run typecheck`, `npm run build`) | 0 lỗi TypeScript; `next build` sinh đủ 7/7 route App Router | **PASS** |
-| 2 | Admin đăng nhập (`POST /api/v1/auth/login` + `GET /api/v1/auth/me`), tải danh mục & sản phẩm | Trả `HTTP 200`, đồng bộ đúng `roles` và `branch_ids: number[]`; `GET /admin/categories` (3 danh mục) và `GET /admin/products` trả `HTTP 200` | **PASS** |
-| 3 | Tạo sản phẩm mới kèm 2 biến thể (`POST /api/v1/admin/products`) và đối chiếu công khai (`GET /api/v1/products/{id}`) | Trả `HTTP 201` (ID tự tăng, 2 biến thể), tải lại trang thấy đúng dữ liệu từ PostgreSQL; API công khai trả `HTTP 200` | **PASS** |
-| 4 | Sửa thông tin & ẩn sản phẩm (`PUT /api/v1/admin/products/{id}`, `is_active: false`) và kiểm tra API công khai | Trả `HTTP 200` (`is_active: false`); API công khai `GET /api/v1/products/{id}` trả `HTTP 404` | **PASS** |
-| 5 | Kiểm tra phân quyền: thiếu token (`401`) và dùng token `CUSTOMER` (`dev-customer@example.test`) truy cập trang quản trị / gửi yêu cầu đọc-ghi | Thiếu token trả `HTTP 401`; `CUSTOMER` bị chặn màn hình `403` và cả `GET`/`POST /api/v1/admin/products` đều trả `HTTP 403 Forbidden` | **PASS** |
-| 6 | Nhập mã SKU trùng lặp (`POST /api/v1/admin/products`) | Backend trả `HTTP 409 Conflict` (`SKU_ALREADY_EXISTS`); Form hiển thị lỗi và giữ nguyên dữ liệu đang nhập để sửa và gửi lại | **PASS** |
+| 1 | `npm ci --dry-run`, `npm run typecheck`, `npm run build` | Đồng bộ đầy đủ lockfile (`@img/sharp-*`), 0 lỗi TypeScript, build đủ toàn bộ route App Router (kể cả `/local-upload` và `/uploads/[filename]`) | **PASS** |
+| 2 | Đăng nhập Admin (`POST /api/v1/auth/login` + `GET /api/v1/auth/me`), tải danh mục & sản phẩm | Trả `HTTP 200`, đọc đúng `roles` & `branch_ids`; bảng sản phẩm hiển thị đủ số phân loại SKU, Màu sắc và Kích cỡ từ `GET /admin/products/{id}` | **PASS** |
+| 3 | Tạo sản phẩm kèm 2 biến thể (`POST /api/v1/admin/products`), tải ảnh từ máy và mở link ảnh trên bản `next start` | `POST /local-upload` kiểm tra quyền `ADMIN` (`401`/`403` nếu sai quyền); ảnh lưu và mở qua `GET /uploads/[filename]` trả `HTTP 200`; tạo SP trả `HTTP 201` | **PASS** |
+| 4 | Sửa tên, đổi ảnh bìa & xóa ảnh bìa cuối của sản phẩm có 2 biến thể mang ảnh riêng (`PUT /api/v1/admin/products/{id}`) | Đổi/xóa ảnh bìa chỉ tác động ảnh cấp sản phẩm (`images: []`), ảnh riêng của cả 2 biến thể được giữ nguyên 100% | **PASS** |
+| 5 | Ẩn sản phẩm (`is_active: false`) & đối chiếu trang Khách hàng / API công khai | `PUT` trả `HTTP 200` (`is_active: false`); API công khai `GET /api/v1/products/{id}` trả `HTTP 404` | **PASS** |
+| 6 | Phân trang Admin với >100 sản phẩm (`105` sản phẩm, `page_size=100`) | Trang 1 trả 100 SP, Trang 2 trả 5 SP còn lại; sửa & ẩn sản phẩm ngay trên Trang 2 trả `HTTP 200` | **PASS** |
+| 7 | Kiểm tra phân quyền (`401` thiếu token, `403` token `CUSTOMER`) và trùng SKU (`409`) | Thiếu token trả `401`, `CUSTOMER` bị chặn `403` ở cả giao diện, API sản phẩm và API upload; trùng SKU trả `409` và giữ nguyên form | **PASS** |

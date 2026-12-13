@@ -858,7 +858,7 @@ export function CatalogPage({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm tên SP, SKU, màu, size..."
+                  placeholder="Lọc nhanh trên trang hiện tại..."
                   className="w-full bg-transparent text-[12.5px] text-[#09090B] placeholder:text-[#A1A1AA] outline-none"
                 />
                 {searchQuery && (
