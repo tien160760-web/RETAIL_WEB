@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
@@ -24,6 +24,8 @@ ProductId = Annotated[int, Path(ge=1, le=2147483647)]
 Page = Annotated[int, Query(ge=1, le=2147483647)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 CategoryFilter = Annotated[int | None, Query(ge=1, le=2147483647)]
+SearchQuery = Annotated[str | None, Query(max_length=255)]
+ProductSort = Literal["newest", "price_asc", "price_desc"]
 
 
 @router.get("/categories", response_model=list[CategoryOut])
@@ -33,10 +35,21 @@ def public_categories(db: Db):
 
 @router.get("/products", response_model=ProductPage)
 def public_products(
-    db: Db, page: Page = 1, page_size: PageSize = 20,
+    db: Db,
+    page: Page = 1,
+    page_size: PageSize = 20,
     category_id: CategoryFilter = None,
+    q: SearchQuery = None,
+    sort: ProductSort = "newest",
 ):
-    return CatalogRepository(db).products(False, page, page_size, category_id)
+    return CatalogRepository(db).products(
+        admin=False,
+        page=page,
+        page_size=page_size,
+        category_id=category_id,
+        q=q,
+        sort=sort,
+    )
 
 
 @router.get("/products/{product_id}", response_model=ProductDetail)
@@ -51,10 +64,21 @@ def admin_categories(db: Db):
 
 @admin_router.get("/products", response_model=ProductPage)
 def admin_products(
-    db: Db, page: Page = 1, page_size: PageSize = 20,
+    db: Db,
+    page: Page = 1,
+    page_size: PageSize = 20,
     category_id: CategoryFilter = None,
+    q: SearchQuery = None,
+    sort: ProductSort = "newest",
 ):
-    return CatalogRepository(db).products(True, page, page_size, category_id)
+    return CatalogRepository(db).products(
+        admin=True,
+        page=page,
+        page_size=page_size,
+        category_id=category_id,
+        q=q,
+        sort=sort,
+    )
 
 
 @admin_router.get("/products/{product_id}", response_model=ProductDetail)

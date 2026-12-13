@@ -92,8 +92,22 @@ class ProductDetail(ProductSummary):
     images: list[ImageOut]
 
 
+class VariantSummary(BaseModel):
+    variant_id: int
+    sku: str
+    color: str | None
+    size: str | None
+    price: Decimal
+    is_active: bool
+
+
+class ProductListItem(ProductSummary):
+    variant_count: int
+    variants: list[VariantSummary]
+
+
 class ProductPage(BaseModel):
-    items: list[ProductSummary]
+    items: list[ProductListItem]
     total: int
     page: int
     page_size: int

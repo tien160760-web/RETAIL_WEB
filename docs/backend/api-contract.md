@@ -17,13 +17,66 @@ Khi gọi API Admin, gửi header `Authorization: Bearer <access_token>` của t
 | ADMIN | POST | `/admin/products` | Tạo sản phẩm cùng các biến thể |
 | ADMIN | PUT | `/admin/products/{product_id}` | Cập nhật sản phẩm, biến thể, ảnh và trạng thái hiển thị |
 
-## 2. Danh sách và phân trang
+## 2. Danh sách, tìm kiếm, sắp xếp và phân trang sản phẩm
 
-Ví dụ: `GET /api/v1/products?page=1&page_size=20&category_id=2`
+Áp dụng cho hai endpoint:
 
-`page` bắt đầu từ 1. `page_size` mặc định là 20, tối đa 100.
-Có thể bỏ `category_id` để lấy sản phẩm thuộc tất cả danh mục.
-Danh sách Admin dùng cùng tham số và cấu trúc phân trang.
+- `GET /api/v1/products` – Danh sách sản phẩm công khai.
+- `GET /api/v1/admin/products` – Danh sách sản phẩm quản trị, yêu cầu quyền ADMIN.
+
+### 2.1. Tham số truy vấn
+
+| Tham số | Kiểu dữ liệu | Mặc định | Mô tả |
+|---|---|---|---|
+| `page` | integer | `1` | Trang hiện tại, bắt đầu từ 1 |
+| `page_size` | integer | `20` | Số sản phẩm mỗi trang, từ 1 đến 100 |
+| `category_id` | integer | null | Lọc theo ID danh mục |
+| `q` | string | null | Tìm kiếm theo tên sản phẩm, mô tả hoặc SKU, tối đa 255 ký tự |
+| `sort` | string | `newest` | Thứ tự sắp xếp sản phẩm |
+
+Các giá trị hợp lệ của `sort`:
+
+| Giá trị | Chức năng |
+|---|---|
+| `newest` | Sản phẩm có ID lớn hơn hiển thị trước |
+| `price_asc` | Giá cơ bản tăng dần |
+| `price_desc` | Giá cơ bản giảm dần |
+
+### 2.2. Quy tắc xử lý
+
+- Tìm kiếm theo một phần từ khóa, không phân biệt chữ hoa và chữ thường.
+- Từ khóa rỗng hoặc chỉ chứa khoảng trắng được bỏ qua.
+- Có thể kết hợp tìm kiếm, lọc danh mục, sắp xếp và phân trang.
+- Backend thực hiện lọc và sắp xếp trên toàn bộ tập kết quả trước khi phân trang.
+- Sắp xếp theo giá sử dụng trường `base_price`. Khi bằng giá, sản phẩm có ID lớn hơn hiển thị trước.
+- API công khai chỉ trả sản phẩm đang hoạt động thuộc danh mục đang hoạt động và các biến thể đang hoạt động.
+- API Admin trả cả sản phẩm và biến thể đã ẩn.
+- Khi tìm kiếm theo SKU, API công khai chỉ xét SKU của biến thể đang hoạt động.
+- Khi không có kết quả, API trả `200` với `items: []` và `total: 0`.
+- Tham số không hợp lệ trả `422 VALIDATION_ERROR`.
+
+### 2.3. Ví dụ request
+
+Tìm kiếm theo SKU:
+
+```http
+GET /api/v1/products?q=AO-COTTON-DEN-M
+```
+
+Lọc danh mục và sắp xếp giá tăng dần:
+
+```http
+GET /api/v1/products?category_id=2&sort=price_asc&page=1&page_size=20
+```
+
+Tìm kiếm sản phẩm trong trang quản trị:
+
+```http
+GET /api/v1/admin/products?q=cotton&sort=newest&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+
+### 2.4. Cấu trúc response
 
 Ví dụ response `200`:
 
@@ -38,7 +91,26 @@ Ví dụ response `200`:
       "description": "Áo cotton",
       "base_price": "150000.00",
       "is_active": true,
-      "thumbnail_url": null
+      "thumbnail_url": null,
+      "variant_count": 2,
+      "variants": [
+        {
+          "variant_id": 31,
+          "sku": "AO-COTTON-DEN-M",
+          "color": "Đen",
+          "size": "M",
+          "price": "150000.00",
+          "is_active": true
+        },
+        {
+          "variant_id": 32,
+          "sku": "AO-COTTON-TRANG-L",
+          "color": "Trắng",
+          "size": "L",
+          "price": "160000.00",
+          "is_active": true
+        }
+      ]
     }
   ],
   "total": 1,
@@ -47,8 +119,38 @@ Ví dụ response `200`:
 }
 ```
 
-Frontend dùng `total` và `page_size` để tính số trang. Khi người dùng mở một sản phẩm, gọi endpoint chi tiết để lấy `variants` và `images`.
+### 2.5. Quy định tích hợp Frontend
 
+| Trường | Ý nghĩa |
+|---|---|
+| `variant_count` | Số biến thể được trả về theo quyền truy cập |
+| `variants` | Danh sách biến thể của sản phẩm |
+| `sku` | Mã định danh biến thể |
+| `color` | Màu sắc, có thể null |
+| `size` | Kích cỡ hoặc quy cách, có thể null |
+| `price` | Giá bán của biến thể, trả về dạng chuỗi thập phân |
+| `is_active` | Trạng thái hoạt động |
+| `total` | Tổng số sản phẩm sau khi lọc, trước khi phân trang |
+
+Frontend Admin:
+
+- Sử dụng `variant_count` để hiển thị số lượng biến thể.
+- Sử dụng `variants` để hiển thị SKU, màu sắc, kích cỡ và giá bán.
+- Gửi tham số `q` đến Backend khi tìm kiếm theo tên hoặc SKU.
+- Gọi API chi tiết khi mở form chỉnh sửa để lấy đầy đủ thông tin và hình ảnh.
+
+Frontend Customer:
+
+- Gửi tham số `q` khi tìm kiếm sản phẩm.
+- Gửi tham số `sort` khi thay đổi thứ tự sắp xếp.
+- Gọi API chi tiết khi mở sản phẩm để lấy đầy đủ hình ảnh và thông tin biến thể.
+
+Cả hai giao diện:
+
+- Sử dụng `total` và `page_size` để tính tổng số trang.
+- Đưa `page` về 1 khi thay đổi từ khóa, danh mục hoặc thứ tự sắp xếp.
+- Sử dụng kết quả tìm kiếm, sắp xếp và phân trang do Backend trả về.
+- Khi tìm kiếm khớp một SKU, sản phẩm được trả về cùng toàn bộ biến thể mà người dùng có quyền xem.
 ## 3. Tạo, sửa và ẩn sản phẩm
 
 Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID có thật từ `/admin/categories`.
@@ -94,7 +196,7 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 | 409 | `SKU_ALREADY_EXISTS` | SKU xung đột với dữ liệu đã lưu |
 | 409 | `SLUG_ALREADY_EXISTS` | Slug xung đột với sản phẩm đã lưu |
 | 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, hoặc ID không thuộc sản phẩm đang sửa |
-| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, giá không hợp lệ hoặc SKU lặp ngay trong request |
+| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, giá không hợp lệ, SKU lặp trong request, từ khóa vượt 255 ký tự, tham số phân trang hoặc sắp xếp không hợp lệ |
 
 Ví dụ response khi trùng SKU:
 
