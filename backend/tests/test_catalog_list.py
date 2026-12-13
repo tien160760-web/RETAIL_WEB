@@ -107,8 +107,17 @@ class CatalogPostgresTests(unittest.TestCase):
             is_active=False,
         ))
 
+        # Biến thể ẩn có giá thấp hơn biến thể đang bán
+        db.add(ProductVariant(
+            product_id=2,
+            sku="CHEAP-HIDDEN",
+            price=50,
+            is_active=False,
+        ))
+
         db.flush()
         cls.repo = CatalogRepository(db)
+        cls.repo.recalculate_base_price(2)
 
     def products(self, *, admin=False, page=1, q=None, sort="newest"):
         result = self.repo.products(
@@ -176,5 +185,44 @@ class CatalogPostgresTests(unittest.TestCase):
                     [p.items[0].product_id for p in pages],
                     expected,
                 )
+                
+    def test_hidden_price(self):
+        """Kiểm tra giá hiển thị khi biến thể rẻ nhất bị ẩn."""
+        public = self.products(q="SKU-2").items[0]
+
+        self.assertEqual(public.base_price, 50)
+        self.assertEqual(public.display_price, 300)
+
+        self.assertEqual(
+            self.repo.detail(2, admin=False)["display_price"],
+            300,
+        )
+
+        self.assertEqual(
+            self.repo.detail(2, admin=True)["display_price"],
+            50,
+        )
+
+        admin = self.products(admin=True, sort="price_asc")
+        self.assertEqual(admin.items[0].product_id, 2)
+
+    def test_no_active_price(self):
+        """Kiểm tra sản phẩm không còn biến thể hoạt động."""
+        db = self.repo.db
+        self.addCleanup(db.begin_nested().rollback)
+
+        db.execute(text(
+            "UPDATE product_variants "
+            "SET is_active = false WHERE product_id = 2"
+        ))
+
+        for sort in ("price_asc", "price_desc"):
+            result = self.products(page=3, sort=sort)
+
+            self.assertEqual(result.total, 3)
+            self.assertEqual(result.items[0].product_id, 2)
+            self.assertIsNone(result.items[0].display_price)
+
+
 if __name__ == "__main__":
     unittest.main()

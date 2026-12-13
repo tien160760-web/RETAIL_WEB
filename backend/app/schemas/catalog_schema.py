@@ -83,6 +83,7 @@ class ProductSummary(BaseModel):
     slug: str
     description: str | None
     base_price: Decimal
+    display_price: Decimal | None
     is_active: bool
     thumbnail_url: str | None
 

@@ -15,6 +15,13 @@ PRODUCT_VISIBLE = """
 PRODUCT_FIELDS = """
     p.product_id, p.category_id, p.product_name, p.slug,
     p.description, p.base_price, p.is_active,
+    CASE WHEN :admin THEN p.base_price
+         ELSE (
+             SELECT MIN(v.price)
+             FROM product_variants v
+             WHERE v.product_id = p.product_id AND v.is_active
+         )
+    END AS display_price,
     (
         SELECT i.image_url
         FROM product_images i
@@ -78,11 +85,11 @@ class CatalogRepository:
             """
             params["keyword"] = q.strip()
 
-        # Sắp xếp sản phẩm
+        # Sắp xếp theo giá hiển thị tương ứng với quyền truy cập
         sort_options = {
             "newest": "p.product_id DESC",
-            "price_asc": "p.base_price ASC, p.product_id DESC",
-            "price_desc": "p.base_price DESC, p.product_id DESC",
+            "price_asc": "display_price ASC NULLS LAST, p.product_id DESC",
+            "price_desc": "display_price DESC NULLS LAST, p.product_id DESC",
         }
         order_by = sort_options.get(sort, sort_options["newest"])
 

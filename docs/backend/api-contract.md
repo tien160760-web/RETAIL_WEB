@@ -39,8 +39,8 @@ Các giá trị hợp lệ của `sort`:
 | Giá trị | Chức năng |
 |---|---|
 | `newest` | Sản phẩm có ID lớn hơn hiển thị trước |
-| `price_asc` | Giá cơ bản tăng dần |
-| `price_desc` | Giá cơ bản giảm dần |
+| `price_asc` | Giá hiển thị (`display_price`) tăng dần |
+| `price_desc` | Giá hiển thị (`display_price`) giảm dần |
 
 ### 2.2. Quy tắc xử lý
 
@@ -48,7 +48,12 @@ Các giá trị hợp lệ của `sort`:
 - Từ khóa rỗng hoặc chỉ chứa khoảng trắng được bỏ qua.
 - Có thể kết hợp tìm kiếm, lọc danh mục, sắp xếp và phân trang.
 - Backend thực hiện lọc và sắp xếp trên toàn bộ tập kết quả trước khi phân trang.
-- Sắp xếp theo giá sử dụng trường `base_price`. Khi bằng giá, sản phẩm có ID lớn hơn hiển thị trước.
+- `base_price` là giá thấp nhất của tất cả biến thể, bao gồm cả biến thể đã ẩn.
+- API Customer trả `display_price` bằng giá thấp nhất của các biến thể đang hoạt động.
+- API Admin trả `display_price` bằng `base_price`.
+- Khi không có biến thể đang hoạt động, API Customer trả `display_price: null`.
+- Sắp xếp theo giá sử dụng `display_price`. Sản phẩm có giá trị null được xếp cuối ở cả hai chiều sắp xếp.
+- Khi bằng giá, sản phẩm có ID lớn hơn hiển thị trước.
 - API công khai chỉ trả sản phẩm đang hoạt động thuộc danh mục đang hoạt động và các biến thể đang hoạt động.
 - API Admin trả cả sản phẩm và biến thể đã ẩn.
 - Khi tìm kiếm theo SKU, API công khai chỉ xét SKU của biến thể đang hoạt động.
@@ -90,6 +95,7 @@ Ví dụ response `200`:
       "slug": "ao-thun-co-ban",
       "description": "Áo cotton",
       "base_price": "150000.00",
+      "display_price": "150000.00",
       "is_active": true,
       "thumbnail_url": null,
       "variant_count": 2,
@@ -123,6 +129,8 @@ Ví dụ response `200`:
 
 | Trường | Ý nghĩa |
 |---|---|
+| `base_price` | Giá cơ bản của sản phẩm, tính trên tất cả biến thể |
+| `display_price` | Giá hiển thị theo quyền truy cập, dạng chuỗi thập phân hoặc null |
 | `variant_count` | Số biến thể được trả về theo quyền truy cập |
 | `variants` | Danh sách biến thể của sản phẩm |
 | `sku` | Mã định danh biến thể |
@@ -141,6 +149,9 @@ Frontend Admin:
 
 Frontend Customer:
 
+- Sử dụng `display_price` để hiển thị giá sản phẩm trên danh sách.
+- Khi `display_price` là null, hiển thị "Tạm ngừng bán" và không sử dụng `base_price` làm giá thay thế.
+- Khi khách hàng chọn biến thể trên trang chi tiết, hiển thị `price` của biến thể được chọn.
 - Gửi tham số `q` khi tìm kiếm sản phẩm.
 - Gửi tham số `sort` khi thay đổi thứ tự sắp xếp.
 - Gọi API chi tiết khi mở sản phẩm để lấy đầy đủ hình ảnh và thông tin biến thể.
