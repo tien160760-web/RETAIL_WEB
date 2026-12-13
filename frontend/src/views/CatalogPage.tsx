@@ -86,9 +86,11 @@ export function CatalogPage({
     productPageSize,
     productTotal,
     productCategoryFilter,
+    productSearchQuery,
     setProductPage,
     setProductPageSize,
     setProductCategoryFilter,
+    setProductSearchQuery,
     isLoadingProducts,
     productsError,
     categoriesError,
@@ -105,10 +107,20 @@ export function CatalogPage({
   const [mainView, setMainView] = useState<'products' | 'categories'>('products');
   const [displayMode, setDisplayMode] = useState<'table' | 'grid'>('table');
   const [statusTab, setStatusTab] = useState<'all' | 'active' | 'hidden'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(productSearchQuery);
   const filterCategoryId = productCategoryFilter;
   const setFilterCategoryId = setProductCategoryFilter;
   const totalPages = Math.max(1, Math.ceil(productTotal / productPageSize));
+
+  // Debounce 300ms gửi tham số ?q= lên Backend tìm tên sản phẩm & mã SKU trên toàn bộ danh mục
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (searchQuery !== productSearchQuery) {
+        setProductSearchQuery(searchQuery);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, productSearchQuery, setProductSearchQuery]);
 
   // Expanded product row to view full Shopee-style variant matrix
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
@@ -220,26 +232,15 @@ export function CatalogPage({
   );
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return products.filter((p) => {
       if (statusTab === 'active' && !p.isActive) return false;
       if (statusTab === 'hidden' && p.isActive) return false;
       if (filterCategoryId !== 'all' && p.categoryId !== filterCategoryId) {
         return false;
       }
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.variants.some(
-          (v) =>
-            v.sku.toLowerCase().includes(q) ||
-            v.color.toLowerCase().includes(q) ||
-            v.size.toLowerCase().includes(q)
-        )
-      );
+      return true;
     });
-  }, [products, searchQuery, filterCategoryId, statusTab]);
+  }, [products, filterCategoryId, statusTab]);
 
   const openCreateModal = () => {
     const initialColors = ['Đen', 'Trắng'];
@@ -858,7 +859,7 @@ export function CatalogPage({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Lọc nhanh trên trang hiện tại..."
+                  placeholder="Tìm tên sản phẩm hoặc mã SKU..."
                   className="w-full bg-transparent text-[12.5px] text-[#09090B] placeholder:text-[#A1A1AA] outline-none"
                 />
                 {searchQuery && (
@@ -1029,7 +1030,7 @@ export function CatalogPage({
                                       className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
                                     >
                                       <span>
-                                        {product.variants.length} phân loại SKU
+                                        {product.variantCount ?? product.variants.length} phân loại SKU
                                       </span>
                                       {isExpanded ? (
                                         <ChevronUp className="w-3.5 h-3.5" />

@@ -57,5 +57,6 @@ export interface CatalogProduct {
   images?: string[];
   colorHex: string;
   isActive: boolean;
+  variantCount?: number;
   variants: ProductVariantItem[];
 }

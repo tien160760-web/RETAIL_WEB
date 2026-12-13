@@ -23,9 +23,10 @@
   - Xử lý tập trung phản hồi `401 Unauthorized` (xóa token, đưa về `/login` kèm thông báo) và `403 Forbidden`.
 
 ### 1.2. Quản lý sản phẩm, biến thể, hình ảnh & phân trang
-- **Phân trang phía server & nạp biến thể thực:**
-  - Kết nối trực tiếp `GET /api/v1/admin/products?page={page}&page_size={20|50|100}&category_id={id}` (hỗ trợ danh sách >100 sản phẩm, chuyển trang và thao tác sửa/ẩn ngay trên từng trang).
-  - Tự động nạp chi tiết biến thể (`GET /api/v1/admin/products/{id}`) cho các sản phẩm trên trang hiện tại để hiển thị chính xác số lượng phân loại SKU, Màu sắc, Kích cỡ và khoảng giá.
+- **Phân trang phía server, hiển thị biến thể & tìm kiếm toàn danh mục (PR #28):**
+  - Kết nối trực tiếp `GET /api/v1/admin/products?page={page}&page_size={20|50|100}&category_id={id}&q={query}` (hỗ trợ danh sách >100 sản phẩm, chuyển trang và thao tác sửa/ẩn ngay trên từng trang).
+  - Dùng trực tiếp `variants` và `variant_count` từ API danh sách để hiển thị số phân loại SKU, Màu sắc, Kích cỡ và khoảng giá (không gọi N+1 request chi tiết từng sản phẩm).
+  - Tìm kiếm theo tên sản phẩm hoặc mã SKU trên toàn bộ danh mục qua tham số `q` (debounce 300ms).
 - **Tải ảnh & quản lý ảnh bìa sản phẩm:**
   - Hỗ trợ tải tối đa 9 ảnh từ máy tính (JPG, PNG, WEBP, GIF, AVIF, tối đa 5MB) hoặc dán URL `http(s)://`, chọn ảnh bìa và xóa ảnh.
   - Endpoint `POST /local-upload` (`src/app/local-upload/route.ts`) kiểm tra quyền `ADMIN` trực tiếp phía server qua `GET /api/v1/auth/me` (trả `401`/`403` nếu không hợp lệ), lưu file runtime tại `frontend/uploads/` và phục vụ qua Route Handler động `GET /uploads/[filename]` (`src/app/uploads/[filename]/route.ts`) để không bị 404 khi chạy bản build (`next build && next start`).
@@ -37,7 +38,6 @@
   - Lấy danh mục từ `GET /api/v1/admin/categories`.
   - Tạo sản phẩm qua `POST /api/v1/admin/products`, sửa & ẩn/hiện qua `PUT /api/v1/admin/products/{id}`.
   - Chỉ thông báo thành công và đóng form sau khi Backend xác nhận `HTTP 200/201`; khi lỗi (`409` trùng SKU/slug, `422`, `403`), form giữ nguyên dữ liệu đã nhập để chỉnh sửa và gửi lại.
-  - *Ghi chú v1:* ô lọc nhanh trên `/products` hiện lọc trên trang hiện tại; tìm kiếm SKU toàn cơ sở dữ liệu sẽ tích hợp sau khi Backend bổ sung API tìm kiếm.
 
 ---
 

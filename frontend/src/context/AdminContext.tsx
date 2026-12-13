@@ -45,9 +45,11 @@ interface AdminContextValue {
   productPageSize: number;
   productTotal: number;
   productCategoryFilter: string;
+  productSearchQuery: string;
   setProductPage: (page: number) => void;
   setProductPageSize: (size: number) => void;
   setProductCategoryFilter: (catId: string) => void;
+  setProductSearchQuery: (q: string) => void;
   isLoadingProducts: boolean;
   productsError: string | null;
   categoriesError: string | null;
@@ -96,6 +98,15 @@ interface BackendVariantOut {
   images: BackendImageOut[];
 }
 
+interface BackendVariantSummary {
+  variant_id: number;
+  sku: string;
+  color: string | null;
+  size: string | null;
+  price: string | number;
+  is_active: boolean;
+}
+
 interface BackendProductSummary {
   product_id: number;
   category_id: number;
@@ -103,8 +114,11 @@ interface BackendProductSummary {
   slug: string;
   description: string | null;
   base_price: string | number;
+  display_price?: string | number | null;
   is_active: boolean;
   thumbnail_url: string | null;
+  variant_count?: number;
+  variants?: BackendVariantSummary[];
 }
 
 interface BackendProductDetail extends BackendProductSummary {
@@ -174,18 +188,32 @@ function mapCategoryOut(cat: BackendCategoryOut): CatalogCategory {
 }
 
 function mapProductSummary(p: BackendProductSummary): CatalogProduct {
+  const mappedVariants = (p.variants ?? []).map((v) => ({
+    id: String(v.variant_id),
+    variantId: v.variant_id,
+    sku: v.sku,
+    color: v.color ?? 'Mặc định',
+    size: v.size ?? 'Tiêu chuẩn',
+    price: Number(v.price) || 0,
+    stock: 0,
+    isActive: Boolean(v.is_active),
+    imageUrl: p.thumbnail_url ?? '',
+    images: [],
+  }));
+
   return {
     id: String(p.product_id),
     name: p.product_name,
     slug: p.slug,
     categoryId: String(p.category_id),
-    basePrice: Number(p.base_price) || 0,
+    basePrice: Number(p.display_price ?? p.base_price) || 0,
     description: p.description ?? '',
     imageUrl: p.thumbnail_url ?? '',
     images: p.thumbnail_url ? [p.thumbnail_url] : [],
     colorHex: '#2563EB',
     isActive: Boolean(p.is_active),
-    variants: [],
+    variantCount: p.variant_count ?? mappedVariants.length,
+    variants: mappedVariants,
   };
 }
 
@@ -305,6 +333,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [productTotal, setProductTotal] = useState<number>(0);
   const [productCategoryFilter, setProductCategoryFilterState] =
     useState<string>('all');
+  const [productSearchQuery, setProductSearchQueryState] = useState<string>('');
   const [productsError, setProductsError] = useState<string | null>(null);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [apiConnected, setApiConnected] = useState<boolean>(false);
@@ -391,50 +420,17 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     void verifyCurrentSession();
   }, []);
 
-  const hydrateProductDetails = async (
-    items: BackendProductSummary[],
-    isAdmin: boolean
-  ): Promise<CatalogProduct[]> => {
-    const detailBase = isAdmin ? '/admin/products' : '/products';
-    const results: CatalogProduct[] = new Array(items.length);
-    const BATCH_SIZE = 10;
-
-    for (let start = 0; start < items.length; start += BATCH_SIZE) {
-      const slice = items.slice(start, start + BATCH_SIZE);
-      const batchMapped = await Promise.all(
-        slice.map(async (item) => {
-          try {
-            const detailRes = await apiRequest<BackendProductDetail>(
-              `${detailBase}/${item.product_id}`,
-              { cache: 'no-store' },
-              true
-            );
-            if (detailRes.ok && detailRes.data) {
-              return mapProductDetail(detailRes.data);
-            }
-          } catch {
-            // fallback to summary if single detail call fails
-          }
-          return mapProductSummary(item);
-        })
-      );
-      batchMapped.forEach((mapped, idx) => {
-        results[start + idx] = mapped;
-      });
-    }
-
-    return results;
-  };
-
   const syncFromBackend = async (opts?: {
     page?: number;
     pageSize?: number;
     categoryFilter?: string;
+    searchQuery?: string;
   }) => {
     const requestId = ++syncRequestIdRef.current;
     const targetPage = Math.max(1, opts?.page ?? productPage);
     const targetPageSize = Math.min(100, Math.max(1, opts?.pageSize ?? productPageSize));
     const targetCat = opts?.categoryFilter ?? productCategoryFilter;
+    const targetQ = (opts?.searchQuery ?? productSearchQuery).trim();
 
     setIsLoadingProducts(true);
     setProductsError(null);
@@ -461,6 +457,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       });
       if (targetCat && targetCat !== 'all' && /^\d+$/.test(targetCat)) {
         qs.set('category_id', targetCat);
+      }
+      if (targetQ) {
+        qs.set('q', targetQ);
       }
       const productsEndpoint = `${isAdmin ? '/admin/products' : '/products'}?${qs.toString()}`;
 
@@ -490,11 +489,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (prodRes.ok && Array.isArray(prodRes.data?.items)) {
+        // Dùng trực tiếp variants và variant_count từ API danh sách (PR #28), không gọi N+1 detail request
+        setProducts(prodRes.data.items.map(mapProductSummary));
         setProductTotal(Number(prodRes.data.total) || 0);
-        // Nạp chi tiết biến thể (SKU, màu, size, giá) cho các sản phẩm trên trang hiện tại
-        const hydrated = await hydrateProductDetails(prodRes.data.items, isAdmin);
-        if (requestId !== syncRequestIdRef.current) return;
-        setProducts(hydrated);
       } else {
         setProducts([]);
         setProductTotal(0);
@@ -538,6 +535,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setProductPageState(1);
   };
 
+  const setProductSearchQuery = (q: string) => {
+    setProductSearchQueryState(q);
+    setProductPageState(1);
+  };
+
   const refreshProducts = async () => {
     await syncFromBackend();
   };
@@ -553,7 +555,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     }
     void syncFromBackend();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser, productPage, productPageSize, productCategoryFilter]);
+  }, [
+    currentUser,
+    productPage,
+    productPageSize,
+    productCategoryFilter,
+    productSearchQuery,
+  ]);
 
   const loginWithBackend = async (
     email: string,
@@ -856,9 +864,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     productPageSize,
     productTotal,
     productCategoryFilter,
+    productSearchQuery,
     setProductPage,
     setProductPageSize,
     setProductCategoryFilter,
+    setProductSearchQuery,
     isLoadingProducts,
     productsError,
     categoriesError,
