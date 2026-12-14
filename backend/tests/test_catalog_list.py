@@ -186,6 +186,59 @@ class CatalogPostgresTests(unittest.TestCase):
         # Customer không nhìn thấy sản phẩm ẩn
         self.assertEqual(self.products(q="SKU-1").total, 0)
 
+    def test_admin_status_filter_combines_category_and_sort(self):
+        """Kết hợp trạng thái, danh mục và sắp xếp trước khi phân trang."""
+        db = self.repo.db
+        self.addCleanup(db.begin_nested().rollback)
+
+        category = Category(
+            category_id=2,
+            category_name="Filtered category",
+            slug="filtered-category",
+        )
+        db.add(category)
+        db.flush()
+        db.execute(
+            text(
+                "UPDATE products SET category_id = :category_id "
+                "WHERE product_id IN (1, 2)"
+            ),
+            {"category_id": category.category_id},
+        )
+        db.add(
+            Product(
+                product_id=4,
+                category_id=category.category_id,
+                product_name="Hidden item",
+                slug="hidden-item",
+                base_price=50,
+                is_active=False,
+            )
+        )
+        db.flush()
+
+        def get_page(is_active, page):
+            result = self.repo.products(
+                admin=True,
+                page=page,
+                page_size=1,
+                category_id=category.category_id,
+                sort="price_asc",
+                is_active=is_active,
+            )
+            return ProductPage.model_validate(result)
+
+        active_first_page = get_page(is_active=True, page=1)
+        active_second_page = get_page(is_active=True, page=2)
+        self.assertEqual(active_first_page.total, 2)
+        self.assertEqual(active_second_page.total, 2)
+        self.assertEqual(active_first_page.items[0].product_id, 2)
+        self.assertEqual(active_second_page.items[0].product_id, 1)
+
+        hidden = get_page(is_active=False, page=1)
+        self.assertEqual(hidden.total, 1)
+        self.assertEqual(hidden.items[0].product_id, 4)
+
     def test_search_before_pagination(self):
         """Tìm kiếm SKU trên toàn bộ danh mục trước khi phân trang."""
         self.assertEqual(self.products().items[0].product_id, 3)
