@@ -212,6 +212,7 @@ Table purchase_orders {
 
   checks {
     `total_amount >= 0` [name: 'chk_purchase_orders_total_non_negative']
+    `status IN ('PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED')` [name: 'chk_purchase_orders_status_valid']
   }
 }
 
@@ -288,6 +289,7 @@ Table stock_transfers {
 
   checks {
     `from_branch_id <> to_branch_id` [name: 'chk_stock_transfers_different_branches']
+    `status IN ('PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED')` [name: 'chk_stock_transfers_status_valid']
   }
 }
 
@@ -317,6 +319,10 @@ Table inventory_adjustments {
   reason text [not null, note: 'UC12: Ly do dieu chinh (hu hong, that thoat, kiem dem du...)']
   created_at timestamptz [not null, default: `now()`]
   approved_at timestamptz
+
+  checks {
+    `status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED')` [name: 'chk_inventory_adjustments_status_valid']
+  }
 }
 
 Table inventory_adjustment_items {
@@ -400,6 +406,11 @@ Table coupons {
 
   checks {
     `end_date > start_date AND discount_value > 0` [name: 'chk_coupons_dates_and_discount']
+    `min_order_amount >= 0 AND used_count >= 0` [name: 'chk_coupons_amounts_valid']
+    `max_discount_amount IS NULL OR max_discount_amount >= 0` [name: 'chk_coupons_max_discount_valid']
+    `usage_limit IS NULL OR (usage_limit > 0 AND used_count <= usage_limit)` [name: 'chk_coupons_usage_valid']
+    `discount_type IN ('PERCENTAGE', 'FIXED_AMOUNT')` [name: 'chk_coupons_discount_type_valid']
+    `discount_type <> 'PERCENTAGE' OR discount_value <= 100` [name: 'chk_coupons_percentage_limit']
   }
 }
 
@@ -429,6 +440,14 @@ Table orders {
     (branch_id, order_status, created_at [desc]) [name: 'idx_orders_branch_status_created']
     (customer_user_id, created_at [desc]) [name: 'idx_orders_customer_created']
   }
+
+  checks {
+    `subtotal_amount >= 0 AND discount_amount >= 0 AND discount_amount <= subtotal_amount AND shipping_fee >= 0 AND total_amount >= 0` [name: 'chk_orders_amounts_non_negative']
+    `total_amount = subtotal_amount - discount_amount + shipping_fee` [name: 'chk_orders_total_formula']
+    `payment_method IN ('COD', 'ONLINE_PAYMENT')` [name: 'chk_orders_payment_method']
+    `payment_status IN ('UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED')` [name: 'chk_orders_payment_status']
+    `order_status IN ('PENDING_PAYMENT', 'PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING', 'SHIPPING', 'COMPLETED', 'CANCELLED')` [name: 'chk_orders_order_status']
+  }
 }
 
 Table order_items {
@@ -447,6 +466,7 @@ Table order_items {
 
   checks {
     `quantity > 0` [name: 'chk_order_items_quantity_positive']
+    `unit_price >= 0 AND unit_cost >= 0 AND line_total >= 0` [name: 'chk_order_items_amounts_non_negative']
   }
 }
 
@@ -476,6 +496,11 @@ Table payments {
   indexes {
     order_id [name: 'ix_payments_order_id']
   }
+
+  checks {
+    `amount > 0` [name: 'chk_payments_amount_positive']
+    `status IN ('PENDING', 'SUCCESS', 'FAILED')` [name: 'chk_payments_status_valid']
+  }
 }
 
 Table shipments {
@@ -488,6 +513,10 @@ Table shipments {
   shipped_at timestamptz
   delivered_at timestamptz
   updated_at timestamptz [not null, default: `now()`]
+
+  checks {
+    `shipping_status IN ('WAITING_PICKUP', 'HANDED_TO_CARRIER', 'IN_TRANSIT', 'DELIVERED', 'DELIVERY_FAILED')` [name: 'chk_shipments_shipping_status_valid']
+  }
 }
 
 // =========================================================================
@@ -539,6 +568,10 @@ Table returns {
     order_id [name: 'ix_returns_order_id']
     return_branch_id [name: 'ix_returns_return_branch_id']
   }
+
+  checks {
+    `status IN ('REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED')` [name: 'chk_returns_status_valid']
+  }
 }
 
 Table return_items {
@@ -572,6 +605,11 @@ Table refunds {
   transaction_ref varchar(100)
   refunded_at timestamptz
   created_at timestamptz [not null, default: `now()`]
+
+  checks {
+    `amount > 0` [name: 'chk_refunds_amount_positive']
+    `status IN ('PENDING', 'COMPLETED', 'FAILED')` [name: 'chk_refunds_status_valid']
+  }
 }
 
 Ref product_variants_product_id_fkey: product_variants.product_id > products.product_id [delete: restrict]

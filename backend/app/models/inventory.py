@@ -71,13 +71,23 @@ class PurchaseOrder(Base, TimestampMixin):
         Index("ix_purchase_orders_supplier_id", "supplier_id"),
         Index("ix_purchase_orders_branch_id", "branch_id"),
         CheckConstraint("total_amount >= 0", name="chk_purchase_orders_total_non_negative"),
+        CheckConstraint(
+            "status IN ('PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED')",
+            name="chk_purchase_orders_status_valid",
+        ),
     )
 
     po_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     po_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
-    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.supplier_id"), nullable=False)
-    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.branch_id"), nullable=False)
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.user_id"), nullable=False)
+    supplier_id: Mapped[int] = mapped_column(
+        ForeignKey("suppliers.supplier_id", ondelete="RESTRICT"), nullable=False
+    )
+    branch_id: Mapped[int] = mapped_column(
+        ForeignKey("branches.branch_id", ondelete="RESTRICT"), nullable=False
+    )
+    created_by: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
+    )
     expected_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     total_amount: Mapped[Decimal] = mapped_column(
         Numeric(15, 2), default=Decimal("0"), server_default="0", nullable=False
@@ -185,6 +195,10 @@ class StockTransfer(Base):
             "from_branch_id <> to_branch_id",
             name="chk_stock_transfers_different_branches",
         ),
+        CheckConstraint(
+            "status IN ('PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED')",
+            name="chk_stock_transfers_status_valid",
+        ),
     )
 
     transfer_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -195,10 +209,10 @@ class StockTransfer(Base):
     to_branch_id: Mapped[int] = mapped_column(ForeignKey("branches.branch_id"), nullable=False)
     requested_by: Mapped[int] = mapped_column(ForeignKey("users.user_id"), nullable=False)
     approved_by: Mapped[int | None] = mapped_column(
-        ForeignKey("users.user_id"), nullable=True
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
     received_by: Mapped[int | None] = mapped_column(
-        ForeignKey("users.user_id"), nullable=True
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[str] = mapped_column(
         String(30), default="PENDING", server_default="PENDING", nullable=False
@@ -246,13 +260,19 @@ class StockTransferItem(Base):
 
 class InventoryAdjustment(Base):
     __tablename__ = "inventory_adjustments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED')",
+            name="chk_inventory_adjustments_status_valid",
+        ),
+    )
 
     adjustment_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     adjustment_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     branch_id: Mapped[int] = mapped_column(ForeignKey("branches.branch_id"), nullable=False)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.user_id"), nullable=False)
     approved_by: Mapped[int | None] = mapped_column(
-        ForeignKey("users.user_id"), nullable=True
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[str] = mapped_column(
         String(30), default="PENDING_APPROVAL", server_default="PENDING_APPROVAL", nullable=False
@@ -330,7 +350,7 @@ class StockMovement(Base):
     qty_change: Mapped[int] = mapped_column(Integer, nullable=False)
     balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by: Mapped[int | None] = mapped_column(
-        ForeignKey("users.user_id"), nullable=True
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

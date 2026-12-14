@@ -234,13 +234,14 @@ Các revision tạo thành một chuỗi duy nhất:
 | `009` | Giá sản phẩm và biến thể không âm |
 | `010` | Khôi phục index địa chỉ và áp dụng chính sách FK catalog |
 | `011` | Sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` |
+| `012` | Khóa toàn vẹn dữ liệu bằng `CHECK`, chuẩn hóa `ON DELETE` và trigger `updated_at` |
 
 `customer_addresses` chỉ được tạo ở revision `002`; các revision `003` trở đi không tạo lại bảng này. Revision `004` là điểm bắt đầu phần catalog, phụ thuộc Auth/RBAC tại `003`.
 Revision `003` bỏ index `customer_addresses.user_id`; revision `010` khôi phục index phục vụ truy vấn theo khách hàng. Metadata dùng naming convention tương thích tên mặc định PostgreSQL cho PK, UNIQUE, CHECK (giữ tên constraint đã khai báo), FK và index, để autogenerate render thao tác drop/recreate có tên.
 
 Trước khi nâng cấp database đang có dữ liệu, kiểm tra revision hiện tại bằng `python -m alembic current` và tạo backup. Từ `001`, các migration giữ nguyên bảng `users`, `roles`, `permissions` và các bảng gán quyền; tuy nhiên `002` **xóa bảng `audit_logs`**, và yêu cầu `branches.address` không NULL mà không backfill. Database cũ có chi nhánh thiếu địa chỉ phải được xử lý trước khi upgrade. Tên FK quản lý chi nhánh trong `002` đã được sửa để downgrade dùng đúng tên PostgreSQL. Downgrade `002` tạo lại `audit_logs` rỗng, không khôi phục log đã xóa. Không dùng `stamp` để bỏ qua migration chưa được xác minh.
 
-Integration test cho view chạy Alembic thật trên PostgreSQL. Đặt `RETAIL_TEST_DATABASE_URL` trong `backend/.env` hoặc environment của tiến trình, trỏ tới **database test chuyên dụng**, rồi chạy `python -m unittest discover -s tests` từ `backend`; test tạo schema ngẫu nhiên riêng, nâng lên `011`, kiểm tra view, hạ xuống `010`, rồi xóa schema đó. Tài khoản cần quyền tạo và xóa schema. Không trỏ biến này vào production hoặc database có dữ liệu cần giữ. Nếu biến không được đặt, các integration test PostgreSQL sẽ được skip.
+Integration test chạy Alembic thật trên PostgreSQL. Đặt `RETAIL_TEST_DATABASE_URL` trong `backend/.env` hoặc environment của tiến trình, trỏ tới **database test chuyên dụng**, rồi chạy `python -m unittest discover -s tests` từ `backend`; test tạo schema ngẫu nhiên riêng, nâng lên revision cần kiểm tra, chạy các case dữ liệu và downgrade, rồi xóa schema đó. Tài khoản cần quyền tạo và xóa schema. Không trỏ biến này vào production hoặc database có dữ liệu cần giữ. Nếu biến không được đặt, các integration test PostgreSQL sẽ được skip.
 
 ### Tạo database mới
 
@@ -329,6 +330,61 @@ HAVING p.base_price <> MIN(pv.price);
 Không đưa `backend/.env` vào file nén hay chia sẻ; `.gitignore` chỉ ngăn Git theo dõi file, không loại file khỏi archive thủ công. Nếu đã phân phối archive chứa thông tin xác thực, hãy đổi mật khẩu database và `SECRET_KEY`, tạo archive mới không có `.env`, và coi bản archive cũ là đã lộ.
 
 Revision `011` sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` bằng cách tổng hợp số lượng và giá vốn theo đơn hàng trước khi join, đồng thời chỉ tổng hợp item thuộc đơn `COMPLETED` và `PAID`. Downgrade `011` khôi phục định nghĩa cũ tại `008`, nên sẽ khôi phục cả lỗi nhân tổng.
+
+Revision `012` bổ sung các `CHECK` constraint cho giao dịch, khuyến mãi, kho và hậu mãi; chuẩn hóa `ON DELETE` cho FK nghiệp vụ; và gắn trigger `set_updated_at()` cho tất cả bảng có `updated_at`. Trước khi upgrade `012`, kiểm tra dữ liệu cũ ít nhất bằng các truy vấn sau:
+
+```sql
+SELECT order_id FROM orders
+WHERE subtotal_amount < 0 OR discount_amount < 0 OR shipping_fee < 0
+   OR discount_amount > subtotal_amount
+   OR total_amount < 0
+   OR total_amount <> subtotal_amount - discount_amount + shipping_fee
+   OR payment_method NOT IN ('COD', 'ONLINE_PAYMENT')
+   OR payment_status NOT IN ('UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED')
+   OR order_status NOT IN (
+       'PENDING_PAYMENT', 'PENDING_CONFIRMATION', 'CONFIRMED',
+       'PREPARING', 'SHIPPING', 'COMPLETED', 'CANCELLED'
+   );
+
+SELECT coupon_id FROM coupons
+WHERE min_order_amount < 0 OR used_count < 0
+   OR (max_discount_amount IS NOT NULL AND max_discount_amount < 0)
+   OR (usage_limit IS NOT NULL AND (usage_limit <= 0 OR used_count > usage_limit))
+   OR discount_type NOT IN ('PERCENTAGE', 'FIXED_AMOUNT')
+   OR (discount_type = 'PERCENTAGE' AND discount_value > 100);
+
+SELECT order_item_id FROM order_items
+WHERE unit_price < 0 OR unit_cost < 0 OR line_total < 0;
+
+SELECT payment_id FROM payments WHERE amount <= 0;
+SELECT refund_id FROM refunds WHERE amount <= 0;
+
+SELECT payment_id FROM payments
+WHERE status NOT IN ('PENDING', 'SUCCESS', 'FAILED');
+
+SELECT refund_id FROM refunds
+WHERE status NOT IN ('PENDING', 'COMPLETED', 'FAILED');
+
+SELECT po_id FROM purchase_orders
+WHERE status NOT IN (
+    'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
+);
+
+SELECT transfer_id FROM stock_transfers
+WHERE status NOT IN ('PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED');
+
+SELECT adjustment_id FROM inventory_adjustments
+WHERE status NOT IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED');
+
+SELECT shipment_id FROM shipments
+WHERE shipping_status NOT IN (
+    'WAITING_PICKUP', 'HANDED_TO_CARRIER', 'IN_TRANSIT',
+    'DELIVERED', 'DELIVERY_FAILED'
+);
+
+SELECT return_id FROM returns
+WHERE status NOT IN ('REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED');
+```
 
 ---
 

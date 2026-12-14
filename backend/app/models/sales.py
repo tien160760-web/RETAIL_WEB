@@ -29,7 +29,9 @@ class Cart(Base):
     __tablename__ = "carts"
 
     cart_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -51,7 +53,9 @@ class CartItem(Base):
     )
 
     cart_item_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    cart_id: Mapped[int] = mapped_column(ForeignKey("carts.cart_id"), nullable=False)
+    cart_id: Mapped[int] = mapped_column(
+        ForeignKey("carts.cart_id", ondelete="CASCADE"), nullable=False
+    )
     variant_id: Mapped[int] = mapped_column(
         ForeignKey("product_variants.variant_id"), nullable=False
     )
@@ -70,6 +74,26 @@ class Coupon(Base):
         CheckConstraint(
             "end_date > start_date AND discount_value > 0",
             name="chk_coupons_dates_and_discount",
+        ),
+        CheckConstraint(
+            "min_order_amount >= 0 AND used_count >= 0",
+            name="chk_coupons_amounts_valid",
+        ),
+        CheckConstraint(
+            "max_discount_amount IS NULL OR max_discount_amount >= 0",
+            name="chk_coupons_max_discount_valid",
+        ),
+        CheckConstraint(
+            "usage_limit IS NULL OR (usage_limit > 0 AND used_count <= usage_limit)",
+            name="chk_coupons_usage_valid",
+        ),
+        CheckConstraint(
+            "discount_type IN ('PERCENTAGE', 'FIXED_AMOUNT')",
+            name="chk_coupons_discount_type_valid",
+        ),
+        CheckConstraint(
+            "discount_type <> 'PERCENTAGE' OR discount_value <= 100",
+            name="chk_coupons_percentage_limit",
         ),
     )
 
@@ -100,6 +124,29 @@ class Coupon(Base):
 class Order(Base, TimestampMixin):
     __tablename__ = "orders"
     __table_args__ = (
+        CheckConstraint(
+            "subtotal_amount >= 0 AND discount_amount >= 0 "
+            "AND discount_amount <= subtotal_amount "
+            "AND shipping_fee >= 0 AND total_amount >= 0",
+            name="chk_orders_amounts_non_negative",
+        ),
+        CheckConstraint(
+            "total_amount = subtotal_amount - discount_amount + shipping_fee",
+            name="chk_orders_total_formula",
+        ),
+        CheckConstraint(
+            "payment_method IN ('COD', 'ONLINE_PAYMENT')",
+            name="chk_orders_payment_method",
+        ),
+        CheckConstraint(
+            "payment_status IN ('UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED')",
+            name="chk_orders_payment_status",
+        ),
+        CheckConstraint(
+            "order_status IN ('PENDING_PAYMENT', 'PENDING_CONFIRMATION', 'CONFIRMED', "
+            "'PREPARING', 'SHIPPING', 'COMPLETED', 'CANCELLED')",
+            name="chk_orders_order_status",
+        ),
         Index(
             "idx_orders_branch_status_created",
             "branch_id",
@@ -115,12 +162,18 @@ class Order(Base, TimestampMixin):
 
     order_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     order_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
-    customer_user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"), nullable=False)
-    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.branch_id"), nullable=False)
-    processed_by_staff_id: Mapped[int | None] = mapped_column(
-        ForeignKey("users.user_id"), nullable=True
+    customer_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
     )
-    coupon_id: Mapped[int | None] = mapped_column(ForeignKey("coupons.coupon_id"), nullable=True)
+    branch_id: Mapped[int] = mapped_column(
+        ForeignKey("branches.branch_id", ondelete="RESTRICT"), nullable=False
+    )
+    processed_by_staff_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
+    coupon_id: Mapped[int | None] = mapped_column(
+        ForeignKey("coupons.coupon_id", ondelete="RESTRICT"), nullable=True
+    )
     recipient_name: Mapped[str] = mapped_column(String(100), nullable=False)
     recipient_phone: Mapped[str] = mapped_column(String(20), nullable=False)
     shipping_address: Mapped[str] = mapped_column(Text, nullable=False)
@@ -143,7 +196,9 @@ class Order(Base, TimestampMixin):
         nullable=False,
     )
     cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    cancelled_by: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True)
+    cancelled_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
     customer: Mapped["User"] = relationship(foreign_keys=[customer_user_id])
     branch: Mapped["Branch"] = relationship()
     processed_by: Mapped["User | None"] = relationship(foreign_keys=[processed_by_staff_id])
@@ -168,10 +223,16 @@ class OrderItem(Base):
         Index("ix_order_items_order_variant", "order_id", "variant_id", unique=True),
         Index("ix_order_items_variant_id", "variant_id"),
         CheckConstraint("quantity > 0", name="chk_order_items_quantity_positive"),
+        CheckConstraint(
+            "unit_price >= 0 AND unit_cost >= 0 AND line_total >= 0",
+            name="chk_order_items_amounts_non_negative",
+        ),
     )
 
     order_item_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("orders.order_id"), nullable=False)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.order_id", ondelete="RESTRICT"), nullable=False
+    )
     variant_id: Mapped[int] = mapped_column(
         ForeignKey("product_variants.variant_id"), nullable=False
     )
@@ -192,10 +253,14 @@ class OrderStatusHistory(Base):
     __table_args__ = (Index("ix_order_status_history_order_id", "order_id"),)
 
     history_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("orders.order_id"), nullable=False)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.order_id", ondelete="CASCADE"), nullable=False
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True)
+    changed_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
     changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -206,10 +271,19 @@ class OrderStatusHistory(Base):
 
 class Payment(Base):
     __tablename__ = "payments"
-    __table_args__ = (Index("ix_payments_order_id", "order_id"),)
+    __table_args__ = (
+        Index("ix_payments_order_id", "order_id"),
+        CheckConstraint("amount > 0", name="chk_payments_amount_positive"),
+        CheckConstraint(
+            "status IN ('PENDING', 'SUCCESS', 'FAILED')",
+            name="chk_payments_status_valid",
+        ),
+    )
 
     payment_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("orders.order_id"), nullable=False)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.order_id", ondelete="RESTRICT"), nullable=False
+    )
     payment_method: Mapped[str] = mapped_column(String(30), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     transaction_ref: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
@@ -226,17 +300,26 @@ class Payment(Base):
 
 class Shipment(Base):
     __tablename__ = "shipments"
+    __table_args__ = (
+        CheckConstraint(
+            "shipping_status IN ('WAITING_PICKUP', 'HANDED_TO_CARRIER', 'IN_TRANSIT', "
+            "'DELIVERED', 'DELIVERY_FAILED')",
+            name="chk_shipments_shipping_status_valid",
+        ),
+    )
 
     shipment_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     order_id: Mapped[int] = mapped_column(
-        ForeignKey("orders.order_id"), unique=True, nullable=False
+        ForeignKey("orders.order_id", ondelete="RESTRICT"), unique=True, nullable=False
     )
     carrier_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tracking_number: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
     shipping_status: Mapped[str] = mapped_column(
         String(30), default="WAITING_PICKUP", server_default="WAITING_PICKUP", nullable=False
     )
-    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
     shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
