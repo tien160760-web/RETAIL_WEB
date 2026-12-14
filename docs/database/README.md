@@ -290,9 +290,51 @@ Seeder in ra ID database thực tế (các ID tùy thuộc dữ liệu đã có)
 | Công khai | `demo-phu-kien` | `demo-phone-case` | `DEMO-CASE-CLR-STD` |
 | Đang ẩn | `demo-dien-thoai` | `demo-hidden-phone` | `DEMO-HIDDEN-GRY-64` |
 
-Seed tạo cây danh mục gồm `demo-products` và hai danh mục con, cùng ảnh SVG placeholder tự chứa cho từng SKU demo trong `product_images`. Role được gán cho tài khoản mẫu, nhưng chưa tạo `permissions`/`role_permissions`: DBML/repository hiện chưa định nghĩa danh sách permission codes và ma trận cấp quyền chính thức, nên không tự suy diễn quyền quản trị.
+Seed tạo cây danh mục gồm `demo-products` và hai danh mục con, cùng ảnh SVG placeholder tự chứa cho từng SKU demo trong `product_images`.
 
 Tồn khả dụng của từng biến thể được đọc từ `inventory_levels` theo `(branch_id, variant_id)` và tính là `on_hand_qty - reserved_qty`; không lấy số tồn từ bản ghi sản phẩm hoặc biến thể. Hai chi nhánh mẫu là `DEMO-HN` và `DEMO-HCM`.
+
+### Ma trận quyền RBAC mặc định
+
+Seeder bổ sung mã còn thiếu vào `permissions`, gán quyền mặc định trong `role_permissions` và cấp quyền truy cập chi nhánh trong `user_branch_access` trong cùng transaction. Các định nghĩa và quyền gán đã tồn tại được giữ nguyên. Ma trận bên dưới mô tả dữ liệu mặc định trên database mới. Việc kiểm tra quyền và phạm vi chi nhánh khi xử lý yêu cầu thuộc về API.
+
+`user_branch_access` gán `dev-manager-hanoi`, `dev-warehouse` và `dev-sales` vào `DEMO-HN`, còn `dev-manager-hcm` vào `DEMO-HCM`.
+
+| Nhóm quyền | `permission_code` | Use Case | `ADMIN` | `BRANCH_MANAGER` | `WAREHOUSE_STAFF` | `SALES_STAFF` | `CUSTOMER` |
+|---|---|---|:---:|:---:|:---:|:---:|:---:|
+| Tài khoản & RBAC | `USER_MANAGE` | UC04 | x | | | | |
+| Tài khoản & RBAC | `BRANCH_MANAGE` | UC26 | x | | | | |
+| Danh mục & sản phẩm | `PRODUCT_MANAGE` | UC06 | x | | | | |
+| Danh mục & sản phẩm | `SUPPLIER_MANAGE` | UC07 | x | x | | | |
+| Nhập hàng & kho | `PO_CREATE` | UC08 | x | x | | | |
+| Nhập hàng & kho | `PO_RECEIVE` | UC09 | x | x | x | | |
+| Nhập hàng & kho | `INVENTORY_VIEW` | UC10 | x | x | x | x | |
+| Nhập hàng & kho | `TRANSFER_CREATE` | UC11 | x | x | x | | |
+| Nhập hàng & kho | `TRANSFER_APPROVE` | UC11 | x | x | | | |
+| Nhập hàng & kho | `TRANSFER_RECEIVE` | UC11 | x | x | x | | |
+| Nhập hàng & kho | `INVENTORY_ADJUST_CREATE` | UC12 | x | x | x | | |
+| Nhập hàng & kho | `INVENTORY_ADJUST_APPROVE` | UC12 | x | x | | | |
+| Đơn hàng & giao vận | `ORDER_PROCESS` | UC17 | x | x | | x | |
+| Đơn hàng & giao vận | `SHIPMENT_MANAGE` | UC18 | x | x | | x | |
+| Đơn hàng & giao vận | `ORDER_CANCEL_STAFF` | UC19 | x | x | | x | |
+| Khuyến mãi & hậu mãi | `COUPON_MANAGE` | UC20 | x | | | | |
+| Khuyến mãi & hậu mãi | `RETURN_PROCESS` | UC24 | x | x | | x | |
+| Báo cáo | `REPORT_VIEW_ALL` | UC25 | x | | | | |
+| Báo cáo | `REPORT_VIEW_BRANCH` | UC25 | x | x | | | |
+| Khách hàng | `CUSTOMER_SELF_MANAGE` | UC03, UC13–UC16, UC19, UC21–UC23 | | | | | x |
+
+UC01 và UC02 thuộc luồng đăng ký và xác thực. UC05 thuộc luồng xem danh mục công khai. Ba use case này không có mã quyền seed riêng.
+
+Sau khi chạy `python -m scripts.seed_dev`, truy vấn sau đếm số quyền của từng vai trò. Kết quả mặc định lần lượt là 19 quyền cho `ADMIN`, 14 cho `BRANCH_MANAGER`, 5 cho `WAREHOUSE_STAFF`, 5 cho `SALES_STAFF` và 1 cho `CUSTOMER`.
+
+```sql
+SELECT r.role_name, COUNT(rp.permission_id) AS permission_count
+FROM roles AS r
+LEFT JOIN role_permissions AS rp ON rp.role_id = r.role_id
+WHERE r.role_name IN ('ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF', 'SALES_STAFF', 'CUSTOMER')
+GROUP BY r.role_name
+ORDER BY r.role_name;
+```
 
 ### Kiểm tra dữ liệu và constraint giá
 
