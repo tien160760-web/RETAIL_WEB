@@ -5,7 +5,12 @@ import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-rea
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerProductCard } from '../../components/customer/CustomerProductCard';
 import { useCustomerCatalog } from '../../hooks/useCustomerCatalog';
-import { CUSTOMER_DEFAULT_PAGE_SIZE } from '../../services/customerCatalog';
+import {
+  CUSTOMER_DEFAULT_PAGE_SIZE,
+  CUSTOMER_SEARCH_MAX_LENGTH,
+  type CustomerProductSort,
+  normalizeCustomerProductSort,
+} from '../../services/customerCatalog';
 
 function parsePositivePage(value: string | null): number {
   if (!value) return 1;
@@ -43,10 +48,10 @@ export function CustomerProductListPage() {
   const searchParams = useSearchParams();
   const urlQuery = searchParams.get('q') ?? '';
   const selectedCategory = searchParams.get('category') ?? 'all';
+  const selectedSort = normalizeCustomerProductSort(searchParams.get('sort'));
   const currentPage = parsePositivePage(searchParams.get('page'));
 
   const [search, setSearch] = useState(urlQuery);
-  const [sort, setSort] = useState('featured');
 
   useEffect(() => {
     setSearch(urlQuery);
@@ -66,6 +71,7 @@ export function CustomerProductListPage() {
     pageSize: CUSTOMER_DEFAULT_PAGE_SIZE,
     categoryId: selectedCategory === 'all' ? null : selectedCategory,
     searchQuery: urlQuery,
+    sort: selectedSort,
   });
 
   // Nếu người dùng đang ở trang vượt quá tổng số trang thực tế (ví dụ sản phẩm vừa bị ẩn hoặc gõ URL sai),
@@ -79,15 +85,6 @@ export function CustomerProductListPage() {
       router.replace(qs ? `/shop/products?${qs}` : '/shop/products');
     }
   }, [currentPage, isLoading, router, searchParams, total, totalPages]);
-
-  const displayedProducts = useMemo(() => {
-    const result = [...products];
-
-    if (sort === 'price-asc') result.sort((a, b) => a.basePrice - b.basePrice);
-    if (sort === 'price-desc') result.sort((a, b) => b.basePrice - a.basePrice);
-    if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-    return result;
-  }, [products, sort]);
 
   function navigateWithParams(
     updater: (params: URLSearchParams) => void,
@@ -106,7 +103,7 @@ export function CustomerProductListPage() {
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = search.trim();
+    const trimmed = search.trim().slice(0, CUSTOMER_SEARCH_MAX_LENGTH);
     navigateWithParams((next) => {
       if (trimmed) next.set('q', trimmed);
       else next.delete('q');
@@ -118,6 +115,14 @@ export function CustomerProductListPage() {
     navigateWithParams((next) => {
       if (value === 'all') next.delete('category');
       else next.set('category', value);
+      next.delete('page');
+    });
+  }
+
+  function selectSort(value: CustomerProductSort) {
+    navigateWithParams((next) => {
+      if (value === 'newest') next.delete('sort');
+      else next.set('sort', value);
       next.delete('page');
     });
   }
@@ -149,11 +154,14 @@ export function CustomerProductListPage() {
     [page, totalPages]
   );
 
-  const rangeStart = total > 0 && displayedProducts.length > 0 ? (page - 1) * pageSize + 1 : 0;
-  const rangeEnd = total > 0 && displayedProducts.length > 0
-    ? Math.min(total, rangeStart + displayedProducts.length - 1)
+  const rangeStart = total > 0 && products.length > 0 ? (page - 1) * pageSize + 1 : 0;
+  const rangeEnd = total > 0 && products.length > 0
+    ? Math.min(total, rangeStart + products.length - 1)
     : 0;
-  const hasActiveFilters = selectedCategory !== 'all' || Boolean(urlQuery.trim());
+  const hasActiveFilters =
+    selectedCategory !== 'all' ||
+    Boolean(urlQuery.trim()) ||
+    selectedSort !== 'newest';
 
   return (
     <div className="customer-page customer-list-page">
@@ -174,6 +182,7 @@ export function CustomerProductListPage() {
           <Search size={18} />
           <input
             value={search}
+            maxLength={CUSTOMER_SEARCH_MAX_LENGTH}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Tìm theo tên hoặc mã SKU..."
           />
@@ -182,11 +191,15 @@ export function CustomerProductListPage() {
         <label className="customer-sort-control">
           <SlidersHorizontal size={17} />
           <span>Sắp xếp</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value)}>
-            <option value="featured">Mặc định</option>
-            <option value="price-asc">Giá tăng dần</option>
-            <option value="price-desc">Giá giảm dần</option>
-            <option value="name">Tên A–Z</option>
+          <select
+            value={selectedSort}
+            onChange={(event) =>
+              selectSort(normalizeCustomerProductSort(event.target.value))
+            }
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="price_asc">Giá tăng dần</option>
+            <option value="price_desc">Giá giảm dần</option>
           </select>
         </label>
       </div>
@@ -229,10 +242,10 @@ export function CustomerProductListPage() {
 
           {isLoading ? (
             <div className="customer-loading">Đang tải sản phẩm...</div>
-          ) : displayedProducts.length > 0 ? (
+          ) : products.length > 0 ? (
             <>
               <div className="customer-product-grid">
-                {displayedProducts.map((product) => (
+                {products.map((product) => (
                   <CustomerProductCard
                     key={product.id}
                     product={product}

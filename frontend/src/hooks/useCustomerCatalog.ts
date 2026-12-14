@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CatalogProduct } from '../types/dashboard';
 import {
   CUSTOMER_DEFAULT_PAGE_SIZE,
+  CUSTOMER_SEARCH_MAX_LENGTH,
   type CustomerCategory,
+  type CustomerProductSort,
   fetchCustomerCategories,
-  fetchCustomerProductsBySearch,
   fetchCustomerProductsPage,
   isNotFoundError,
+  normalizeCustomerProductSort,
   subscribeCatalogChanged,
 } from '../services/customerCatalog';
 
@@ -17,6 +19,7 @@ export interface UseCustomerCatalogOptions {
   pageSize?: number;
   categoryId?: string | null;
   searchQuery?: string;
+  sort?: CustomerProductSort;
 }
 
 export function useCustomerCategories() {
@@ -75,7 +78,10 @@ export function useCustomerCatalog(options: UseCustomerCatalogOptions = {}) {
     options.categoryId && options.categoryId !== 'all'
       ? options.categoryId
       : null;
-  const searchQuery = options.searchQuery?.trim() ?? '';
+  const searchQuery = (options.searchQuery ?? '')
+    .trim()
+    .slice(0, CUSTOMER_SEARCH_MAX_LENGTH);
+  const sort = normalizeCustomerProductSort(options.sort);
 
   const { categories, error: categoriesError } = useCustomerCategories();
 
@@ -100,17 +106,13 @@ export function useCustomerCatalog(options: UseCustomerCatalogOptions = {}) {
       setProductsError('');
 
       try {
-        const result = searchQuery
-          ? await fetchCustomerProductsBySearch(searchQuery, {
-              page: requestedPage,
-              pageSize: requestedPageSize,
-              categoryId,
-            })
-          : await fetchCustomerProductsPage({
-              page: requestedPage,
-              pageSize: requestedPageSize,
-              categoryId,
-            });
+        const result = await fetchCustomerProductsPage({
+          page: requestedPage,
+          pageSize: requestedPageSize,
+          categoryId,
+          q: searchQuery || undefined,
+          sort,
+        });
 
         if (requestId !== requestIdRef.current) return;
 
@@ -141,7 +143,7 @@ export function useCustomerCatalog(options: UseCustomerCatalogOptions = {}) {
         }
       }
     },
-    [requestedPage, requestedPageSize, categoryId, searchQuery]
+    [requestedPage, requestedPageSize, categoryId, searchQuery, sort]
   );
 
   useEffect(() => {

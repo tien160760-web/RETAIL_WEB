@@ -189,6 +189,13 @@ export function CustomerProductDetailPage() {
     () => product?.variants.find((variant) => variant.id === selectedVariantId) ?? product?.variants[0],
     [product, selectedVariantId]
   );
+  const detailPrice =
+    selectedVariant && Number.isFinite(selectedVariant.price)
+      ? selectedVariant.price
+      : typeof product?.displayPrice === 'number' &&
+          Number.isFinite(product.displayPrice)
+        ? product.displayPrice
+        : null;
   const categoryName = categories.find((category) => category.id === product?.categoryId)?.name;
   const uniqueImages = useMemo(
     () => (product ? collectProductImages(product) : []),
@@ -261,8 +268,10 @@ export function CustomerProductDetailPage() {
         <section className="customer-detail-info">
           <span className="customer-eyebrow">{categoryName || 'SẢN PHẨM RETAIL'}</span>
           <h1>{product.name}</h1>
-          <p className="customer-detail-price">
-            {formatVnd(selectedVariant?.price ?? product.basePrice)}
+          <p
+            className={`customer-detail-price${detailPrice === null ? ' is-unavailable' : ''}`}
+          >
+            {detailPrice !== null ? formatVnd(detailPrice) : 'Tạm ngừng bán'}
           </p>
           <p className="customer-detail-description">
             {product.description ||

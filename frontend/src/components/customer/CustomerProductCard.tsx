@@ -18,8 +18,9 @@ type CustomerProductCardProps = {
 };
 
 export function CustomerProductCard({ product, categoryName }: CustomerProductCardProps) {
-  const prices = product.variants.map((variant) => variant.price).filter((price) => price > 0);
-  const displayPrice = prices.length ? Math.min(...prices) : product.basePrice;
+  const hasDisplayPrice =
+    typeof product.displayPrice === 'number' &&
+    Number.isFinite(product.displayPrice);
 
   return (
     <article className="customer-product-card">
@@ -36,7 +37,11 @@ export function CustomerProductCard({ product, categoryName }: CustomerProductCa
           {product.name}
         </Link>
         <div className="customer-product-bottom">
-          <strong>{formatVnd(displayPrice)}</strong>
+          {hasDisplayPrice ? (
+            <strong>{formatVnd(product.displayPrice!)}</strong>
+          ) : (
+            <strong className="customer-product-unavailable">Tạm ngừng bán</strong>
+          )}
           <Link
             href={`/shop/products/${encodeURIComponent(product.id)}`}
             className="customer-product-open"
