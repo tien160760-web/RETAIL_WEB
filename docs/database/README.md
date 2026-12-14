@@ -358,6 +358,32 @@ WHERE unit_price < 0 OR unit_cost < 0 OR line_total < 0;
 
 SELECT payment_id FROM payments WHERE amount <= 0;
 SELECT refund_id FROM refunds WHERE amount <= 0;
+
+SELECT payment_id FROM payments
+WHERE status NOT IN ('PENDING', 'SUCCESS', 'FAILED');
+
+SELECT refund_id FROM refunds
+WHERE status NOT IN ('PENDING', 'COMPLETED', 'FAILED');
+
+SELECT po_id FROM purchase_orders
+WHERE status NOT IN (
+    'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
+);
+
+SELECT transfer_id FROM stock_transfers
+WHERE status NOT IN ('PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED');
+
+SELECT adjustment_id FROM inventory_adjustments
+WHERE status NOT IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED');
+
+SELECT shipment_id FROM shipments
+WHERE shipping_status NOT IN (
+    'WAITING_PICKUP', 'HANDED_TO_CARRIER', 'IN_TRANSIT',
+    'DELIVERED', 'DELIVERY_FAILED'
+);
+
+SELECT return_id FROM returns
+WHERE status NOT IN ('REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED');
 ```
 
 ---

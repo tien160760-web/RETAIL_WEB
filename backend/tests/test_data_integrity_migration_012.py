@@ -201,13 +201,20 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
             {"order_id": order_id, "order_number": f"INTEGRITY-{order_id}"},
         )
 
-    def assertIntegrityViolation(self, sql: str, params: dict | None = None) -> None:
+    def assertIntegrityViolation(
+        self,
+        sql: str,
+        expected_constraint: str,
+        params: dict | None = None,
+    ) -> None:
         try:
             with self.connection.begin_nested():
                 self.connection.execute(text(sql), params or {})
-        except IntegrityError:
+        except IntegrityError as error:
+            actual_constraint = error.orig.diag.constraint_name
+            self.assertEqual(actual_constraint, expected_constraint)
             return
-        self.fail("Expected PostgreSQL IntegrityError")
+        self.fail(f"Expected PostgreSQL IntegrityError from {expected_constraint}")
 
     def test_financial_and_status_checks_reject_invalid_values(self) -> None:
         valid_order = """
@@ -226,18 +233,18 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
         self.connection.execute(text(valid_order))
 
         invalid_statements = (
-            ("UPDATE orders SET subtotal_amount = -1 WHERE order_id = 1", None),
-            ("UPDATE orders SET discount_amount = -1 WHERE order_id = 1", None),
-            ("UPDATE orders SET shipping_fee = -1 WHERE order_id = 1", None),
-            ("UPDATE orders SET total_amount = -1 WHERE order_id = 1", None),
-            ("UPDATE orders SET discount_amount = 101 WHERE order_id = 1", None),
-            ("UPDATE orders SET total_amount = 94 WHERE order_id = 1", None),
-            ("UPDATE orders SET payment_method = 'CASH' WHERE order_id = 1", None),
-            ("UPDATE orders SET payment_status = 'UNKNOWN' WHERE order_id = 1", None),
-            ("UPDATE orders SET order_status = 'PENDING' WHERE order_id = 1", None),
+            ("UPDATE orders SET subtotal_amount = -1 WHERE order_id = 1", "chk_orders_amounts_non_negative"),
+            ("UPDATE orders SET discount_amount = -1 WHERE order_id = 1", "chk_orders_amounts_non_negative"),
+            ("UPDATE orders SET shipping_fee = -1 WHERE order_id = 1", "chk_orders_amounts_non_negative"),
+            ("UPDATE orders SET total_amount = -1 WHERE order_id = 1", "chk_orders_amounts_non_negative"),
+            ("UPDATE orders SET discount_amount = 101 WHERE order_id = 1", "chk_orders_amounts_non_negative"),
+            ("UPDATE orders SET total_amount = 94 WHERE order_id = 1", "chk_orders_total_formula"),
+            ("UPDATE orders SET payment_method = 'CASH' WHERE order_id = 1", "chk_orders_payment_method"),
+            ("UPDATE orders SET payment_status = 'UNKNOWN' WHERE order_id = 1", "chk_orders_payment_status"),
+            ("UPDATE orders SET order_status = 'PENDING' WHERE order_id = 1", "chk_orders_order_status"),
         )
-        for sql, params in invalid_statements:
-            self.assertIntegrityViolation(sql, params)
+        for sql, expected_constraint in invalid_statements:
+            self.assertIntegrityViolation(sql, expected_constraint)
 
         self.assertIntegrityViolation(
             """
@@ -245,35 +252,40 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                 order_item_id, order_id, variant_id, quantity,
                 unit_price, unit_cost, line_total
             ) VALUES (1, 1, 1, 1, -1, 0, 0)
-            """
+            """,
+            "chk_order_items_amounts_non_negative",
         )
         self.assertIntegrityViolation(
             """
             INSERT INTO payments (
                 payment_id, order_id, payment_method, amount, status
             ) VALUES (1, 1, 'COD', 0, 'PENDING')
-            """
+            """,
+            "chk_payments_amount_positive",
         )
         self.assertIntegrityViolation(
             """
             INSERT INTO payments (
                 payment_id, order_id, payment_method, amount, status
             ) VALUES (2, 1, 'COD', 10, 'UNKNOWN')
-            """
+            """,
+            "chk_payments_status_valid",
         )
         self.assertIntegrityViolation(
             """
             INSERT INTO refunds (
                 refund_id, order_id, amount, refund_method, status
             ) VALUES (1, 1, 0, 'ORIGINAL_METHOD', 'PENDING')
-            """
+            """,
+            "chk_refunds_amount_positive",
         )
         self.assertIntegrityViolation(
             """
             INSERT INTO refunds (
                 refund_id, order_id, amount, refund_method, status
             ) VALUES (2, 1, 10, 'ORIGINAL_METHOD', 'UNKNOWN')
-            """
+            """,
+            "chk_refunds_status_valid",
         )
 
     def test_coupon_and_operational_status_checks(self) -> None:
@@ -291,49 +303,49 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
         """
         self.connection.execute(text(coupon_valid))
         coupon_updates = (
-            "UPDATE coupons SET min_order_amount = -1 WHERE coupon_id = 1",
-            "UPDATE coupons SET used_count = -1 WHERE coupon_id = 1",
-            "UPDATE coupons SET max_discount_amount = -1 WHERE coupon_id = 1",
-            "UPDATE coupons SET usage_limit = 0 WHERE coupon_id = 1",
-            "UPDATE coupons SET used_count = 11 WHERE coupon_id = 1",
-            "UPDATE coupons SET discount_type = 'UNKNOWN' WHERE coupon_id = 1",
-            "UPDATE coupons SET discount_value = 101 WHERE coupon_id = 1",
+            ("UPDATE coupons SET min_order_amount = -1 WHERE coupon_id = 1", "chk_coupons_amounts_valid"),
+            ("UPDATE coupons SET used_count = -1 WHERE coupon_id = 1", "chk_coupons_amounts_valid"),
+            ("UPDATE coupons SET max_discount_amount = -1 WHERE coupon_id = 1", "chk_coupons_max_discount_valid"),
+            ("UPDATE coupons SET usage_limit = 0 WHERE coupon_id = 1", "chk_coupons_usage_valid"),
+            ("UPDATE coupons SET used_count = 11 WHERE coupon_id = 1", "chk_coupons_usage_valid"),
+            ("UPDATE coupons SET discount_type = 'UNKNOWN' WHERE coupon_id = 1", "chk_coupons_discount_type_valid"),
+            ("UPDATE coupons SET discount_value = 101 WHERE coupon_id = 1", "chk_coupons_percentage_limit"),
         )
-        for sql in coupon_updates:
-            self.assertIntegrityViolation(sql)
+        for sql, expected_constraint in coupon_updates:
+            self.assertIntegrityViolation(sql, expected_constraint)
 
         status_inserts = (
-            """
+            ("""
             INSERT INTO purchase_orders (
                 po_id, po_number, supplier_id, branch_id, created_by, total_amount, status
             ) VALUES (1, 'PO-BAD', 1, 1, 1, 0, 'UNKNOWN')
-            """,
-            """
+            """, "chk_purchase_orders_status_valid"),
+            ("""
             INSERT INTO stock_transfers (
                 transfer_id, transfer_number, from_branch_id, to_branch_id,
                 requested_by, status
             ) VALUES (1, 'ST-BAD', 1, 2, 1, 'UNKNOWN')
-            """,
-            """
+            """, "chk_stock_transfers_status_valid"),
+            ("""
             INSERT INTO inventory_adjustments (
                 adjustment_id, adjustment_number, branch_id, created_by,
                 status, reason
             ) VALUES (1, 'IA-BAD', 1, 1, 'UNKNOWN', 'Test')
-            """,
-            """
+            """, "chk_inventory_adjustments_status_valid"),
+            ("""
             INSERT INTO shipments (
                 shipment_id, order_id, shipping_status
             ) VALUES (1, 1, 'UNKNOWN')
-            """,
-            """
+            """, "chk_shipments_shipping_status_valid"),
+            ("""
             INSERT INTO returns (
                 return_id, return_number, order_id, customer_user_id,
                 return_branch_id, reason, status
             ) VALUES (1, 'RET-BAD', 1, 1, 1, 'Test', 'UNKNOWN')
-            """,
+            """, "chk_returns_status_valid"),
         )
-        for sql in status_inserts:
-            self.assertIntegrityViolation(sql)
+        for sql, expected_constraint in status_inserts:
+            self.assertIntegrityViolation(sql, expected_constraint)
 
     def test_restrict_foreign_keys_for_referenced_business_records(self) -> None:
         self._insert_order(self.connection)
@@ -353,7 +365,7 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                 INSERT INTO purchase_orders (
                     po_id, po_number, supplier_id, branch_id, created_by,
                     total_amount, status
-                ) VALUES (1, 'PO-1', 1, 1, 1, 0, 'PENDING_RECEIPT')
+                ) VALUES (1, 'PO-1', 1, 2, 2, 0, 'PENDING_RECEIPT')
                 """
             )
         )
@@ -367,14 +379,14 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                 """
             )
         )
-        for sql in (
-            "DELETE FROM users WHERE user_id = 1",
-            "DELETE FROM branches WHERE branch_id = 1",
-            "DELETE FROM suppliers WHERE supplier_id = 1",
-            "DELETE FROM orders WHERE order_id = 1",
-            "DELETE FROM purchase_orders WHERE po_id = 1",
+        for sql, expected_constraint in (
+            ("DELETE FROM users WHERE user_id = 1", "orders_customer_user_id_fkey"),
+            ("DELETE FROM branches WHERE branch_id = 1", "orders_branch_id_fkey"),
+            ("DELETE FROM suppliers WHERE supplier_id = 1", "purchase_orders_supplier_id_fkey"),
+            ("DELETE FROM orders WHERE order_id = 1", "order_items_order_id_fkey"),
+            ("DELETE FROM purchase_orders WHERE po_id = 1", "purchase_order_items_po_id_fkey"),
         ):
-            self.assertIntegrityViolation(sql)
+            self.assertIntegrityViolation(sql, expected_constraint)
 
     def test_cascade_foreign_keys_for_lifecycle_rows(self) -> None:
         self.connection.execute(
@@ -547,6 +559,7 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                         SELECT COUNT(*)
                         FROM pg_proc
                         WHERE proname = 'set_updated_at'
+                          AND pronamespace = current_schema()::regnamespace
                         """
                     )
                 )
@@ -556,7 +569,9 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                         """
                         SELECT COUNT(*)
                         FROM pg_constraint
-                        WHERE conname IN (
+                        WHERE connamespace = current_schema()::regnamespace
+                          AND
+                        conname IN (
                             'chk_orders_amounts_non_negative',
                             'chk_orders_total_formula',
                             'chk_orders_payment_method',
@@ -586,9 +601,14 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                     text(
                         """
                         SELECT COUNT(*)
-                        FROM pg_trigger
-                        WHERE NOT tgisinternal
-                          AND tgname LIKE '%_set_updated_at'
+                        FROM pg_trigger AS t
+                        JOIN pg_class AS c
+                          ON c.oid = t.tgrelid
+                        JOIN pg_namespace AS n
+                          ON n.oid = c.relnamespace
+                        WHERE NOT t.tgisinternal
+                          AND t.tgname LIKE '%_set_updated_at'
+                          AND n.nspname = current_schema()
                         """
                     )
                 )
@@ -598,7 +618,8 @@ class DataIntegrityMigration012PostgresTests(unittest.TestCase):
                         """
                         SELECT conname, confdeltype
                         FROM pg_constraint
-                        WHERE conname IN (
+                        WHERE connamespace = current_schema()::regnamespace
+                          AND conname IN (
                             'order_status_history_order_id_fkey',
                             'payments_order_id_fkey'
                         )
