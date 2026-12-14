@@ -85,11 +85,16 @@ export function CatalogPage({
     productPage,
     productPageSize,
     productTotal,
+    productAllTotal,
+    productActiveTotal,
+    productHiddenTotal,
     productCategoryFilter,
+    productStatusFilter,
     productSearchQuery,
     setProductPage,
     setProductPageSize,
     setProductCategoryFilter,
+    setProductStatusFilter,
     setProductSearchQuery,
     isLoadingProducts,
     productsError,
@@ -106,7 +111,8 @@ export function CatalogPage({
 
   const [mainView, setMainView] = useState<'products' | 'categories'>('products');
   const [displayMode, setDisplayMode] = useState<'table' | 'grid'>('table');
-  const [statusTab, setStatusTab] = useState<'all' | 'active' | 'hidden'>('all');
+  const statusTab = productStatusFilter;
+  const setStatusTab = setProductStatusFilter;
   const [searchQuery, setSearchQuery] = useState(productSearchQuery);
   const filterCategoryId = productCategoryFilter;
   const setFilterCategoryId = setProductCategoryFilter;
@@ -191,8 +197,8 @@ export function CatalogPage({
     defaultPrice: number,
     prefix: string
   ) => {
-    const effectiveColors = nextColors.length > 0 ? nextColors : ['Mặc định'];
-    const effectiveSizes = nextSizes.length > 0 ? nextSizes : ['FreeSize'];
+    const effectiveColors = nextColors.length > 0 ? nextColors : [''];
+    const effectiveSizes = nextSizes.length > 0 ? nextSizes : [''];
 
     const nextMatrix: ProductVariantItem[] = [];
     effectiveColors.forEach((c, cIdx) => {
@@ -221,26 +227,13 @@ export function CatalogPage({
   };
 
   // Summary metrics
-  const activeCount = useMemo(
-    () => products.filter((p) => p.isActive).length,
-    [products]
-  );
-  const hiddenCount = products.length - activeCount;
   const totalVariantsCount = useMemo(
     () => products.reduce((acc, p) => acc + p.variants.length, 0),
     [products]
   );
 
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (statusTab === 'active' && !p.isActive) return false;
-      if (statusTab === 'hidden' && p.isActive) return false;
-      if (filterCategoryId !== 'all' && p.categoryId !== filterCategoryId) {
-        return false;
-      }
-      return true;
-    });
-  }, [products, filterCategoryId, statusTab]);
+  // Danh sách đã được lọc theo category_id, q và is_active (PR #31) ngay trên Backend trước khi phân trang
+  const filteredProducts = products;
 
   const openCreateModal = () => {
     const initialColors = ['Đen', 'Trắng'];
@@ -275,10 +268,10 @@ export function CatalogPage({
     const existingImages = Array.isArray(product.images) ? product.images : [];
 
     const uniqueColors = Array.from(
-      new Set(product.variants.map((v) => v.color))
+      new Set(product.variants.map((v) => v.color.trim()).filter(Boolean))
     );
     const uniqueSizes = Array.from(
-      new Set(product.variants.map((v) => v.size))
+      new Set(product.variants.map((v) => v.size.trim()).filter(Boolean))
     );
 
     setEditingProduct(product);
@@ -292,9 +285,9 @@ export function CatalogPage({
     setStatus(product.isActive ? 'active' : 'hidden');
     setImages(existingImages);
     setUrlInput('');
-    setColorList(uniqueColors.length > 0 ? uniqueColors : ['Mặc định']);
+    setColorList(uniqueColors);
     setColorInput('');
-    setSizeList(uniqueSizes.length > 0 ? uniqueSizes : ['FreeSize']);
+    setSizeList(uniqueSizes);
     setSizeInput('');
     setBulkPrice(String(product.basePrice));
     setBulkStock('30');
@@ -302,7 +295,6 @@ export function CatalogPage({
     setVariantRows(
       product.variants.map((v) => ({
         ...v,
-        stock: v.stock ?? 25,
       }))
     );
     setFormErr(null);
@@ -561,8 +553,9 @@ export function CatalogPage({
     const seenSkus = new Set<string>();
     for (const v of variantRows) {
       const cleanSku = v.sku.trim().toUpperCase();
+      const variantLabel = `${v.color || 'Không màu'} - ${v.size || 'Không size'}`;
       if (!cleanSku) {
-        setFormErr(`Vui lòng nhập Mã SKU cho phân loại "${v.color} - ${v.size}".`);
+        setFormErr(`Vui lòng nhập Mã SKU cho phân loại "${variantLabel}".`);
         return;
       }
       if (seenSkus.has(cleanSku)) {
@@ -571,7 +564,7 @@ export function CatalogPage({
       }
       seenSkus.add(cleanSku);
       if (v.price <= 0) {
-        setFormErr(`Giá bán của phân loại "${v.color} - ${v.size}" phải lớn hơn 0.`);
+        setFormErr(`Giá bán của phân loại "${variantLabel}" phải lớn hơn 0.`);
         return;
       }
     }
@@ -590,8 +583,8 @@ export function CatalogPage({
       slug: (slug.trim() || slugifyVietnamese(cleanName)).toLowerCase(),
       categoryId: finalCategoryId,
       basePrice: minPrice,
-      description:
-        description.trim() || 'Sản phẩm chính hãng phân phối tại hệ thống',
+      // Giữ nguyên rỗng (gửi null lên Backend) nếu người dùng không nhập mô tả
+      description: description.trim(),
       isActive: status === 'active',
       colorHex: '#2563EB',
       imageUrl: coverImage,
@@ -711,10 +704,10 @@ export function CatalogPage({
           <div>
             <p className="text-[12px] font-medium text-[#71717A]">Tổng sản phẩm</p>
             <p className="text-[22px] font-bold text-[#09090B] tabular-nums mt-1">
-              {products.length}
+              {productAllTotal}
             </p>
             <p className="text-[11.5px] text-[#71717A] mt-0.5">
-              {totalVariantsCount} phân loại SKU (Màu/Size)
+              Trang hiện tại: {products.length} SP · {totalVariantsCount} SKU
             </p>
           </div>
           <span className="w-9 h-9 rounded-[9px] bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
@@ -726,10 +719,10 @@ export function CatalogPage({
           <div>
             <p className="text-[12px] font-medium text-[#71717A]">Đang hiển thị bán</p>
             <p className="text-[22px] font-bold text-[#09090B] tabular-nums mt-1">
-              {activeCount}
+              {productActiveTotal}
             </p>
             <p className="text-[11.5px] text-[#15803D] font-medium mt-0.5">
-              Đủ ảnh &amp; biến thể
+              Trên toàn bộ danh mục
             </p>
           </div>
           <span className="w-9 h-9 rounded-[9px] bg-[#F0FDF4] text-[#16A34A] flex items-center justify-center shrink-0">
@@ -741,10 +734,10 @@ export function CatalogPage({
           <div>
             <p className="text-[12px] font-medium text-[#71717A]">Đang tạm ẩn</p>
             <p className="text-[22px] font-bold text-[#09090B] tabular-nums mt-1">
-              {hiddenCount}
+              {productHiddenTotal}
             </p>
             <p className="text-[11.5px] text-[#71717A] mt-0.5">
-              Ngừng hiển thị tạm thời
+              Trên toàn bộ danh mục
             </p>
           </div>
           <span className="w-9 h-9 rounded-[9px] bg-[#F4F4F5] text-[#71717A] flex items-center justify-center shrink-0">
@@ -973,10 +966,18 @@ export function CatalogPage({
                       const avatarStyle = getBadgeStyle(product.id + product.name);
 
                       const uniqueColors = Array.from(
-                        new Set(product.variants.map((v) => v.color))
+                        new Set(
+                          product.variants
+                            .map((v) => v.color.trim())
+                            .filter(Boolean)
+                        )
                       );
                       const uniqueSizes = Array.from(
-                        new Set(product.variants.map((v) => v.size))
+                        new Set(
+                          product.variants
+                            .map((v) => v.size.trim())
+                            .filter(Boolean)
+                        )
                       );
                       const prices = product.variants.map((v) => v.price);
                       const minPrice =
@@ -1058,27 +1059,35 @@ export function CatalogPage({
                                   <span className="text-[11px] font-medium text-[#71717A] w-9">
                                     Màu:
                                   </span>
-                                  {uniqueColors.map((c) => (
-                                    <span
-                                      key={c}
-                                      className="px-2 py-0.5 rounded-[5px] bg-[#F4F4F5] border border-[#E4E4E7] text-[11.5px] font-medium text-[#18181B]"
-                                    >
-                                      {c}
-                                    </span>
-                                  ))}
+                                  {uniqueColors.length > 0 ? (
+                                    uniqueColors.map((c) => (
+                                      <span
+                                        key={c}
+                                        className="px-2 py-0.5 rounded-[5px] bg-[#F4F4F5] border border-[#E4E4E7] text-[11.5px] font-medium text-[#18181B]"
+                                      >
+                                        {c}
+                                      </span>
+                                    ))
+                                  ) : (
+                                    <span className="text-[11.5px] text-[#A1A1AA]">—</span>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-1 flex-wrap">
                                   <span className="text-[11px] font-medium text-[#71717A] w-9">
                                     Size:
                                   </span>
-                                  {uniqueSizes.map((s) => (
-                                    <span
-                                      key={s}
-                                      className="px-2 py-0.5 rounded-[5px] bg-[#EFF6FF] border border-[#BFDBFE] text-[11.5px] font-semibold text-[#1D4ED8]"
-                                    >
-                                      {s}
-                                    </span>
-                                  ))}
+                                  {uniqueSizes.length > 0 ? (
+                                    uniqueSizes.map((s) => (
+                                      <span
+                                        key={s}
+                                        className="px-2 py-0.5 rounded-[5px] bg-[#EFF6FF] border border-[#BFDBFE] text-[11.5px] font-semibold text-[#1D4ED8]"
+                                      >
+                                        {s}
+                                      </span>
+                                    ))
+                                  ) : (
+                                    <span className="text-[11.5px] text-[#A1A1AA]">—</span>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -1203,7 +1212,12 @@ export function CatalogPage({
                                         >
                                           <div>
                                             <p className="font-bold text-[#09090B]">
-                                              {v.color} · Size {v.size}
+                                              {[
+                                                v.color || null,
+                                                v.size ? `Size ${v.size}` : null,
+                                              ]
+                                                .filter(Boolean)
+                                                .join(' · ') || 'Không có thuộc tính màu/size'}
                                             </p>
                                             <p className="text-[11px] font-mono text-[#64748B]">
                                               SKU: {v.sku}
@@ -1256,10 +1270,14 @@ export function CatalogPage({
                 const coverSrc = album[0];
                 const avatarStyle = getBadgeStyle(product.id + product.name);
                 const uniqueColors = Array.from(
-                  new Set(product.variants.map((v) => v.color))
+                  new Set(
+                    product.variants.map((v) => v.color.trim()).filter(Boolean)
+                  )
                 );
                 const uniqueSizes = Array.from(
-                  new Set(product.variants.map((v) => v.size))
+                  new Set(
+                    product.variants.map((v) => v.size.trim()).filter(Boolean)
+                  )
                 );
                 const minPrice = Math.min(
                   ...product.variants.map((v) => v.price)
@@ -2090,12 +2108,16 @@ export function CatalogPage({
                       {variantRows.map((row, idx) => (
                         <tr key={`${row.color}-${row.size}-${idx}`} className="h-[46px]">
                           <td className="px-3.5 font-semibold text-[#09090B]">
-                            {row.color}
+                            {row.color || <span className="text-[#A1A1AA] font-normal">—</span>}
                           </td>
                           <td className="px-3.5">
-                            <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] font-semibold text-[11.5px]">
-                              {row.size}
-                            </span>
+                            {row.size ? (
+                              <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] font-semibold text-[11.5px]">
+                                {row.size}
+                              </span>
+                            ) : (
+                              <span className="text-[#A1A1AA]">—</span>
+                            )}
                           </td>
                           <td className="px-3.5">
                             <input

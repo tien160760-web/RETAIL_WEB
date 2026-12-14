@@ -23,10 +23,11 @@
   - Xử lý tập trung phản hồi `401 Unauthorized` (xóa token, đưa về `/login` kèm thông báo) và `403 Forbidden`.
 
 ### 1.2. Quản lý sản phẩm, biến thể, hình ảnh & phân trang
-- **Phân trang phía server, hiển thị biến thể & tìm kiếm toàn danh mục (PR #28):**
-  - Kết nối trực tiếp `GET /api/v1/admin/products?page={page}&page_size={20|50|100}&category_id={id}&q={query}` (hỗ trợ danh sách >100 sản phẩm, chuyển trang và thao tác sửa/ẩn ngay trên từng trang).
+- **Phân trang phía server, bộ lọc trạng thái, hiển thị biến thể & tìm kiếm toàn danh mục (PR #28, PR #31):**
+  - Kết nối trực tiếp `GET /api/v1/admin/products?page={page}&page_size={20|50|100}&category_id={id}&q={query}&is_active={true|false}` (hỗ trợ danh sách >100 sản phẩm, lọc **Tất cả / Đang bán / Tạm ẩn** và thống kê tổng số sản phẩm trên toàn bộ danh mục).
   - Dùng trực tiếp `variants` và `variant_count` từ API danh sách để hiển thị số phân loại SKU, Màu sắc, Kích cỡ và khoảng giá (không gọi N+1 request chi tiết từng sản phẩm).
   - Tìm kiếm theo tên sản phẩm hoặc mã SKU trên toàn bộ danh mục qua tham số `q` (debounce 300ms).
+  - Giữ nguyên giá trị `null` cho `description`, `color`, `size` khi người dùng không nhập lúc chỉnh sửa sản phẩm; tự động đồng bộ lại danh sách theo bộ lọc & từ khóa hiện tại sau khi sửa hoặc đổi trạng thái.
 - **Tải ảnh & quản lý ảnh bìa sản phẩm:**
   - Hỗ trợ tải tối đa 9 ảnh từ máy tính (JPG, PNG, WEBP, GIF, AVIF, tối đa 5MB) hoặc dán URL `http(s)://`, chọn ảnh bìa và xóa ảnh.
   - Endpoint `POST /local-upload` (`src/app/local-upload/route.ts`) kiểm tra quyền `ADMIN` trực tiếp phía server qua `GET /api/v1/auth/me` (trả `401`/`403` nếu không hợp lệ), lưu file runtime tại `frontend/uploads/` và phục vụ qua Route Handler động `GET /uploads/[filename]` (`src/app/uploads/[filename]/route.ts`) để không bị 404 khi chạy bản build (`next build && next start`).
@@ -104,7 +105,7 @@ npm run start
 | STT | Kịch bản kiểm thử | Kết quả thực tế | Trạng thái |
 | :---: | :--- | :--- | :---: |
 | 1 | `npm ci --dry-run`, `npm run typecheck`, `npm run build` | Đồng bộ đầy đủ lockfile (`@img/sharp-*`), 0 lỗi TypeScript, build đủ toàn bộ route App Router (kể cả `/local-upload` và `/uploads/[filename]`) | **PASS** |
-| 2 | Đăng nhập Admin (`POST /api/v1/auth/login` + `GET /api/v1/auth/me`), tải danh mục & sản phẩm | Trả `HTTP 200`, đọc đúng `roles` & `branch_ids`; bảng sản phẩm hiển thị đủ số phân loại SKU, Màu sắc và Kích cỡ từ `GET /admin/products/{id}` | **PASS** |
+| 2 | Đăng nhập Admin (`POST /api/v1/auth/login` + `GET /api/v1/auth/me`), tải danh mục, bộ lọc trạng thái (`is_active`) & tìm kiếm `q` | Trả `HTTP 200`, đọc đúng `roles` & `branch_ids`; dùng `variants`/`variant_count` từ API danh sách, lọc **Tất cả / Đang bán / Tạm ẩn** và đếm thống kê trên toàn bộ danh mục | **PASS** |
 | 3 | Tạo sản phẩm kèm 2 biến thể (`POST /api/v1/admin/products`), tải ảnh từ máy và mở link ảnh trên bản `next start` | `POST /local-upload` kiểm tra quyền `ADMIN` (`401`/`403` nếu sai quyền); ảnh lưu và mở qua `GET /uploads/[filename]` trả `HTTP 200`; tạo SP trả `HTTP 201` | **PASS** |
 | 4 | Sửa tên, đổi ảnh bìa & xóa ảnh bìa cuối của sản phẩm có 2 biến thể mang ảnh riêng (`PUT /api/v1/admin/products/{id}`) | Đổi/xóa ảnh bìa chỉ tác động ảnh cấp sản phẩm (`images: []`), ảnh riêng của cả 2 biến thể được giữ nguyên 100% | **PASS** |
 | 5 | Ẩn sản phẩm (`is_active: false`) & đối chiếu trang Khách hàng / API công khai | `PUT` trả `HTTP 200` (`is_active: false`); API công khai `GET /api/v1/products/{id}` trả `HTTP 404` | **PASS** |

@@ -44,11 +44,16 @@ interface AdminContextValue {
   productPage: number;
   productPageSize: number;
   productTotal: number;
+  productAllTotal: number;
+  productActiveTotal: number;
+  productHiddenTotal: number;
   productCategoryFilter: string;
+  productStatusFilter: 'all' | 'active' | 'hidden';
   productSearchQuery: string;
   setProductPage: (page: number) => void;
   setProductPageSize: (size: number) => void;
   setProductCategoryFilter: (catId: string) => void;
+  setProductStatusFilter: (status: 'all' | 'active' | 'hidden') => void;
   setProductSearchQuery: (q: string) => void;
   isLoadingProducts: boolean;
   productsError: string | null;
@@ -192,8 +197,8 @@ function mapProductSummary(p: BackendProductSummary): CatalogProduct {
     id: String(v.variant_id),
     variantId: v.variant_id,
     sku: v.sku,
-    color: v.color ?? 'Mặc định',
-    size: v.size ?? 'Tiêu chuẩn',
+    color: v.color ?? '',
+    size: v.size ?? '',
     price: Number(v.price) || 0,
     stock: 0,
     isActive: Boolean(v.is_active),
@@ -247,8 +252,8 @@ function mapProductDetail(p: BackendProductDetail): CatalogProduct {
         id: String(v.variant_id),
         variantId: v.variant_id,
         sku: v.sku,
-        color: v.color ?? 'Mặc định',
-        size: v.size ?? 'Tiêu chuẩn',
+        color: v.color ?? '',
+        size: v.size ?? '',
         price: Number(v.price) || 0,
         stock: 0,
         isActive: Boolean(v.is_active),
@@ -331,8 +336,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [productPage, setProductPageState] = useState<number>(1);
   const [productPageSize, setProductPageSizeState] = useState<number>(20);
   const [productTotal, setProductTotal] = useState<number>(0);
+  const [productAllTotal, setProductAllTotal] = useState<number>(0);
+  const [productActiveTotal, setProductActiveTotal] = useState<number>(0);
+  const [productHiddenTotal, setProductHiddenTotal] = useState<number>(0);
   const [productCategoryFilter, setProductCategoryFilterState] =
     useState<string>('all');
+  const [productStatusFilter, setProductStatusFilterState] = useState<
+    'all' | 'active' | 'hidden'
+  >('all');
   const [productSearchQuery, setProductSearchQueryState] = useState<string>('');
   const [productsError, setProductsError] = useState<string | null>(null);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
@@ -424,12 +435,14 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     page?: number;
     pageSize?: number;
     categoryFilter?: string;
+    statusFilter?: 'all' | 'active' | 'hidden';
     searchQuery?: string;
   }) => {
     const requestId = ++syncRequestIdRef.current;
     const targetPage = Math.max(1, opts?.page ?? productPage);
     const targetPageSize = Math.min(100, Math.max(1, opts?.pageSize ?? productPageSize));
     const targetCat = opts?.categoryFilter ?? productCategoryFilter;
+    const targetStatus = opts?.statusFilter ?? productStatusFilter;
     const targetQ = (opts?.searchQuery ?? productSearchQuery).trim();
 
     setIsLoadingProducts(true);
@@ -443,6 +456,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         setCategories([]);
         setProducts([]);
         setProductTotal(0);
+        setProductAllTotal(0);
+        setProductActiveTotal(0);
+        setProductHiddenTotal(0);
         setCategoriesError('Không thể kết nối tới Backend API để tải danh mục.');
         setProductsError('Không thể kết nối tới Backend API để tải danh sách sản phẩm.');
         return;
@@ -451,19 +467,39 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       const isAdmin = Boolean(getStoredToken()) && currentUser?.role === 'ADMIN';
       const categoriesEndpoint = isAdmin ? '/admin/categories' : '/categories';
-      const qs = new URLSearchParams({
-        page: String(targetPage),
-        page_size: String(targetPageSize),
-      });
+      const baseFilterQs = new URLSearchParams();
       if (targetCat && targetCat !== 'all' && /^\d+$/.test(targetCat)) {
-        qs.set('category_id', targetCat);
+        baseFilterQs.set('category_id', targetCat);
       }
       if (targetQ) {
-        qs.set('q', targetQ);
+        baseFilterQs.set('q', targetQ);
       }
-      const productsEndpoint = `${isAdmin ? '/admin/products' : '/products'}?${qs.toString()}`;
 
-      const [catRes, prodRes] = await Promise.all([
+      const listQs = new URLSearchParams(baseFilterQs);
+      listQs.set('page', String(targetPage));
+      listQs.set('page_size', String(targetPageSize));
+      if (isAdmin && targetStatus === 'active') {
+        listQs.set('is_active', 'true');
+      } else if (isAdmin && targetStatus === 'hidden') {
+        listQs.set('is_active', 'false');
+      }
+      const productsEndpoint = `${isAdmin ? '/admin/products' : '/products'}?${listQs.toString()}`;
+
+      // Đếm chính xác Tổng / Đang bán / Tạm ẩn trên toàn bộ danh mục qua API Admin (PR #31)
+      const hasCategoryOrSearch = Boolean(
+        (targetCat && targetCat !== 'all' && /^\d+$/.test(targetCat)) || targetQ
+      );
+      const allCountQs = new URLSearchParams({ page: '1', page_size: '1' });
+      const activeCountQs = new URLSearchParams({
+        page: '1',
+        page_size: '1',
+        is_active: 'true',
+      });
+
+      const canReuseAllCount = !hasCategoryOrSearch && targetStatus === 'all';
+      const canReuseActiveCount = !hasCategoryOrSearch && targetStatus === 'active';
+
+      const [catRes, prodRes, allCountRes, activeCountRes] = await Promise.all([
         apiRequest<BackendCategoryOut[]>(
           categoriesEndpoint,
           { cache: 'no-store' },
@@ -474,6 +510,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           { cache: 'no-store' },
           true
         ),
+        isAdmin && !canReuseAllCount
+          ? apiRequest<BackendProductPage>(
+              `/admin/products?${allCountQs.toString()}`,
+              { cache: 'no-store' },
+              true
+            )
+          : Promise.resolve(null),
+        isAdmin && !canReuseActiveCount
+          ? apiRequest<BackendProductPage>(
+              `/admin/products?${activeCountQs.toString()}`,
+              { cache: 'no-store' },
+              true
+            )
+          : Promise.resolve(null),
       ]);
       if (requestId !== syncRequestIdRef.current) return;
 
@@ -489,12 +539,39 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (prodRes.ok && Array.isArray(prodRes.data?.items)) {
-        // Dùng trực tiếp variants và variant_count từ API danh sách (PR #28), không gọi N+1 detail request
-        setProducts(prodRes.data.items.map(mapProductSummary));
-        setProductTotal(Number(prodRes.data.total) || 0);
+        const mappedList = prodRes.data.items.map(mapProductSummary);
+        const filteredTotal = Number(prodRes.data.total) || 0;
+        if (targetPage > 1 && mappedList.length === 0 && filteredTotal > 0) {
+          const lastValidPage = Math.max(1, Math.ceil(filteredTotal / targetPageSize));
+          setProductPageState(lastValidPage);
+          return;
+        }
+        const allTotal = isAdmin
+          ? canReuseAllCount
+            ? filteredTotal
+            : allCountRes && allCountRes.ok
+              ? Number(allCountRes.data?.total) || 0
+              : filteredTotal
+          : filteredTotal;
+        const activeTotal = isAdmin
+          ? canReuseActiveCount
+            ? filteredTotal
+            : activeCountRes && activeCountRes.ok
+              ? Number(activeCountRes.data?.total) || 0
+              : mappedList.filter((p) => p.isActive).length
+          : filteredTotal;
+
+        setProducts(mappedList);
+        setProductTotal(filteredTotal);
+        setProductAllTotal(allTotal);
+        setProductActiveTotal(activeTotal);
+        setProductHiddenTotal(Math.max(0, allTotal - activeTotal));
       } else {
         setProducts([]);
         setProductTotal(0);
+        setProductAllTotal(0);
+        setProductActiveTotal(0);
+        setProductHiddenTotal(0);
         setProductsError(
           !prodRes.ok
             ? prodRes.error.message
@@ -507,6 +584,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setCategories([]);
       setProducts([]);
       setProductTotal(0);
+      setProductAllTotal(0);
+      setProductActiveTotal(0);
+      setProductHiddenTotal(0);
       setCategoriesError(
         'Lỗi kết nối tới máy chủ Backend. Không thể tải danh mục sản phẩm.'
       );
@@ -535,6 +615,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setProductPageState(1);
   };
 
+  const setProductStatusFilter = (status: 'all' | 'active' | 'hidden') => {
+    setProductStatusFilterState(status);
+    setProductPageState(1);
+  };
+
   const setProductSearchQuery = (q: string) => {
     setProductSearchQueryState(q);
     setProductPageState(1);
@@ -548,6 +633,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser || currentUser.role === 'CUSTOMER') {
       setCategories([]);
       setProducts([]);
+      setProductTotal(0);
+      setProductAllTotal(0);
+      setProductActiveTotal(0);
+      setProductHiddenTotal(0);
       setCategoriesError(null);
       setProductsError(null);
       setIsLoadingProducts(false);
@@ -560,6 +649,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     productPage,
     productPageSize,
     productCategoryFilter,
+    productStatusFilter,
     productSearchQuery,
   ]);
 
@@ -756,7 +846,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
       setApiConnected(true);
       const mapped = mapProductDetail(res.data);
-      setProducts((prev) => prev.map((p) => (p.id === id ? mapped : p)));
+      // Gọi lại API danh sách theo đúng bộ lọc / từ khóa tìm kiếm hiện tại
+      await syncFromBackend();
       notifyCatalogChanged({
         type: 'product_updated',
         productId: mapped.id,
@@ -812,7 +903,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       }
 
       const mapped = mapProductDetail(putRes.data);
-      setProducts((prev) => prev.map((p) => (p.id === id ? mapped : p)));
+      // Đồng bộ lại danh sách và thống kê Đang bán / Tạm ẩn theo bộ lọc hiện tại
+      await syncFromBackend();
       notifyCatalogChanged({
         type: 'product_visibility_changed',
         productId: mapped.id,
@@ -863,11 +955,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     productPage,
     productPageSize,
     productTotal,
+    productAllTotal,
+    productActiveTotal,
+    productHiddenTotal,
     productCategoryFilter,
+    productStatusFilter,
     productSearchQuery,
     setProductPage,
     setProductPageSize,
     setProductCategoryFilter,
+    setProductStatusFilter,
     setProductSearchQuery,
     isLoadingProducts,
     productsError,
