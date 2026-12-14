@@ -1,14 +1,22 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Package, ShieldCheck, Truck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Package,
+  RefreshCw,
+  ShieldCheck,
+  Truck,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import type { CatalogProduct } from '../../types/dashboard';
 import { useCustomerCategories } from '../../hooks/useCustomerCatalog';
 import {
+  type CustomerErrorInfo,
+  classifyCustomerError,
   fetchCustomerProductById,
-  isNotFoundError,
   subscribeCatalogChanged,
 } from '../../services/customerCatalog';
 import { useAdminContext } from '../../context/AdminContext';
@@ -44,7 +52,7 @@ export function CustomerProductDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [selectedImage, setSelectedImage] = useState('');
-  const [loadError, setLoadError] = useState('');
+  const [errorInfo, setErrorInfo] = useState<CustomerErrorInfo | null>(null);
 
   const requestIdRef = useRef(0);
   const lastRevalidateAtRef = useRef(0);
@@ -58,7 +66,7 @@ export function CustomerProductDetailPage() {
         setSelectedVariantId('');
         setSelectedImage('');
         setNotFound(true);
-        setLoadError('Không tìm thấy sản phẩm.');
+        setErrorInfo(null);
         setLoading(false);
         return;
       }
@@ -66,7 +74,7 @@ export function CustomerProductDetailPage() {
       if (!background) {
         setLoading(true);
         setNotFound(false);
-        setLoadError('');
+        setErrorInfo(null);
       }
 
       try {
@@ -78,14 +86,14 @@ export function CustomerProductDetailPage() {
           setSelectedVariantId('');
           setSelectedImage('');
           setNotFound(true);
-          setLoadError('Sản phẩm không tồn tại, đã bị ẩn hoặc không còn được kinh doanh.');
+          setErrorInfo(null);
           return;
         }
 
         const freshImages = collectProductImages(fresh);
         setProduct(fresh);
         setNotFound(false);
-        setLoadError('');
+        setErrorInfo(null);
         setSelectedVariantId((previous) =>
           previous && fresh.variants.some((variant) => variant.id === previous)
             ? previous
@@ -99,24 +107,19 @@ export function CustomerProductDetailPage() {
       } catch (error: unknown) {
         if (requestId !== requestIdRef.current) return;
 
-        if (isNotFoundError(error)) {
+        const classified = classifyCustomerError(error);
+
+        if (classified.kind === 'not_found') {
           setProduct(null);
           setSelectedVariantId('');
           setSelectedImage('');
           setNotFound(true);
-          setLoadError(
-            error instanceof Error && error.message
-              ? error.message
-              : 'Sản phẩm không tồn tại hoặc đã bị ẩn.'
-          );
+          setErrorInfo(null);
           return;
         }
 
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : 'Không thể tải thông tin sản phẩm.'
-        );
+        setNotFound(false);
+        setErrorInfo(classified);
       } finally {
         if (requestId === requestIdRef.current) {
           setLoading(false);
@@ -131,7 +134,7 @@ export function CustomerProductDetailPage() {
     setSelectedVariantId('');
     setSelectedImage('');
     setNotFound(false);
-    setLoadError('');
+    setErrorInfo(null);
     void loadProduct(false);
 
     return () => {
@@ -203,7 +206,7 @@ export function CustomerProductDetailPage() {
   );
   const imageToShow = selectedImage || uniqueImages[0];
 
-  if (loading && !product && !notFound) {
+  if (loading && !product && !notFound && !errorInfo) {
     return (
       <div className="customer-page">
         <div className="customer-loading">Đang tải chi tiết sản phẩm...</div>
@@ -211,16 +214,51 @@ export function CustomerProductDetailPage() {
     );
   }
 
-  if (notFound || !product) {
+  if (notFound) {
     return (
       <div className="customer-page customer-not-found">
         <Package size={38} />
         <h1>Không tìm thấy sản phẩm</h1>
-        <p>
-          {notFound
-            ? 'Sản phẩm không tồn tại, đã bị ẩn hoặc không còn được kinh doanh.'
-            : loadError || 'Sản phẩm có thể đã bị ẩn hoặc không còn được kinh doanh.'}
-        </p>
+        <p>Sản phẩm không tồn tại, đã bị ẩn hoặc không còn được kinh doanh.</p>
+        <Link href="/shop/products" className="customer-button customer-button-dark">
+          <ArrowLeft size={17} /> Quay lại danh sách
+        </Link>
+      </div>
+    );
+  }
+
+  if (!product && errorInfo) {
+    return (
+      <div className="customer-page customer-not-found customer-api-error" role="alert">
+        <AlertCircle size={38} />
+        <h1>
+          {errorInfo.status
+            ? `Lỗi kết nối API (${errorInfo.status})`
+            : 'Không thể kết nối tới API'}
+        </h1>
+        <p>{errorInfo.message}</p>
+        <div className="customer-state-actions">
+          <button
+            type="button"
+            className="customer-button customer-button-dark"
+            onClick={() => void loadProduct(false)}
+          >
+            <RefreshCw size={16} /> Thử lại
+          </button>
+          <Link href="/shop/products" className="customer-button customer-button-outline">
+            <ArrowLeft size={16} /> Quay lại danh sách
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div className="customer-page customer-not-found">
+        <Package size={38} />
+        <h1>Không tìm thấy sản phẩm</h1>
+        <p>Sản phẩm không tồn tại, đã bị ẩn hoặc không còn được kinh doanh.</p>
         <Link href="/shop/products" className="customer-button customer-button-dark">
           <ArrowLeft size={17} /> Quay lại danh sách
         </Link>
@@ -233,9 +271,16 @@ export function CustomerProductDetailPage() {
       <Link href="/shop/products" className="customer-back-link">
         <ArrowLeft size={16} /> Quay lại cửa hàng
       </Link>
-      {loadError && (
-        <div className="customer-data-notice" role="status">
-          Không thể xác nhận dữ liệu sản phẩm từ Backend. Vui lòng kiểm tra kết nối.
+      {errorInfo && (
+        <div className="customer-data-notice customer-data-notice-row" role="status">
+          <span>
+            {errorInfo.status
+              ? `Lỗi kết nối API (${errorInfo.status}): ${errorInfo.message}`
+              : errorInfo.message}
+          </span>
+          <button type="button" onClick={() => void loadProduct(false)}>
+            Thử lại
+          </button>
         </div>
       )}
       <div className="customer-detail-layout">

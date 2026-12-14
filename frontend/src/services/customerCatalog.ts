@@ -54,6 +54,15 @@ export interface CatalogSyncPayload {
   timestamp: number;
 }
 
+export type CustomerErrorKind = 'not_found' | 'network' | 'server' | 'api';
+
+export interface CustomerErrorInfo {
+  kind: CustomerErrorKind;
+  status: number | null;
+  code: string;
+  message: string;
+}
+
 export class CustomerApiError extends Error {
   status: number;
   code: string;
@@ -71,6 +80,53 @@ export function isNotFoundError(error: unknown): boolean {
     error instanceof CustomerApiError &&
     (error.status === 404 || error.code === 'PRODUCT_NOT_FOUND')
   );
+}
+
+export function classifyCustomerError(error: unknown): CustomerErrorInfo {
+  if (error instanceof CustomerApiError) {
+    if (error.status === 404 || error.code === 'PRODUCT_NOT_FOUND') {
+      return {
+        kind: 'not_found',
+        status: 404,
+        code: error.code,
+        message: error.message || 'Không tìm thấy sản phẩm.',
+      };
+    }
+
+    if (error.status === 503) {
+      return {
+        kind: 'server',
+        status: 503,
+        code: error.code,
+        message:
+          'Dịch vụ Backend hiện tạm thời không khả dụng (503). Vui lòng thử lại sau.',
+      };
+    }
+
+    if (error.status >= 500) {
+      return {
+        kind: 'server',
+        status: error.status,
+        code: error.code,
+        message: `Máy chủ Backend đang gặp lỗi (${error.status}) hoặc không phản hồi. Vui lòng thử lại sau.`,
+      };
+    }
+
+    return {
+      kind: 'api',
+      status: error.status,
+      code: error.code,
+      message: error.message || `Yêu cầu API thất bại (Mã lỗi ${error.status}).`,
+    };
+  }
+
+  return {
+    kind: 'network',
+    status: null,
+    code: 'NETWORK_ERROR',
+    message:
+      'Không thể kết nối tới máy chủ Backend API. Vui lòng kiểm tra kết nối mạng hoặc trạng thái máy chủ rồi thử lại.',
+  };
 }
 
 export function notifyCatalogChanged(

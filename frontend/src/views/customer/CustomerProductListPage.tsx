@@ -1,7 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerProductCard } from '../../components/customer/CustomerProductCard';
 import { useCustomerCatalog } from '../../hooks/useCustomerCatalog';
@@ -65,7 +72,10 @@ export function CustomerProductListPage() {
     total,
     totalPages,
     isLoading,
-    isFallback,
+    isNotFound,
+    productsError,
+    categoriesError,
+    reload,
   } = useCustomerCatalog({
     page: currentPage,
     pageSize: CUSTOMER_DEFAULT_PAGE_SIZE,
@@ -77,14 +87,14 @@ export function CustomerProductListPage() {
   // Nếu người dùng đang ở trang vượt quá tổng số trang thực tế (ví dụ sản phẩm vừa bị ẩn hoặc gõ URL sai),
   // tự động chuyển về trang cuối hợp lệ.
   useEffect(() => {
-    if (!isLoading && total > 0 && currentPage > totalPages) {
+    if (!isLoading && !productsError && total > 0 && currentPage > totalPages) {
       const next = new URLSearchParams(searchParams.toString());
       if (totalPages <= 1) next.delete('page');
       else next.set('page', String(totalPages));
       const qs = next.toString();
       router.replace(qs ? `/shop/products?${qs}` : '/shop/products');
     }
-  }, [currentPage, isLoading, router, searchParams, total, totalPages]);
+  }, [currentPage, isLoading, productsError, router, searchParams, total, totalPages]);
 
   function navigateWithParams(
     updater: (params: URLSearchParams) => void,
@@ -163,6 +173,14 @@ export function CustomerProductListPage() {
     Boolean(urlQuery.trim()) ||
     selectedSort !== 'newest';
 
+  const hasFatalProductsError = Boolean(productsError && products.length === 0);
+  const inlineNoticeError =
+    productsError && products.length > 0
+      ? productsError
+      : !hasFatalProductsError && categoriesError
+        ? categoriesError
+        : null;
+
   return (
     <div className="customer-page customer-list-page">
       <div className="customer-page-intro">
@@ -171,9 +189,16 @@ export function CustomerProductListPage() {
         <p>Tìm kiếm sản phẩm phù hợp với phong cách và nhu cầu của bạn.</p>
       </div>
 
-      {isFallback && (
-        <div className="customer-data-notice" role="status">
-          Không thể tải dữ liệu từ Backend. Hãy kiểm tra kết nối API và thử lại.
+      {inlineNoticeError && (
+        <div className="customer-data-notice customer-data-notice-row" role="status">
+          <span>
+            {productsError && products.length > 0
+              ? `Không thể cập nhật dữ liệu mới từ API: ${inlineNoticeError.message}`
+              : `Không thể tải danh mục sản phẩm: ${inlineNoticeError.message}`}
+          </span>
+          <button type="button" onClick={reload}>
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -229,9 +254,11 @@ export function CustomerProductListPage() {
         <section className="customer-catalog-results" aria-live="polite">
           <div className="customer-results-heading">
             <span>
-              {total > 0 && rangeStart > 0
-                ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total} sản phẩm · Trang ${page}/${totalPages}`
-                : `${total} sản phẩm`}
+              {hasFatalProductsError
+                ? 'Không thể tải danh sách sản phẩm'
+                : total > 0 && rangeStart > 0
+                  ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total} sản phẩm · Trang ${page}/${totalPages}`
+                  : `${total} sản phẩm`}
             </span>
             {hasActiveFilters && (
               <button type="button" onClick={clearFilters}>
@@ -242,6 +269,23 @@ export function CustomerProductListPage() {
 
           {isLoading ? (
             <div className="customer-loading">Đang tải sản phẩm...</div>
+          ) : hasFatalProductsError && productsError ? (
+            <div className="customer-error-state" role="alert">
+              <AlertCircle size={32} />
+              <h3>
+                {productsError.status
+                  ? `Lỗi kết nối API (${productsError.status})`
+                  : 'Không thể kết nối tới API'}
+              </h3>
+              <p>{productsError.message}</p>
+              <button
+                type="button"
+                className="customer-button customer-button-dark"
+                onClick={reload}
+              >
+                <RefreshCw size={15} /> Thử lại
+              </button>
+            </div>
           ) : products.length > 0 ? (
             <>
               <div className="customer-product-grid">
@@ -306,7 +350,9 @@ export function CustomerProductListPage() {
             </>
           ) : (
             <div className="customer-empty-state">
-              Không tìm thấy sản phẩm phù hợp. Hãy thử từ khóa hoặc danh mục khác.
+              {isNotFound
+                ? 'Không tìm thấy sản phẩm hoặc danh mục yêu cầu (404).'
+                : 'Không tìm thấy sản phẩm phù hợp. Hãy thử từ khóa hoặc danh mục khác.'}
             </div>
           )}
         </section>

@@ -38,7 +38,7 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const pathname = usePathname();
-  const { currentUser, productTotal } = useAdminContext();
+  const { currentUser, productAllTotal } = useAdminContext();
   const currentRole: UserRole = currentUser?.role ?? 'SALES_STAFF';
   const roleLabel = ROLE_LABELS[currentRole] ?? currentRole;
 
@@ -48,7 +48,7 @@ export function Sidebar({
       label: currentRole === 'ADMIN' ? 'Danh sách Sản phẩm' : 'Tra cứu Sản phẩm',
       path: '/products',
       icon: Package,
-      count: productTotal,
+      count: productAllTotal,
       allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF', 'SALES_STAFF'],
       exact: true,
     },

@@ -1,16 +1,18 @@
 'use client';
 
-import { ArrowRight, BadgeCheck, PackageCheck, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, BadgeCheck, PackageCheck, RefreshCw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { CustomerProductCard } from '../../components/customer/CustomerProductCard';
 import { useCustomerCatalog } from '../../hooks/useCustomerCatalog';
 
 export function CustomerHomePage() {
-  const { products, categories, isLoading, isFallback } = useCustomerCatalog({
-    page: 1,
-    pageSize: 8,
-  });
+  const { products, categories, isLoading, productsError, categoriesError, reload } =
+    useCustomerCatalog({
+      page: 1,
+      pageSize: 8,
+    });
   const featured = products.slice(0, 8);
+  const bannerError = productsError ?? categoriesError;
 
   return (
     <div className="customer-page customer-home-page">
@@ -42,9 +44,12 @@ export function CustomerHomePage() {
         <div><ShieldCheck size={21} /><span><strong>Thông tin minh bạch</strong><small>Giá và biến thể rõ ràng</small></span></div>
       </section>
 
-      {isFallback && (
-        <div className="customer-data-notice" role="status">
-          Chưa kết nối được Backend. Vui lòng kiểm tra kết nối API và tải lại trang.
+      {bannerError && featured.length > 0 && (
+        <div className="customer-data-notice customer-data-notice-row" role="status">
+          <span>{bannerError.message}</span>
+          <button type="button" onClick={reload}>
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -76,6 +81,23 @@ export function CustomerHomePage() {
         </div>
         {isLoading && products.length === 0 ? (
           <div className="customer-loading">Đang tải danh sách sản phẩm...</div>
+        ) : productsError && featured.length === 0 ? (
+          <div className="customer-error-state" role="alert">
+            <AlertCircle size={30} />
+            <h3>
+              {productsError.status
+                ? `Lỗi kết nối API (${productsError.status})`
+                : 'Không thể kết nối tới API'}
+            </h3>
+            <p>{productsError.message}</p>
+            <button
+              type="button"
+              className="customer-button customer-button-dark"
+              onClick={reload}
+            >
+              <RefreshCw size={15} /> Thử lại
+            </button>
+          </div>
         ) : featured.length > 0 ? (
           <div className="customer-product-grid">
             {featured.map((product) => (
