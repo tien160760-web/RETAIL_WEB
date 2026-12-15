@@ -52,11 +52,12 @@ export interface CatalogProduct {
   slug?: string;
   categoryId: string;
   basePrice: number;
+  displayPrice?: number | null;
+  variantCount?: number;
   description: string;
   imageUrl?: string;
   images?: string[];
   colorHex: string;
   isActive: boolean;
-  variantCount?: number;
   variants: ProductVariantItem[];
 }

@@ -1,11 +1,23 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerProductCard } from '../../components/customer/CustomerProductCard';
 import { useCustomerCatalog } from '../../hooks/useCustomerCatalog';
-import { CUSTOMER_DEFAULT_PAGE_SIZE } from '../../services/customerCatalog';
+import {
+  CUSTOMER_DEFAULT_PAGE_SIZE,
+  CUSTOMER_SEARCH_MAX_LENGTH,
+  type CustomerProductSort,
+  normalizeCustomerProductSort,
+} from '../../services/customerCatalog';
 
 function parsePositivePage(value: string | null): number {
   if (!value) return 1;
@@ -43,10 +55,10 @@ export function CustomerProductListPage() {
   const searchParams = useSearchParams();
   const urlQuery = searchParams.get('q') ?? '';
   const selectedCategory = searchParams.get('category') ?? 'all';
+  const selectedSort = normalizeCustomerProductSort(searchParams.get('sort'));
   const currentPage = parsePositivePage(searchParams.get('page'));
 
   const [search, setSearch] = useState(urlQuery);
-  const [sort, setSort] = useState('featured');
 
   useEffect(() => {
     setSearch(urlQuery);
@@ -60,34 +72,29 @@ export function CustomerProductListPage() {
     total,
     totalPages,
     isLoading,
-    isFallback,
+    isNotFound,
+    productsError,
+    categoriesError,
+    reload,
   } = useCustomerCatalog({
     page: currentPage,
     pageSize: CUSTOMER_DEFAULT_PAGE_SIZE,
     categoryId: selectedCategory === 'all' ? null : selectedCategory,
     searchQuery: urlQuery,
+    sort: selectedSort,
   });
 
   // Nếu người dùng đang ở trang vượt quá tổng số trang thực tế (ví dụ sản phẩm vừa bị ẩn hoặc gõ URL sai),
   // tự động chuyển về trang cuối hợp lệ.
   useEffect(() => {
-    if (!isLoading && total > 0 && currentPage > totalPages) {
+    if (!isLoading && !productsError && total > 0 && currentPage > totalPages) {
       const next = new URLSearchParams(searchParams.toString());
       if (totalPages <= 1) next.delete('page');
       else next.set('page', String(totalPages));
       const qs = next.toString();
       router.replace(qs ? `/shop/products?${qs}` : '/shop/products');
     }
-  }, [currentPage, isLoading, router, searchParams, total, totalPages]);
-
-  const displayedProducts = useMemo(() => {
-    const result = [...products];
-
-    if (sort === 'price-asc') result.sort((a, b) => a.basePrice - b.basePrice);
-    if (sort === 'price-desc') result.sort((a, b) => b.basePrice - a.basePrice);
-    if (sort === 'name') result.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-    return result;
-  }, [products, sort]);
+  }, [currentPage, isLoading, productsError, router, searchParams, total, totalPages]);
 
   function navigateWithParams(
     updater: (params: URLSearchParams) => void,
@@ -106,7 +113,7 @@ export function CustomerProductListPage() {
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = search.trim();
+    const trimmed = search.trim().slice(0, CUSTOMER_SEARCH_MAX_LENGTH);
     navigateWithParams((next) => {
       if (trimmed) next.set('q', trimmed);
       else next.delete('q');
@@ -118,6 +125,14 @@ export function CustomerProductListPage() {
     navigateWithParams((next) => {
       if (value === 'all') next.delete('category');
       else next.set('category', value);
+      next.delete('page');
+    });
+  }
+
+  function selectSort(value: CustomerProductSort) {
+    navigateWithParams((next) => {
+      if (value === 'newest') next.delete('sort');
+      else next.set('sort', value);
       next.delete('page');
     });
   }
@@ -149,11 +164,22 @@ export function CustomerProductListPage() {
     [page, totalPages]
   );
 
-  const rangeStart = total > 0 && displayedProducts.length > 0 ? (page - 1) * pageSize + 1 : 0;
-  const rangeEnd = total > 0 && displayedProducts.length > 0
-    ? Math.min(total, rangeStart + displayedProducts.length - 1)
+  const rangeStart = total > 0 && products.length > 0 ? (page - 1) * pageSize + 1 : 0;
+  const rangeEnd = total > 0 && products.length > 0
+    ? Math.min(total, rangeStart + products.length - 1)
     : 0;
-  const hasActiveFilters = selectedCategory !== 'all' || Boolean(urlQuery.trim());
+  const hasActiveFilters =
+    selectedCategory !== 'all' ||
+    Boolean(urlQuery.trim()) ||
+    selectedSort !== 'newest';
+
+  const hasFatalProductsError = Boolean(productsError && products.length === 0);
+  const inlineNoticeError =
+    productsError && products.length > 0
+      ? productsError
+      : !hasFatalProductsError && categoriesError
+        ? categoriesError
+        : null;
 
   return (
     <div className="customer-page customer-list-page">
@@ -163,9 +189,16 @@ export function CustomerProductListPage() {
         <p>Tìm kiếm sản phẩm phù hợp với phong cách và nhu cầu của bạn.</p>
       </div>
 
-      {isFallback && (
-        <div className="customer-data-notice" role="status">
-          Không thể tải dữ liệu từ Backend. Hãy kiểm tra kết nối API và thử lại.
+      {inlineNoticeError && (
+        <div className="customer-data-notice customer-data-notice-row" role="status">
+          <span>
+            {productsError && products.length > 0
+              ? `Không thể cập nhật dữ liệu mới từ API: ${inlineNoticeError.message}`
+              : `Không thể tải danh mục sản phẩm: ${inlineNoticeError.message}`}
+          </span>
+          <button type="button" onClick={reload}>
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -174,6 +207,7 @@ export function CustomerProductListPage() {
           <Search size={18} />
           <input
             value={search}
+            maxLength={CUSTOMER_SEARCH_MAX_LENGTH}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Tìm theo tên hoặc mã SKU..."
           />
@@ -182,11 +216,15 @@ export function CustomerProductListPage() {
         <label className="customer-sort-control">
           <SlidersHorizontal size={17} />
           <span>Sắp xếp</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value)}>
-            <option value="featured">Mặc định</option>
-            <option value="price-asc">Giá tăng dần</option>
-            <option value="price-desc">Giá giảm dần</option>
-            <option value="name">Tên A–Z</option>
+          <select
+            value={selectedSort}
+            onChange={(event) =>
+              selectSort(normalizeCustomerProductSort(event.target.value))
+            }
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="price_asc">Giá tăng dần</option>
+            <option value="price_desc">Giá giảm dần</option>
           </select>
         </label>
       </div>
@@ -216,9 +254,11 @@ export function CustomerProductListPage() {
         <section className="customer-catalog-results" aria-live="polite">
           <div className="customer-results-heading">
             <span>
-              {total > 0 && rangeStart > 0
-                ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total} sản phẩm · Trang ${page}/${totalPages}`
-                : `${total} sản phẩm`}
+              {hasFatalProductsError
+                ? 'Không thể tải danh sách sản phẩm'
+                : total > 0 && rangeStart > 0
+                  ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total} sản phẩm · Trang ${page}/${totalPages}`
+                  : `${total} sản phẩm`}
             </span>
             {hasActiveFilters && (
               <button type="button" onClick={clearFilters}>
@@ -229,10 +269,27 @@ export function CustomerProductListPage() {
 
           {isLoading ? (
             <div className="customer-loading">Đang tải sản phẩm...</div>
-          ) : displayedProducts.length > 0 ? (
+          ) : hasFatalProductsError && productsError ? (
+            <div className="customer-error-state" role="alert">
+              <AlertCircle size={32} />
+              <h3>
+                {productsError.status
+                  ? `Lỗi kết nối API (${productsError.status})`
+                  : 'Không thể kết nối tới API'}
+              </h3>
+              <p>{productsError.message}</p>
+              <button
+                type="button"
+                className="customer-button customer-button-dark"
+                onClick={reload}
+              >
+                <RefreshCw size={15} /> Thử lại
+              </button>
+            </div>
+          ) : products.length > 0 ? (
             <>
               <div className="customer-product-grid">
-                {displayedProducts.map((product) => (
+                {products.map((product) => (
                   <CustomerProductCard
                     key={product.id}
                     product={product}
@@ -293,7 +350,9 @@ export function CustomerProductListPage() {
             </>
           ) : (
             <div className="customer-empty-state">
-              Không tìm thấy sản phẩm phù hợp. Hãy thử từ khóa hoặc danh mục khác.
+              {isNotFound
+                ? 'Không tìm thấy sản phẩm hoặc danh mục yêu cầu (404).'
+                : 'Không tìm thấy sản phẩm phù hợp. Hãy thử từ khóa hoặc danh mục khác.'}
             </div>
           )}
         </section>

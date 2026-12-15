@@ -21,7 +21,7 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const query = search.trim();
+    const query = search.trim().slice(0, 255);
     router.push(query ? `/shop/products?q=${encodeURIComponent(query)}` : '/shop/products');
   }
 
@@ -52,6 +52,7 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
             <Search size={17} />
             <input
               value={search}
+              maxLength={255}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Tìm kiếm sản phẩm..."
               aria-label="Tìm kiếm sản phẩm"

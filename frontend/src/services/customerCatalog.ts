@@ -8,6 +8,18 @@ import type {
 type RecordData = Record<string, unknown>;
 
 export const CUSTOMER_DEFAULT_PAGE_SIZE = 20;
+export const CUSTOMER_SEARCH_MAX_LENGTH = 255;
+
+export type CustomerProductSort = 'newest' | 'price_asc' | 'price_desc';
+
+export function normalizeCustomerProductSort(
+  value: string | null | undefined
+): CustomerProductSort {
+  if (value === 'price_asc' || value === 'price_desc') {
+    return value;
+  }
+  return 'newest';
+}
 
 const CATALOG_SYNC_CHANNEL = 'retail_customer_catalog_sync';
 const CATALOG_SYNC_STORAGE_KEY = 'retail_customer_catalog_sync_event';
@@ -31,6 +43,8 @@ export interface FetchCustomerProductsParams {
   page?: number;
   pageSize?: number;
   categoryId?: string | null;
+  q?: string | null;
+  sort?: CustomerProductSort;
 }
 
 export interface CatalogSyncPayload {
@@ -38,6 +52,15 @@ export interface CatalogSyncPayload {
   productId?: string;
   isActive?: boolean;
   timestamp: number;
+}
+
+export type CustomerErrorKind = 'not_found' | 'network' | 'server' | 'api';
+
+export interface CustomerErrorInfo {
+  kind: CustomerErrorKind;
+  status: number | null;
+  code: string;
+  message: string;
 }
 
 export class CustomerApiError extends Error {
@@ -57,6 +80,53 @@ export function isNotFoundError(error: unknown): boolean {
     error instanceof CustomerApiError &&
     (error.status === 404 || error.code === 'PRODUCT_NOT_FOUND')
   );
+}
+
+export function classifyCustomerError(error: unknown): CustomerErrorInfo {
+  if (error instanceof CustomerApiError) {
+    if (error.status === 404 || error.code === 'PRODUCT_NOT_FOUND') {
+      return {
+        kind: 'not_found',
+        status: 404,
+        code: error.code,
+        message: error.message || 'Không tìm thấy sản phẩm.',
+      };
+    }
+
+    if (error.status === 503) {
+      return {
+        kind: 'server',
+        status: 503,
+        code: error.code,
+        message:
+          'Dịch vụ Backend hiện tạm thời không khả dụng (503). Vui lòng thử lại sau.',
+      };
+    }
+
+    if (error.status >= 500) {
+      return {
+        kind: 'server',
+        status: error.status,
+        code: error.code,
+        message: `Máy chủ Backend đang gặp lỗi (${error.status}) hoặc không phản hồi. Vui lòng thử lại sau.`,
+      };
+    }
+
+    return {
+      kind: 'api',
+      status: error.status,
+      code: error.code,
+      message: error.message || `Yêu cầu API thất bại (Mã lỗi ${error.status}).`,
+    };
+  }
+
+  return {
+    kind: 'network',
+    status: null,
+    code: 'NETWORK_ERROR',
+    message:
+      'Không thể kết nối tới máy chủ Backend API. Vui lòng kiểm tra kết nối mạng hoặc trạng thái máy chủ rồi thử lại.',
+  };
 }
 
 export function notifyCatalogChanged(
@@ -214,12 +284,19 @@ function normalizeVariant(
     row.available_qty ??
     row.quantity_available;
 
+  const variantIdRaw = row.variant_id ?? row.id;
+  const variantIdNum = Number(variantIdRaw);
+
   return {
-    id: String(row.variant_id ?? row.id ?? `variant-${index + 1}`),
+    id: String(variantIdRaw ?? `variant-${index + 1}`),
+    ...(Number.isInteger(variantIdNum) && variantIdNum >= 1
+      ? { variantId: variantIdNum }
+      : {}),
     sku: asText(row.sku, `SKU-${index + 1}`),
     color: asText(row.color, 'Mặc định'),
     size: asText(row.size, 'Free size'),
     price: asNumber(row.price, fallbackPrice),
+    isActive: (row.is_active ?? row.isActive) !== false,
     imageUrl: imageUrl(primaryImage) || undefined,
     ...(stockValue !== undefined && stockValue !== null
       ? { stock: asNumber(stockValue) }
@@ -268,13 +345,46 @@ export function normalizeCustomerProduct(
     variants[0]?.price ?? 0
   );
 
+  const hasDisplayPriceField =
+    Object.prototype.hasOwnProperty.call(row, 'display_price') ||
+    Object.prototype.hasOwnProperty.call(row, 'displayPrice');
+  const rawDisplayPrice = row.display_price ?? row.displayPrice;
+
+  let displayPrice: number | null;
+  if (hasDisplayPriceField) {
+    if (
+      rawDisplayPrice === null ||
+      rawDisplayPrice === undefined ||
+      rawDisplayPrice === ''
+    ) {
+      displayPrice = null;
+    } else {
+      const parsed = Number(rawDisplayPrice);
+      displayPrice = Number.isFinite(parsed) ? parsed : null;
+    }
+  } else {
+    const activeVariantPrices = variants
+      .filter((variant) => variant.isActive !== false && variant.price > 0)
+      .map((variant) => variant.price);
+    displayPrice =
+      activeVariantPrices.length > 0 ? Math.min(...activeVariantPrices) : null;
+  }
+
+  const variantCount = asNumber(
+    row.variant_count ?? row.variantCount,
+    variants.length
+  );
+
   const activeValue = row.is_active ?? row.isActive;
 
   return {
     id: String(id),
     name: asText(name),
+    slug: asText(row.slug) || undefined,
     categoryId: String(row.category_id ?? row.categoryId ?? ''),
     basePrice,
+    displayPrice,
+    variantCount,
     description: asText(row.description),
     imageUrl:
       asText(row.thumbnail_url ?? row.image_url) ||
@@ -342,6 +452,18 @@ export async function fetchCustomerProductsPage(
     queryParams.set('category_id', params.categoryId);
   }
 
+  const cleanQuery = (params.q ?? '').trim().slice(0, CUSTOMER_SEARCH_MAX_LENGTH);
+  if (cleanQuery) {
+    queryParams.set('q', cleanQuery);
+  }
+
+  if (params.sort) {
+    const safeSort = normalizeCustomerProductSort(params.sort);
+    if (safeSort !== 'newest') {
+      queryParams.set('sort', safeSort);
+    }
+  }
+
   const response = await apiRequest<unknown>(
     `/products?${queryParams.toString()}`,
     { cache: 'no-store' },
@@ -375,59 +497,6 @@ export async function fetchCustomerProductsPage(
     total,
     page,
     pageSize,
-    totalPages,
-  };
-}
-
-export async function fetchCustomerProductsBySearch(
-  query: string,
-  params: FetchCustomerProductsParams = {}
-): Promise<CustomerProductPage> {
-  const normalizedQuery = query.trim().toLocaleLowerCase('vi-VN');
-  if (!normalizedQuery) {
-    return fetchCustomerProductsPage(params);
-  }
-
-  const safePage =
-    typeof params.page === 'number' && Number.isFinite(params.page) && params.page >= 1
-      ? Math.floor(params.page)
-      : 1;
-  const safePageSize =
-    typeof params.pageSize === 'number' && Number.isFinite(params.pageSize)
-      ? Math.min(100, Math.max(1, Math.floor(params.pageSize)))
-      : CUSTOMER_DEFAULT_PAGE_SIZE;
-
-  const firstPage = await fetchCustomerProductsPage({
-    page: 1,
-    pageSize: 100,
-    categoryId: params.categoryId,
-  });
-
-  const allItems = [...firstPage.items];
-  for (let current = 2; current <= firstPage.totalPages; current += 1) {
-    const nextPage = await fetchCustomerProductsPage({
-      page: current,
-      pageSize: 100,
-      categoryId: params.categoryId,
-    });
-    allItems.push(...nextPage.items);
-  }
-
-  const matched = allItems.filter((product) => {
-    const haystack = `${product.name} ${product.description} ${product.variants.map((v) => v.sku).join(' ')}`.toLocaleLowerCase('vi-VN');
-    return haystack.includes(normalizedQuery);
-  });
-
-  const total = matched.length;
-  const totalPages = total > 0 ? Math.ceil(total / safePageSize) : 1;
-  const clampedPage = Math.min(safePage, totalPages);
-  const offset = (clampedPage - 1) * safePageSize;
-
-  return {
-    items: matched.slice(offset, offset + safePageSize),
-    total,
-    page: clampedPage,
-    pageSize: safePageSize,
     totalPages,
   };
 }
