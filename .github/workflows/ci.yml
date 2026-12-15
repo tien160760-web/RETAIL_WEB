@@ -1,0 +1,102 @@
+name: Backend DB & Test CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://retail_user:retail_ci_postgres@127.0.0.1:5432/retail_web_dev
+      RETAIL_TEST_DATABASE_URL: postgresql+psycopg://retail_user:retail_ci_postgres@127.0.0.1:5432/retail_web_test
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: retail_user
+          POSTGRES_PASSWORD: retail_ci_postgres
+          POSTGRES_DB: retail_web_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U retail_user -d retail_web_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Prepare isolated database and temporary credentials
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U retail_user retail_web_test
+          echo "POSTGRES_CONTAINER=$POSTGRES_CONTAINER" >> "$GITHUB_ENV"
+          python - <<'PY' >> "$GITHUB_ENV"
+          from secrets import token_urlsafe
+
+          for key in ("SECRET_KEY", "SEED_ADMIN_PASSWORD", "SEED_MANAGER_PASSWORD",
+                      "SEED_STAFF_PASSWORD", "SEED_CUSTOMER_PASSWORD"):
+              print(f"{key}={token_urlsafe(32)}")
+          PY
+      - name: Migrate development database
+        run: python -m alembic upgrade head
+      - name: Run backend tests
+        run: python -m unittest discover -s tests -v
+      - name: Export schema and RBAC
+        run: |
+          mkdir -p "$RUNNER_TEMP/data-v1"
+          python -m scripts.seed_storefront --rbac-only
+          docker exec "$POSTGRES_CONTAINER" pg_dump -U retail_user -Fc \
+            -d retail_web_dev > "$RUNNER_TEMP/data-v1/retail_web_v1_schema_rbac.dump"
+      - name: Seed storefront
+        run: python -m scripts.seed_storefront
+      - name: Rerun storefront seed
+        run: python -m scripts.seed_storefront
+      - name: Export storefront and verify both restores
+        run: |
+          docker exec "$POSTGRES_CONTAINER" pg_dump -U retail_user -Fc \
+            -d retail_web_dev > "$RUNNER_TEMP/data-v1/retail_web_v1_storefront.dump"
+
+          for pack in schema_rbac storefront; do
+            database="restore_${pack}"
+            docker exec "$POSTGRES_CONTAINER" createdb -U retail_user "$database"
+            docker exec -i "$POSTGRES_CONTAINER" pg_restore -U retail_user \
+              --exit-on-error --no-owner --no-acl -d "$database" \
+              < "$RUNNER_TEMP/data-v1/retail_web_v1_${pack}.dump"
+            restored_rbac=$(docker exec "$POSTGRES_CONTAINER" psql -U retail_user -d "$database" \
+              -Atc "SELECT (SELECT count(*) FROM roles) = 5 AND (SELECT count(*) FROM permissions) = 20")
+            test "$restored_rbac" = t
+          done
+
+          schema_only=$(docker exec "$POSTGRES_CONTAINER" psql -U retail_user -d restore_schema_rbac \
+            -Atc "SELECT NOT EXISTS (SELECT 1 FROM users) AND NOT EXISTS (SELECT 1 FROM products)")
+          test "$schema_only" = t
+          storefront_valid=$(docker exec "$POSTGRES_CONTAINER" psql -U retail_user -d restore_storefront \
+            -Atc "SELECT (SELECT count(*) FROM products) >= 15 AND
+                         (SELECT count(*) FROM product_variants) >= 40 AND
+                         NOT EXISTS (
+                           SELECT p.product_id FROM products p
+                           LEFT JOIN product_variants v USING (product_id)
+                           GROUP BY p.product_id HAVING p.base_price IS DISTINCT FROM MIN(v.price)
+                         )")
+          test "$storefront_valid" = t
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retail-web-data-v1
+          path: ${{ runner.temp }}/data-v1/*.dump
+          if-no-files-found: error

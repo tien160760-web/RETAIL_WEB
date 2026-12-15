@@ -245,16 +245,62 @@ Integration test chạy Alembic thật trên PostgreSQL. Đặt `RETAIL_TEST_DAT
 
 ### Tạo database mới
 
-1. Tạo database PostgreSQL 16+ rỗng (ví dụ `retail_web_dev`) và cấu hình `DATABASE_URL` trong `backend/.env` theo `backend/.env.example`.
-2. Từ thư mục `backend`, cài dependencies và migrate:
+Làm theo [hướng dẫn dựng Data v1.0](../../README.md#dựng-data-v10-trên-máy-local). Compose tạo `retail_web_dev` và `retail_web_test` trên cùng một PostgreSQL 16 với volume riêng, cổng host `5433` chỉ mở trên loopback. Script trong `docker/postgres/init-dbs.sql` chạy khi volume được khởi tạo lần đầu. Sau migration, `python -m alembic current` tại `backend` hiển thị `012 (head)`.
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   python -m alembic upgrade head
-   python -m alembic current
-   ```
+Để chạy đủ integration test từ PowerShell, đặt `RETAIL_TEST_DATABASE_URL` trong môi trường tiến trình theo giá trị mẫu ở `backend/.env.example` trước khi gọi `unittest`. Bộ test RBAC và storefront dùng biến tiến trình này và tạo schema riêng trong database test. Tách database test khỏi database chứa dữ liệu cần giữ.
 
-Không chạy lệnh này trỏ vào production. Để nâng cấp database phát triển hiện có, cần xác nhận revision và rà soát điều kiện nêu trên trước.
+### Nạp storefront và phân quyền
+
+Chạy `python -m scripts.seed_storefront` từ `backend` trên database dev mới migrate. Seed thêm 5 vai trò, 20 quyền, 3 chi nhánh, 3 nhà cung cấp, 16 sản phẩm và 45 biến thể. Danh mục có hai cấp, gồm sản phẩm có nhiều biến thể, sản phẩm và biến thể ẩn, cùng cả ba mức tồn kho. Tên liên hệ và thông tin bán hàng trong seed phục vụ môi trường phát triển. Nguồn ảnh sản phẩm là [DummyJSON](https://dummyjson.com/docs/products).
+
+| Vai trò | Tài khoản | Phạm vi chi nhánh |
+|---|---|---|
+| `ADMIN` | `admin` | Toàn hệ thống |
+| `BRANCH_MANAGER` | `ql.hanoi`, `ql.hcm`, `ql.danang` | Chi nhánh tương ứng |
+| `WAREHOUSE_STAFF` | `kho.hanoi` | `CN-HN-01` |
+| `SALES_STAFF` | `banhang.hanoi` | `CN-HN-01` |
+| `CUSTOMER` | `khachhang01`, `khachhang02` | Tài khoản khách hàng |
+
+Đặt `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_STAFF_PASSWORD` và `SEED_CUSTOMER_PASSWORD` trong môi trường hoặc nhập ẩn khi script yêu cầu. Mỗi mật khẩu dài 12–72 byte và được băm bằng bcrypt. Lần chạy sau bổ sung bản ghi còn thiếu, giữ mật khẩu và số lượng tồn kho hiện có, đồng thời đồng bộ `base_price` từ mọi biến thể. Dùng `python -m scripts.seed_storefront --rbac-only` để tạo vai trò, quyền và bảng gán quyền, trước khi nạp tài khoản và catalog.
+
+### Xuất và khôi phục Data v1.0
+
+| Tệp | Dữ liệu |
+|---|---|
+| `retail_web_v1_schema_rbac.dump` | Schema ở Alembic head, vai trò, quyền và bảng gán quyền |
+| `retail_web_v1_storefront.dump` | Schema, RBAC, tài khoản mẫu, catalog và tồn kho |
+
+Để lấy hai dump đã được kiểm tra, tải artifact `retail-web-data-v1` từ lần chạy **Backend DB & Test CI** thành công. Tài khoản trong artifact CI dùng mật khẩu ngẫu nhiên. Nếu cần đăng nhập bằng mật khẩu do nhóm chọn, hãy seed trên database mới rồi xuất bản dump nội bộ. Chia sẻ thông tin đăng nhập riêng với bản dump.
+
+Để tự xuất, bắt đầu với database Docker dev trắng, chạy migration đến head và chạy `python -m scripts.seed_storefront --rbac-only` từ `backend`. Từ thư mục gốc, xuất bản schema và RBAC:
+
+```powershell
+docker compose exec -T postgres pg_dump -U retail_user -d retail_web_dev -Fc -f /tmp/retail_web_v1_schema_rbac.dump
+docker compose cp postgres:/tmp/retail_web_v1_schema_rbac.dump .
+```
+
+Tiếp theo, chạy `python -m scripts.seed_storefront` từ `backend` rồi kiểm tra truy vấn lệch `base_price` ở phần dưới trả về 0 dòng. Từ thư mục gốc, xuất bản đầy đủ:
+
+```powershell
+docker compose exec -T postgres pg_dump -U retail_user -d retail_web_dev -Fc -f /tmp/retail_web_v1_storefront.dump
+docker compose cp postgres:/tmp/retail_web_v1_storefront.dump .
+```
+
+Dùng `docker compose cp` để truyền nguyên byte file dump trên Windows. Với database đích trắng, thực hiện từ thư mục gốc:
+
+```powershell
+docker compose up -d --wait
+docker compose cp retail_web_v1_storefront.dump postgres:/tmp/retail_web_v1_storefront.dump
+docker compose exec -T postgres pg_restore -U retail_user -d retail_web_dev --exit-on-error --single-transaction --no-owner --no-acl /tmp/retail_web_v1_storefront.dump
+```
+
+Để thử khôi phục mà vẫn giữ dữ liệu dev, có thể tạo một database trắng riêng bằng `docker compose exec -T postgres createdb -U retail_user retail_web_restore` rồi dùng `-d retail_web_restore`. Khi khôi phục bản schema và RBAC, thay tên tệp trong cả hai lệnh. Nếu cần xóa volume local và bắt đầu lại, dùng [lệnh reset Docker](../../README.md#khôi-phục-hoặc-đặt-lại-dữ-liệu).
+
+### Quy ước môi trường nhóm
+
+- **Local.** Mỗi thành viên dùng Docker PostgreSQL riêng, cập nhật schema bằng Git và Alembic.
+- **Staging.** Dùng PostgreSQL dùng chung, chẳng hạn một VM database hoặc dịch vụ PostgreSQL được nhóm chọn. Khôi phục storefront vào database trắng bằng PostgreSQL client tương thích và cấu hình BE/FE trỏ tới staging.
+- **Nghiệm thu.** Tách PostgreSQL, Backend và Frontend thành ba VM theo yêu cầu môn học.
 
 #### Quy ước đã thống nhất: trạng thái công khai và giá
 
@@ -264,7 +310,7 @@ Không chạy lệnh này trỏ vào production. Để nâng cấp database phá
 - **Tồn kho:** `available_qty = on_hand_qty - reserved_qty`, đọc từ `inventory_levels` theo `(branch_id, variant_id)`. Hết hàng vẫn hiển thị nếu trạng thái công khai còn bật.
 - Chưa cần `status` hay `published_at` vì UC05–UC06 chưa có trạng thái nháp hoặc hẹn giờ. Quy ước do người phụ trách database đề xuất và được người kiểm tra (Dương Đức Tiến) đồng ý bằng lời, ghi nhận ngày **28/11/2026**. Thay đổi sau này cần cập nhật tại đây.
 
-### Tạo dữ liệu mẫu lặp lại an toàn
+### Dữ liệu `seed_dev.py` dùng cho bộ kiểm thử cũ
 
 Từ `backend`, chạy lệnh sau. Nếu các biến môi trường chưa được đặt, script yêu cầu nhập mật khẩu ẩn (bcrypt, tối thiểu 12 bytes, tối đa 72 bytes); không ghi mật khẩu vào Git, README, log hay gửi trong báo cáo:
 
@@ -346,7 +392,7 @@ SELECT p.product_id, p.slug, p.is_active, c.slug AS category_slug,
 FROM products AS p
 JOIN categories AS c ON c.category_id = p.category_id
 JOIN product_variants AS pv ON pv.product_id = p.product_id
-WHERE p.slug IN ('demo-smartphone', 'demo-hidden-phone')
+WHERE p.slug IN ('iphone-13-pro', 'iphone-6')
 ORDER BY p.product_id, pv.variant_id;
 ```
 
