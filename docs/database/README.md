@@ -245,7 +245,7 @@ Integration test chạy Alembic thật trên PostgreSQL. Đặt `RETAIL_TEST_DAT
 
 ### Tạo database mới
 
-Làm theo [hướng dẫn dựng Data v1.0](../../README.md#dựng-data-v10-trên-máy-local). Compose tạo `retail_web_dev` và `retail_web_test` trên cùng một PostgreSQL 16 với volume riêng, cổng host `5433` chỉ mở trên loopback. Script trong `docker/postgres/init-dbs.sql` chạy khi volume được khởi tạo lần đầu. Sau migration, `python -m alembic current` tại `backend` hiển thị `012 (head)`.
+Làm theo [hướng dẫn dựng Data v1.0](../../README.md#dựng-data-v10-trên-máy-local). Compose tạo `retail_web_dev` và `retail_web_test` trên cùng một PostgreSQL 16 với volume riêng. Cổng host mặc định là `5433`, chỉ mở trên loopback. Nếu cổng đã được sử dụng, đặt [`RETAIL_POSTGRES_PORT` và hai URL kết nối](../../README.md#khi-cổng-5433-đang-được-sử-dụng) theo cổng mới. Script trong `docker/postgres/init-dbs.sql` chạy khi volume được khởi tạo lần đầu. Sau migration, `python -m alembic current` tại `backend` hiển thị `012 (head)`.
 
 Để chạy đủ integration test từ PowerShell, đặt `RETAIL_TEST_DATABASE_URL` trong môi trường tiến trình theo giá trị mẫu ở `backend/.env.example` trước khi gọi `unittest`. Bộ test RBAC và storefront dùng biến tiến trình này và tạo schema riêng trong database test. Tách database test khỏi database chứa dữ liệu cần giữ.
 

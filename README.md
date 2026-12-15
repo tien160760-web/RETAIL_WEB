@@ -21,6 +21,20 @@ Chỉ sao chép cấu hình mẫu khi tạo `backend/.env` lần đầu. Đặt 
 
 Để chạy ứng dụng, dùng `python -m uvicorn app.main:app --port 8012` từ `backend`, rồi chạy `npm ci` và `npm run dev` từ `frontend`. Xem thêm [hướng dẫn frontend](frontend/README.md).
 
+### Khi cổng 5433 đang được sử dụng
+
+Chọn cổng còn trống, ví dụ `5434`. Chạy từ thư mục gốc và dùng các biến kết nối bên dưới trong cùng cửa sổ PowerShell khi chạy migration, seed, test và backend.
+
+```powershell
+$env:RETAIL_POSTGRES_PORT = '5434'
+$env:DATABASE_URL = "postgresql+psycopg://retail_user:retail_dev_password@127.0.0.1:${env:RETAIL_POSTGRES_PORT}/retail_web_dev"
+$env:RETAIL_TEST_DATABASE_URL = "postgresql+psycopg://retail_user:retail_dev_password@127.0.0.1:${env:RETAIL_POSTGRES_PORT}/retail_web_test"
+docker compose up -d --wait
+docker compose ps
+```
+
+Khi chạy lại Compose từ cửa sổ mới, đặt lại `RETAIL_POSTGRES_PORT` để giữ cùng cổng.
+
 ## Khôi phục hoặc đặt lại dữ liệu
 
 Workflow **Backend DB & Test CI** xuất hai bản dump và thử khôi phục mỗi bản vào database trắng. Nếu dùng dump, hãy khôi phục vào `retail_web_dev` mới tạo trước khi chạy migration hoặc seed. Xem [lệnh xuất và khôi phục Data v1.0](docs/database/README.md#xuất-và-khôi-phục-data-v10).
