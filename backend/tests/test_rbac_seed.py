@@ -10,9 +10,22 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+TEST_DATABASE_URL_ENV = "RETAIL_TEST_DATABASE_URL"
+
+
+class IntegrationTestSettings(BaseSettings):
+    RETAIL_TEST_DATABASE_URL: str | None = None
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
 EXPECTED_STAFF_PERMISSIONS = {
     "BRANCH_MANAGER": {
         "SUPPLIER_MANAGE", "PO_CREATE", "PO_RECEIVE", "INVENTORY_VIEW",
@@ -44,13 +57,17 @@ EXPECTED_ROLE_PERMISSIONS = {
 class RbacSeedPostgresTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        database_url = os.environ.get("RETAIL_TEST_DATABASE_URL")
+        database_url = os.environ.get(TEST_DATABASE_URL_ENV)
         if not database_url:
-            raise unittest.SkipTest("Set RETAIL_TEST_DATABASE_URL in the process environment")
+            database_url = IntegrationTestSettings().RETAIL_TEST_DATABASE_URL
+        if not database_url:
+            raise unittest.SkipTest(
+                f"Configure {TEST_DATABASE_URL_ENV} in backend/.env or the process environment"
+            )
 
         base_url = make_url(database_url)
         if base_url.drivername not in ("postgresql", "postgresql+psycopg"):
-            raise ValueError("RETAIL_TEST_DATABASE_URL must use PostgreSQL with psycopg")
+            raise ValueError(f"{TEST_DATABASE_URL_ENV} must use PostgreSQL with psycopg")
         base_url = base_url.set(drivername="postgresql+psycopg")
 
         schema = f"rbac_seed_test_{uuid.uuid4().hex}"
