@@ -70,6 +70,7 @@ def admin_products(
     category_id: CategoryFilter = None,
     q: SearchQuery = None,
     sort: ProductSort = "newest",
+    is_active: bool | None = None,
 ):
     return CatalogRepository(db).products(
         admin=True,
@@ -78,6 +79,7 @@ def admin_products(
         category_id=category_id,
         q=q,
         sort=sort,
+        is_active=is_active,
     )
 
 

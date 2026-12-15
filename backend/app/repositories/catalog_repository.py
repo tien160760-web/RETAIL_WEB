@@ -58,6 +58,7 @@ class CatalogRepository:
         category_id,
         q=None,
         sort="newest",
+        is_active=None,
     ):
         where = " WHERE " + PRODUCT_VISIBLE
         params = {"admin": admin}
@@ -66,6 +67,11 @@ class CatalogRepository:
         if category_id is not None:
             where += " AND p.category_id = :category_id"
             params["category_id"] = category_id
+
+        # Lọc trạng thái sản phẩm dành cho Admin
+        if admin and is_active is not None:
+            where += " AND p.is_active = :is_active"
+            params["is_active"] = is_active
 
         # Tìm kiếm theo tên sản phẩm, mô tả hoặc SKU
         if q and q.strip():

@@ -33,6 +33,7 @@ Khi gọi API Admin, gửi header `Authorization: Bearer <access_token>` của t
 | `category_id` | integer | null | Lọc theo ID danh mục |
 | `q` | string | null | Tìm kiếm theo tên sản phẩm, mô tả hoặc SKU, tối đa 255 ký tự |
 | `sort` | string | `newest` | Thứ tự sắp xếp sản phẩm |
+| `is_active` | boolean | null | Chỉ dành cho Admin. `true` lấy sản phẩm đang bán, `false` lấy sản phẩm tạm ẩn, bỏ qua tham số để lấy tất cả |
 
 Các giá trị hợp lệ của `sort`:
 
@@ -59,6 +60,10 @@ Các giá trị hợp lệ của `sort`:
 - Khi tìm kiếm theo SKU, API công khai chỉ xét SKU của biến thể đang hoạt động.
 - Khi không có kết quả, API trả `200` với `items: []` và `total: 0`.
 - Tham số không hợp lệ trả `422 VALIDATION_ERROR`.
+- API Admin hỗ trợ lọc theo trạng thái sản phẩm bằng `is_active`.
+- Có thể kết hợp `is_active` với `category_id`, `q`, `sort` và phân trang.
+- Trường `total` trả về tổng số sản phẩm thỏa mãn toàn bộ điều kiện lọc trước khi phân trang.
+- API Customer vẫn chỉ trả về sản phẩm công khai thuộc danh mục đang hoạt động.
 
 ### 2.3. Ví dụ request
 
@@ -78,6 +83,26 @@ Tìm kiếm sản phẩm trong trang quản trị:
 
 ```http
 GET /api/v1/admin/products?q=cotton&sort=newest&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+Lọc sản phẩm đang bán trong trang quản trị:
+
+```http
+GET /api/v1/admin/products?is_active=true&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+
+Lọc sản phẩm tạm ẩn trong trang quản trị:
+
+```http
+GET /api/v1/admin/products?is_active=false&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+
+Kết hợp lọc trạng thái, tìm kiếm và danh mục:
+
+```http
+GET /api/v1/admin/products?is_active=true&q=cotton&category_id=2
 Authorization: Bearer <access_token>
 ```
 
