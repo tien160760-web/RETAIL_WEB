@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
@@ -20,11 +20,30 @@ export function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
+    currentUser,
+    isAuthChecking,
     loginWithBackend,
     registerCustomerWithBackend,
     authAlert,
     clearAuthAlert,
   } = useAdminContext();
+
+  useEffect(() => {
+    if (isAuthChecking || !currentUser) return;
+    const fromPath = searchParams.get('from');
+    const isSafePath = Boolean(
+      fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
+    );
+    if (currentUser.role === 'CUSTOMER') {
+      router.replace(isSafePath && fromPath!.startsWith('/shop') ? fromPath! : '/shop');
+      return;
+    }
+    if (isSafePath && fromPath !== '/login') {
+      router.replace(fromPath!);
+      return;
+    }
+    router.replace('/products');
+  }, [currentUser, isAuthChecking, router, searchParams]);
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,8 +83,16 @@ export function LoginPage() {
     }
 
     const fromPath = searchParams.get('from');
-    if (fromPath && fromPath.startsWith('/') && fromPath !== '/login') {
-      router.replace(fromPath);
+    const isSafePath = Boolean(
+      fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
+    );
+    if (res.role === 'CUSTOMER') {
+      router.replace(isSafePath && fromPath!.startsWith('/shop') ? fromPath! : '/shop');
+      return;
+    }
+
+    if (isSafePath && fromPath !== '/login') {
+      router.replace(fromPath!);
       return;
     }
 
@@ -88,6 +115,16 @@ export function LoginPage() {
 
     if (!/^0\d{9,10}$/.test(cleanPhone)) {
       setErrorMsg('Số điện thoại không đúng định dạng (10-11 chữ số, bắt đầu bằng 0).');
+      return;
+    }
+
+    if (regPassword.length < 8) {
+      setErrorMsg('Mật khẩu phải có ít nhất 8 ký tự.');
+      return;
+    }
+
+    if (new TextEncoder().encode(regPassword).length > 72) {
+      setErrorMsg('Mật khẩu tối đa 72 byte.');
       return;
     }
 
@@ -358,9 +395,10 @@ export function LoginPage() {
 
               <button
                 type="submit"
-                className="w-full h-[38px] rounded-[8px] bg-[#18181B] hover:bg-[#27272A] text-white text-[13px] font-semibold transition-colors cursor-pointer mt-1"
+                disabled={isSubmitting}
+                className="w-full h-[38px] rounded-[8px] bg-[#18181B] hover:bg-[#27272A] disabled:opacity-60 text-white text-[13px] font-semibold transition-colors cursor-pointer mt-1"
               >
-                Đăng ký tài khoản
+                {isSubmitting ? 'Đang tạo tài khoản...' : 'Đăng ký tài khoản'}
               </button>
             </form>
           )}

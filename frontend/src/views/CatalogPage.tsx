@@ -10,7 +10,6 @@ import {
   Edit3,
   Eye,
   EyeOff,
-  FolderPlus,
   ImagePlus,
   LayoutGrid,
   Layers,
@@ -22,14 +21,12 @@ import {
   Search,
   Sparkles,
   Tag,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { getStoredToken } from '../config/api';
 import { slugifyVietnamese, useAdminContext } from '../context/AdminContext';
 import {
-  CatalogCategory,
   CatalogProduct,
   ProductVariantItem,
 } from '../types/dashboard';
@@ -133,10 +130,7 @@ export function CatalogPage({
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [bannerErr, setBannerErr] = useState<string | null>(null);
-  const [confirmDeleteProduct, setConfirmDeleteProduct] =
-    useState<CatalogProduct | null>(null);
 
-  // Shopee Seller Center Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<CatalogProduct | null>(null);
 
@@ -145,41 +139,26 @@ export function CatalogPage({
   const [isSlugTouched, setIsSlugTouched] = useState(false);
   const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '');
-  const [isAddingInlineCat, setIsAddingInlineCat] = useState(false);
-  const [inlineCatName, setInlineCatName] = useState('');
-  const [isCreatingInlineCat, setIsCreatingInlineCat] = useState(false);
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'active' | 'hidden'>('active');
 
-  // Multi-image Album state (up to 9 images)
   const [images, setImages] = useState<string[]>([]);
   const [urlInput, setUrlInput] = useState('');
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Shopee 2-tier Classification State (Nhóm Màu sắc & Nhóm Kích cỡ)
   const [colorList, setColorList] = useState<string[]>(['Đen', 'Trắng']);
   const [colorInput, setColorInput] = useState('');
   const [sizeList, setSizeList] = useState<string[]>(['M', 'L']);
   const [sizeInput, setSizeInput] = useState('');
 
-  // Variant matrix rows (Color x Size -> Price, Stock, SKU)
   const [variantRows, setVariantRows] = useState<ProductVariantItem[]>([]);
   const [bulkPrice, setBulkPrice] = useState('450000');
-  const [bulkStock, setBulkStock] = useState('30');
   const [bulkSkuPrefix, setBulkSkuPrefix] = useState('SP');
 
   const [formErr, setFormErr] = useState<string | null>(null);
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [isLoadingEditProduct, setIsLoadingEditProduct] = useState(false);
-  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
-
-  // Category Modal State
-  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
-  const [editingCat, setEditingCat] = useState<CatalogCategory | null>(null);
-  const [catName, setCatName] = useState('');
-  const [catDesc, setCatDesc] = useState('');
-  const [catErr, setCatErr] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -245,8 +224,6 @@ export function CatalogPage({
     setSlug('');
     setIsSlugTouched(false);
     setCategoryId(categories[0]?.id ?? '');
-    setIsAddingInlineCat(false);
-    setInlineCatName('');
     setDescription('');
     setStatus('active');
     setImages([]);
@@ -256,7 +233,6 @@ export function CatalogPage({
     setSizeList(initialSizes);
     setSizeInput('');
     setBulkPrice('350000');
-    setBulkStock('30');
     setBulkSkuPrefix(prefix);
     syncVariantMatrix(initialColors, initialSizes, [], 350000, prefix);
     setFormErr(null);
@@ -264,7 +240,6 @@ export function CatalogPage({
   };
 
   const openEditModal = (product: CatalogProduct) => {
-    // Chỉ nạp ảnh cấp sản phẩm (variant_id IS NULL); không trộn ảnh riêng của biến thể vào album sản phẩm
     const existingImages = Array.isArray(product.images) ? product.images : [];
 
     const uniqueColors = Array.from(
@@ -279,8 +254,6 @@ export function CatalogPage({
     setSlug(product.slug ?? slugifyVietnamese(product.name));
     setIsSlugTouched(true);
     setCategoryId(product.categoryId);
-    setIsAddingInlineCat(false);
-    setInlineCatName('');
     setDescription(product.description);
     setStatus(product.isActive ? 'active' : 'hidden');
     setImages(existingImages);
@@ -290,7 +263,6 @@ export function CatalogPage({
     setSizeList(uniqueSizes);
     setSizeInput('');
     setBulkPrice(String(product.basePrice));
-    setBulkStock('30');
     setBulkSkuPrefix(toSkuSlug(product.name) || 'SP');
     setVariantRows(
       product.variants.map((v) => ({
@@ -300,6 +272,12 @@ export function CatalogPage({
     setFormErr(null);
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    if (isModalOpen && !editingProduct && !categoryId && categories.length > 0) {
+      setCategoryId(categories[0].id);
+    }
+  }, [isModalOpen, editingProduct, categoryId, categories]);
 
   const closeProductModal = () => {
     setIsModalOpen(false);
@@ -436,10 +414,6 @@ export function CatalogPage({
   };
 
   const handleRemoveColor = (colorToRemove: string) => {
-    if (colorList.length <= 1) {
-      setFormErr('Sản phẩm cần ít nhất 1 phân loại màu sắc.');
-      return;
-    }
     const nextColors = colorList.filter((c) => c !== colorToRemove);
     setColorList(nextColors);
     syncVariantMatrix(
@@ -451,7 +425,6 @@ export function CatalogPage({
     );
   };
 
-  // Add / Remove Size Tag
   const handleAddSize = (val?: string) => {
     const clean = (val ?? sizeInput).trim();
     if (!clean) return;
@@ -472,10 +445,6 @@ export function CatalogPage({
   };
 
   const handleRemoveSize = (sizeToRemove: string) => {
-    if (sizeList.length <= 1) {
-      setFormErr('Sản phẩm cần ít nhất 1 phân loại kích cỡ (Size).');
-      return;
-    }
     const nextSizes = sizeList.filter((s) => s !== sizeToRemove);
     setSizeList(nextSizes);
     syncVariantMatrix(
@@ -487,17 +456,14 @@ export function CatalogPage({
     );
   };
 
-  // Bulk apply price, stock, SKU to all variants (like Shopee "Áp dụng cho tất cả phân loại")
   const handleApplyBulkToAllVariants = () => {
     const numPrice = Number(bulkPrice);
-    const numStock = Number(bulkStock);
     const prefix = bulkSkuPrefix.trim().toUpperCase() || 'SP';
 
     setVariantRows((prev) =>
       prev.map((row, idx) => ({
         ...row,
         price: !Number.isNaN(numPrice) && numPrice > 0 ? numPrice : row.price,
-        stock: !Number.isNaN(numStock) && numStock >= 0 ? numStock : row.stock ?? 20,
         sku: `${prefix}-${toSkuSlug(row.color) || 'C'}-${toSkuSlug(row.size) || idx + 1}`,
       }))
     );
@@ -621,32 +587,6 @@ export function CatalogPage({
     closeProductModal();
   };
 
-  // Category CRUD handlers
-  const openCreateCatModal = () => {
-    setEditingCat(null);
-    setCatName('');
-    setCatDesc('');
-    setCatErr(null);
-    setIsCatModalOpen(true);
-  };
-
-  const openEditCatModal = (cat: CatalogCategory) => {
-    setEditingCat(cat);
-    setCatName(cat.name);
-    setCatDesc(cat.description);
-    setCatErr(null);
-    setIsCatModalOpen(true);
-  };
-
-  const handleSaveCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCatErr('API Backend Issue #12 hiện chỉ hỗ trợ đọc danh mục (GET /api/v1/admin/categories).');
-  };
-
-  const handleDeleteCategory = (_cat: CatalogCategory) => {
-    setBannerErr('API Backend Issue #12 hiện chưa hỗ trợ xóa danh mục.');
-  };
-
   const getCategoryName = (catId: string) =>
     categories.find((c) => c.id === catId)?.name ?? 'Chưa phân loại';
 
@@ -670,22 +610,13 @@ export function CatalogPage({
           </h1>
           <p className="text-[13px] text-[#71717A] mt-0.5">
             {canManageCatalog
-              ? 'Đăng sản phẩm chuẩn Shopee: Album nhiều hình ảnh, tự động tạo bảng phân loại nhiều Màu sắc × nhiều Kích cỡ (Size)'
+              ? 'Quản lý album hình ảnh sản phẩm và bảng phân loại Màu sắc × Kích cỡ'
               : 'Chỉ Quản trị viên (Admin) có quyền thêm, sửa, xóa danh mục và sản phẩm'}
           </p>
         </div>
 
         {canManageCatalog && (
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={openCreateCatModal}
-              className="h-[36px] px-3.5 rounded-[8px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[#18181B] text-[13px] font-medium flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-            >
-              <FolderPlus className="w-4 h-4 text-[#2563EB]" />
-              <span>Thêm danh mục</span>
-            </button>
-
             <button
               type="button"
               onClick={() => router.push('/products/new')}
@@ -805,8 +736,8 @@ export function CatalogPage({
               Danh mục ngành hàng ({categories.length})
             </button>
 
-            {mainView === 'products' && (
-              <div className="hidden md:flex items-center gap-1 ml-2 pl-2 border-l border-[#E4E4E7]">
+            {mainView === 'products' && canManageCatalog && (
+              <div className="flex flex-wrap items-center gap-1 ml-1 sm:ml-2 sm:pl-2 sm:border-l border-[#E4E4E7]">
                 {(
                   [
                     { id: 'all', label: 'Tất cả' },
@@ -850,6 +781,7 @@ export function CatalogPage({
                 <Search className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
                 <input
                   type="text"
+                  maxLength={255}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Tìm tên sản phẩm hoặc mã SKU..."
@@ -882,7 +814,7 @@ export function CatalogPage({
                 <button
                   type="button"
                   onClick={() => setDisplayMode('grid')}
-                  title="Chế độ lưới thẻ Shopee"
+                  title="Chế độ lưới"
                   className={`w-[30px] h-[28px] rounded-[6px] flex items-center justify-center cursor-pointer ${
                     displayMode === 'grid'
                       ? 'bg-[#EFF6FF] text-[#2563EB]'
@@ -1248,12 +1180,18 @@ export function CatalogPage({
             filteredProducts.length === 0 ? (
               <div className="px-6 py-14 text-center">
                 <p className="text-[14px] font-semibold text-[#18181B]">
-                  {products.length === 0
+                  {productAllTotal === 0 &&
+                  !searchQuery.trim() &&
+                  filterCategoryId === 'all' &&
+                  statusTab === 'all'
                     ? 'Chưa có sản phẩm nào trong cơ sở dữ liệu'
                     : 'Không tìm thấy sản phẩm phù hợp với bộ lọc'}
                 </p>
                 <p className="text-[12.5px] text-[#71717A] mt-1">
-                  {products.length === 0
+                  {productAllTotal === 0 &&
+                  !searchQuery.trim() &&
+                  filterCategoryId === 'all' &&
+                  statusTab === 'all'
                     ? 'Bấm "Thêm sản phẩm mới" để tạo sản phẩm đầu tiên.'
                     : 'Thử thay đổi từ khóa tìm kiếm hoặc chọn danh mục khác.'}
                 </p>
@@ -1279,9 +1217,9 @@ export function CatalogPage({
                     product.variants.map((v) => v.size.trim()).filter(Boolean)
                   )
                 );
-                const minPrice = Math.min(
-                  ...product.variants.map((v) => v.price)
-                );
+                const prices = product.variants.map((v) => v.price);
+                const minPrice =
+                  prices.length > 0 ? Math.min(...prices) : product.basePrice;
 
                 return (
                   <div
@@ -1430,9 +1368,6 @@ export function CatalogPage({
               <p className="text-[14px] font-semibold text-[#18181B]">
                 Chưa có danh mục nào trong cơ sở dữ liệu
               </p>
-              <p className="text-[12.5px] text-[#71717A] mt-1">
-                Bấm &ldquo;Thêm danh mục&rdquo; để tạo danh mục sản phẩm mới.
-              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1441,13 +1376,12 @@ export function CatalogPage({
                 <tr className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[#71717A] h-[40px]">
                   <th className="px-5">Tên danh mục ngành hàng</th>
                   <th className="px-4">Mô tả chi tiết</th>
-                  <th className="px-4 text-center">Số lượng SP</th>
+                  <th className="px-4 text-center">Trạng thái</th>
                   <th className="px-5 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E4E7]/80 text-[13px]">
                 {categories.map((cat) => {
-                  const count = products.filter((p) => p.categoryId === cat.id).length;
                   const badgeStyle = getBadgeStyle(cat.id);
                   return (
                     <tr key={cat.id} className="hover:bg-[#FAFAFA] transition-colors h-[58px]">
@@ -1465,35 +1399,30 @@ export function CatalogPage({
                       </td>
                       <td className="px-4 text-[#52525B]">{cat.description}</td>
                       <td className="px-4 text-center">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F4F4F5] border border-[#E4E4E7] text-[#18181B] text-[12px] font-semibold tabular-nums">
-                          {count} sản phẩm
-                        </span>
-                      </td>
-                      <td className="px-5 text-right">
-                        {canManageCatalog ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditCatModal(cat)}
-                              className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[12px] font-medium text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5 text-[#52525B]" />
-                              <span>Sửa</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCategory(cat)}
-                              className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[12px] font-medium text-[#52525B] hover:text-[#DC2626] inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Xóa</span>
-                            </button>
-                          </div>
+                        {cat.isActive !== false ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-[11.5px] font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
+                            Đang hoạt động
+                          </span>
                         ) : (
-                          <span className="text-[11.5px] text-[#71717A] italic">
-                            Chỉ xem
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B] text-[11.5px] font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#71717A]" />
+                            Tạm ẩn
                           </span>
                         )}
+                      </td>
+                      <td className="px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterCategoryId(cat.id);
+                            setMainView('products');
+                          }}
+                          className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[12px] font-medium text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#52525B]" />
+                          <span>Xem sản phẩm</span>
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1606,55 +1535,6 @@ export function CatalogPage({
         </div>
       )}
 
-      {/* Confirmation Dialog for Deleting Product */}
-      {confirmDeleteProduct && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-[400px] rounded-[12px] border border-[#E4E4E7] shadow-xl p-5">
-            <h3 className="text-[15px] font-bold text-[#09090B]">
-              Xác nhận xóa sản phẩm?
-            </h3>
-            <p className="text-[13px] text-[#52525B] mt-1.5 leading-relaxed">
-              Bạn có chắc chắn muốn xóa sản phẩm{' '}
-              <strong className="text-[#09090B]">&ldquo;{confirmDeleteProduct.name}&rdquo;</strong> khỏi
-              danh mục không?
-            </p>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteProduct(null)}
-                className="h-[34px] px-3.5 rounded-[8px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[12.5px] font-medium text-[#18181B] cursor-pointer"
-              >
-                Giữ lại
-              </button>
-              <button
-                type="button"
-                disabled={isDeletingProduct}
-                onClick={async () => {
-                  setIsDeletingProduct(true);
-                  const res = await toggleProductActiveAsync(
-                    confirmDeleteProduct.id,
-                    false
-                  );
-                  setIsDeletingProduct(false);
-                  if (!res.ok) {
-                    setBannerErr(res.error ?? 'Không thể ẩn sản phẩm.');
-                  } else {
-                    showToast(`Đã ẩn sản phẩm "${confirmDeleteProduct.name}".`);
-                  }
-                  setConfirmDeleteProduct(null);
-                }}
-                className="h-[34px] px-3.5 rounded-[8px] bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white text-[12.5px] font-semibold cursor-pointer"
-              >
-                {isDeletingProduct ? 'Đang xóa...' : 'Xác nhận xóa'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          SHOPEE SELLER CENTER MODAL: MULTI-IMAGE ALBUM & COLOR x SIZE MATRIX
-         ===================================================================== */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <div className="bg-white w-full max-w-[780px] rounded-[14px] border border-[#E4E4E7] shadow-2xl overflow-hidden my-auto">
@@ -1663,11 +1543,11 @@ export function CatalogPage({
               <div>
                 <h3 className="text-[16px] font-bold text-[#09090B]">
                   {editingProduct
-                    ? 'Chỉnh sửa Sản phẩm & Phân loại (Chuẩn Shopee)'
-                    : 'Thêm Sản phẩm mới (Nhiều hình ảnh · Nhiều Màu · Nhiều Size)'}
+                    ? 'Chỉnh sửa Sản phẩm & Phân loại'
+                    : 'Thêm Sản phẩm mới'}
                 </h3>
                 <p className="text-[12px] text-[#71717A]">
-                  Tải tối đa 9 ảnh sản phẩm và tự động sinh bảng giá/kho theo từng cặp Màu sắc × Kích cỡ
+                  Tải tối đa 9 ảnh sản phẩm và tạo bảng giá theo từng cặp Màu sắc × Kích cỡ
                 </p>
               </div>
               <button
@@ -1917,7 +1797,7 @@ export function CatalogPage({
                     </span>
                   </label>
                   <p className="text-[11.5px] text-[#71717A]">
-                    Thêm các Màu sắc ở Nhóm 1 và các Kích cỡ (Size) ở Nhóm 2. Hệ thống sẽ tự động kết hợp thành bảng phân loại bên dưới giống Shopee.
+                    Thêm các Màu sắc ở Nhóm 1 và các Kích cỡ (Size) ở Nhóm 2 để tạo bảng phân loại bên dưới.
                   </p>
                 </div>
 
@@ -2175,77 +2055,6 @@ export function CatalogPage({
                     </span>
                   </button>
                 </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Add / Edit Category */}
-      {isCatModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-[420px] rounded-[12px] border border-[#E4E4E7] shadow-xl overflow-hidden">
-            <div className="px-5 py-4 bg-[#FAFAFA] border-b border-[#E4E4E7] flex items-center justify-between">
-              <h3 className="text-[15px] font-bold text-[#09090B]">
-                {editingCat ? 'Chỉnh sửa Danh mục' : 'Thêm Danh mục ngành hàng'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsCatModalOpen(false)}
-                className="w-7 h-7 rounded-[6px] hover:bg-[#F4F4F5] flex items-center justify-center text-[#71717A] hover:text-[#09090B] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveCategory} className="p-5 space-y-4">
-              {catErr && (
-                <div className="p-3 rounded-[8px] bg-[#FEF2F2] border border-[#FECACA] flex items-center gap-2 text-[12.5px] text-[#991B1B]">
-                  <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
-                  <span>{catErr}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-[12.5px] font-medium text-[#18181B] mb-1">
-                  Tên danh mục ngành hàng *
-                </label>
-                <input
-                  type="text"
-                  value={catName}
-                  onChange={(e) => setCatName(e.target.value)}
-                  placeholder="VD: Thiết bị điện tử, Đồ gia dụng, Thực phẩm..."
-                  className="w-full h-[38px] rounded-[8px] border border-[#E4E4E7] px-3 text-[13px] outline-none focus:border-[#2563EB]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[12.5px] font-medium text-[#18181B] mb-1">
-                  Mô tả danh mục
-                </label>
-                <input
-                  type="text"
-                  value={catDesc}
-                  onChange={(e) => setCatDesc(e.target.value)}
-                  placeholder="Mô tả ngắn về nhóm hàng hóa này..."
-                  className="w-full h-[38px] rounded-[8px] border border-[#E4E4E7] px-3 text-[13px] outline-none focus:border-[#2563EB]"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-[#E4E4E7] flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCatModalOpen(false)}
-                  className="h-[36px] px-4 rounded-[8px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] text-[12.5px] font-medium text-[#18181B] cursor-pointer"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  className="h-[36px] px-4 rounded-[8px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[12.5px] font-semibold cursor-pointer"
-                >
-                  {editingCat ? 'Lưu thay đổi' : 'Tạo danh mục'}
-                </button>
               </div>
             </form>
           </div>
