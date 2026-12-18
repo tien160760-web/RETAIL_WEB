@@ -414,6 +414,10 @@ export function CatalogPage({
   };
 
   const handleRemoveColor = (colorToRemove: string) => {
+    if (colorList.length <= 1) {
+      setFormErr('Sản phẩm cần ít nhất 1 phân loại màu sắc.');
+      return;
+    }
     const nextColors = colorList.filter((c) => c !== colorToRemove);
     setColorList(nextColors);
     syncVariantMatrix(
@@ -445,6 +449,10 @@ export function CatalogPage({
   };
 
   const handleRemoveSize = (sizeToRemove: string) => {
+    if (sizeList.length <= 1) {
+      setFormErr('Sản phẩm cần ít nhất 1 phân loại kích cỡ (Size).');
+      return;
+    }
     const nextSizes = sizeList.filter((s) => s !== sizeToRemove);
     setSizeList(nextSizes);
     syncVariantMatrix(

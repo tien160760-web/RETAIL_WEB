@@ -81,22 +81,6 @@ export function LoginPage() {
       setErrorMsg(res.error ?? 'Đăng nhập thất bại.');
       return;
     }
-
-    const fromPath = searchParams.get('from');
-    const isSafePath = Boolean(
-      fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
-    );
-    if (res.role === 'CUSTOMER') {
-      router.replace(isSafePath && fromPath!.startsWith('/shop') ? fromPath! : '/shop');
-      return;
-    }
-
-    if (isSafePath && fromPath !== '/login') {
-      router.replace(fromPath!);
-      return;
-    }
-
-    router.replace('/products');
   };
 
   const handleRegisterCustomer = async (e: React.FormEvent) => {
