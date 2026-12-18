@@ -749,7 +749,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     try {
       const cleanEmail = payload.email.trim().toLowerCase();
       const baseUsername =
-        cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
+        (cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user').slice(0, 45);
       const username = `${baseUsername}_${Math.floor(100 + Math.random() * 900)}`;
 
       const res = await apiRequest(

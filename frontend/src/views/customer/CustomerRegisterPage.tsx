@@ -21,8 +21,20 @@ export function CustomerRegisterPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
+
+    if (trimmedName.length < 2) {
+      setError('Họ và tên cần có ít nhất 2 ký tự.');
+      return;
+    }
     if (password.length < 8) {
       setError('Mật khẩu cần có ít nhất 8 ký tự.');
+      return;
+    }
+    if (new TextEncoder().encode(password).length > 72) {
+      setError('Mật khẩu vượt quá độ dài tối đa 72 byte. Vui lòng chọn mật khẩu ngắn hơn.');
       return;
     }
     if (password !== confirmPassword) {
@@ -33,9 +45,9 @@ export function CustomerRegisterPage() {
     setSubmitting(true);
     try {
       const result = await registerCustomerWithBackend({
-        fullName: fullName.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
+        fullName: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone,
         password,
       });
       if (!result.ok) {
