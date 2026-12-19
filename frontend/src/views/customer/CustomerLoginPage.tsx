@@ -20,6 +20,10 @@ export function CustomerLoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    if (new TextEncoder().encode(password).length > 72) {
+      setError('Sai tên đăng nhập hoặc mật khẩu.');
+      return;
+    }
     setSubmitting(true);
     try {
       const result = await loginWithBackend(email.trim(), password);
