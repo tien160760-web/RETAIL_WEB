@@ -225,14 +225,14 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 
 | HTTP | Mã lỗi | Trường hợp |
 |---|---|---|
-| 401 | `HTTP_401` | Gọi API Admin khi thiếu token hoặc token không hợp lệ |
-| 403 | `HTTP_403` | Dùng token Customer để gọi API Admin |
+| 401 | `HTTP_401` | Sai tên đăng nhập hoặc mật khẩu, thiếu token, token hết hạn hoặc không hợp lệ |
+| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc người dùng không có quyền truy cập API quản trị |
 | 404 | `PRODUCT_NOT_FOUND` | ID không tồn tại hoặc khách mở sản phẩm đã ẩn |
 | 404 | `CATEGORY_NOT_FOUND` | Gửi `category_id` không tồn tại khi lưu |
 | 409 | `SKU_ALREADY_EXISTS` | SKU xung đột với dữ liệu đã lưu |
 | 409 | `SLUG_ALREADY_EXISTS` | Slug xung đột với sản phẩm đã lưu |
 | 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, hoặc ID không thuộc sản phẩm đang sửa |
-| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, giá không hợp lệ, SKU lặp trong request, từ khóa vượt 255 ký tự, tham số phân trang hoặc sắp xếp không hợp lệ |
+| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, mật khẩu vượt quá 72 byte UTF-8, giá không hợp lệ, SKU lặp trong request, từ khóa vượt 255 ký tự, tham số phân trang hoặc sắp xếp không hợp lệ |
 
 Ví dụ response khi trùng SKU:
 
@@ -300,3 +300,44 @@ Khi tạo hoặc cập nhật sản phẩm, frontend gửi `images` dưới dạ
 
 3. Nếu một API cần xác thực trả `401` do token hết hạn hoặc không hợp lệ, frontend xóa token đã lưu và yêu cầu người dùng đăng nhập lại. Backend hiện chưa có endpoint refresh token.
 4. Nếu API trả `403`, frontend thông báo tài khoản không có quyền hoặc đã bị vô hiệu hóa. Ví dụ, tài khoản CUSTOMER có token còn hạn vẫn nhận `403` khi gọi `/api/v1/admin/products`.
+
+### 7.1. Quy tắc kiểm tra mật khẩu
+
+Áp dụng cho hai endpoint:
+
+- `POST /api/v1/auth/register` – Đăng ký tài khoản khách hàng.
+- `POST /api/v1/auth/login` – Đăng nhập tài khoản.
+
+Quy tắc xử lý:
+
+- Mật khẩu đăng ký phải có tối thiểu 8 ký tự.
+- Mật khẩu đăng ký và đăng nhập không được vượt quá 72 byte sau khi mã hóa UTF-8.
+- Backend kiểm tra độ dài mật khẩu trước khi thực hiện băm hoặc xác thực bằng bcrypt.
+- Backend không tự động cắt ngắn mật khẩu.
+- Mật khẩu vượt giới hạn trả `422 VALIDATION_ERROR`.
+
+Ví dụ cách tính độ dài mật khẩu:
+
+| Dữ liệu | Số ký tự | Số byte UTF-8 | Kết quả kiểm tra độ dài |
+|---|---|---|---|
+| Ký tự `a` lặp 72 lần | 72 | 72 | Hợp lệ |
+| Ký tự `a` lặp 73 lần | 73 | 73 | Không hợp lệ |
+| Ký tự `á` lặp 36 lần | 36 | 72 | Hợp lệ |
+| Ký tự `á` lặp 37 lần | 37 | 74 | Không hợp lệ |
+
+### 7.2. Xử lý kết quả đăng nhập
+
+| HTTP | Trường hợp | Xử lý phía Frontend |
+|---|---|---|
+| 200 | Đăng nhập thành công | Lưu access token và chuyển đến giao diện phù hợp với vai trò |
+| 401 | Sai tên đăng nhập hoặc mật khẩu | Hiển thị thông báo đăng nhập không thành công |
+| 403 | Tài khoản bị vô hiệu hóa | Thông báo tài khoản đã bị vô hiệu hóa |
+| 422 | Mật khẩu vượt quá 72 byte hoặc dữ liệu đầu vào không hợp lệ | Hiển thị thông báo lỗi validation tương ứng |
+
+### 7.3. Quy định tích hợp Frontend
+
+- Kiểm tra độ dài mật khẩu theo số byte UTF-8 trước khi gửi yêu cầu.
+- Có thể sử dụng `new TextEncoder().encode(password).length` trong JavaScript để tính số byte UTF-8.
+- Không tự động cắt ngắn mật khẩu người dùng nhập.
+- Khi nhận `422 VALIDATION_ERROR`, đọc thông tin lỗi trong `error.details` để hiển thị thông báo phù hợp với từng trường dữ liệu.
+- Phân biệt lỗi `401` khi đăng nhập sai thông tin với lỗi `401` do token hết hạn khi gọi API cần xác thực.
