@@ -190,15 +190,28 @@ export function CatalogPage({
         if (existing) {
           nextMatrix.push(existing);
         } else {
-          const autoSku = `${prefix || 'SP'}-${toSkuSlug(c) || cIdx + 1}-${toSkuSlug(s) || sIdx + 1}`;
-          nextMatrix.push({
-            id: `var-${Date.now()}-${cIdx}-${sIdx}`,
-            color: c,
-            size: s,
-            price: defaultPrice > 0 ? defaultPrice : 250000,
-            stock: 25,
-            sku: autoSku,
-          });
+          const prevSaved = editingProduct?.variants.find(
+            (v) =>
+              v.color.toLowerCase() === c.toLowerCase() &&
+              v.size.toLowerCase() === s.toLowerCase()
+          );
+          if (prevSaved) {
+            nextMatrix.push({
+              ...prevSaved,
+              isActive: true,
+            });
+          } else {
+            const autoSku = `${prefix || 'SP'}-${toSkuSlug(c) || cIdx + 1}-${toSkuSlug(s) || sIdx + 1}`;
+            nextMatrix.push({
+              id: `var-${Date.now()}-${cIdx}-${sIdx}`,
+              color: c,
+              size: s,
+              price: defaultPrice > 0 ? defaultPrice : 250000,
+              stock: 25,
+              isActive: true,
+              sku: autoSku,
+            });
+          }
         }
       });
     });
@@ -492,6 +505,15 @@ export function CatalogPage({
     );
   };
 
+  const handleToggleVariantRowActive = (index: number) => {
+    setFormErr(null);
+    setVariantRows((prev) =>
+      prev.map((row, idx) =>
+        idx === index ? { ...row, isActive: row.isActive === false } : row
+      )
+    );
+  };
+
   const handleToggleVisibility = async (product: CatalogProduct) => {
     const nextActive = !product.isActive;
     setTogglingProductId(product.id);
@@ -521,6 +543,14 @@ export function CatalogPage({
 
     if (variantRows.length === 0) {
       setFormErr('Sản phẩm phải có ít nhất 1 biến thể phân loại (Màu / Size).');
+      return;
+    }
+
+    const activeVariantsCount = variantRows.filter((v) => v.isActive !== false).length;
+    if (status === 'active' && activeVariantsCount === 0) {
+      setFormErr(
+        'Sản phẩm đang ở trạng thái "Đang bán" cần có ít nhất 1 biến thể đang hoạt động. Vui lòng bấm "Hiện lại" cho ít nhất 1 biến thể hoặc chuyển sản phẩm sang "Tạm ẩn".'
+      );
       return;
     }
 
@@ -565,6 +595,7 @@ export function CatalogPage({
       images,
       variants: variantRows.map((v) => ({
         ...v,
+        isActive: v.isActive ?? true,
         sku: v.sku.trim().toUpperCase(),
       })),
     };
@@ -583,8 +614,14 @@ export function CatalogPage({
     }
 
     if (editingProduct) {
+      const savedActive = result.data.variants.filter((v) => v.isActive !== false).length;
+      const savedHidden = result.data.variants.length - savedActive;
+      const variantSummary =
+        savedHidden > 0
+          ? `${savedActive} đang bán, ${savedHidden} đã ẩn`
+          : `${result.data.variants.length} phân loại`;
       showToast(
-        `Đã lưu cập nhật "${result.data.name}" thành công (${result.data.variants.length} phân loại).`
+        `Đã lưu cập nhật "${result.data.name}" thành công (${variantSummary}).`
       );
     } else {
       showToast(
@@ -905,21 +942,31 @@ export function CatalogPage({
                       const coverSrc = album[0];
                       const avatarStyle = getBadgeStyle(product.id + product.name);
 
+                      const activeVariants = product.variants.filter(
+                        (v) => v.isActive !== false
+                      );
+                      const hiddenVariantsCount =
+                        product.variants.length - activeVariants.length;
+                      const allVariantsHidden =
+                        product.variants.length > 0 && activeVariants.length === 0;
+                      const displayVariantPool =
+                        activeVariants.length > 0 ? activeVariants : product.variants;
+
                       const uniqueColors = Array.from(
                         new Set(
-                          product.variants
+                          displayVariantPool
                             .map((v) => v.color.trim())
                             .filter(Boolean)
                         )
                       );
                       const uniqueSizes = Array.from(
                         new Set(
-                          product.variants
+                          displayVariantPool
                             .map((v) => v.size.trim())
                             .filter(Boolean)
                         )
                       );
-                      const prices = product.variants.map((v) => v.price);
+                      const prices = displayVariantPool.map((v) => v.price);
                       const minPrice =
                         prices.length > 0 ? Math.min(...prices) : product.basePrice;
                       const maxPrice =
@@ -971,7 +1018,9 @@ export function CatalogPage({
                                       className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
                                     >
                                       <span>
-                                        {product.variantCount ?? product.variants.length} phân loại SKU
+                                        {hiddenVariantsCount > 0
+                                          ? `${activeVariants.length} đang bán · ${hiddenVariantsCount} đã ẩn`
+                                          : `${product.variantCount ?? product.variants.length} phân loại SKU`}
                                       </span>
                                       {isExpanded ? (
                                         <ChevronUp className="w-3.5 h-3.5" />
@@ -1049,10 +1098,20 @@ export function CatalogPage({
                             {/* Status */}
                             <td className="px-4 text-center">
                               {product.isActive ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-[11.5px] font-semibold">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
-                                  <span>Đang bán</span>
-                                </span>
+                                allVariantsHidden ? (
+                                  <span
+                                    title="Sản phẩm đang bật nhưng toàn bộ biến thể đều đã bị ẩn"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] text-[11.5px] font-semibold"
+                                  >
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
+                                    <span>Tạm ngừng bán</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-[11.5px] font-semibold">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
+                                    <span>Đang bán</span>
+                                  </span>
+                                )
                               ) : (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B] text-[11.5px] font-semibold">
                                   <span className="w-1.5 h-1.5 rounded-full bg-[#71717A]" />
@@ -1145,31 +1204,45 @@ export function CatalogPage({
                                       Chi tiết các phân loại hàng (Màu sắc × Kích cỡ):
                                     </p>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                                      {product.variants.map((v) => (
-                                        <div
-                                          key={v.id}
-                                          className="p-2.5 rounded-[8px] border border-[#E2E8F0] bg-[#FAFAFA] flex items-center justify-between text-[12px]"
-                                        >
-                                          <div>
-                                            <p className="font-bold text-[#09090B]">
-                                              {[
-                                                v.color || null,
-                                                v.size ? `Size ${v.size}` : null,
-                                              ]
-                                                .filter(Boolean)
-                                                .join(' · ') || 'Không có thuộc tính màu/size'}
-                                            </p>
-                                            <p className="text-[11px] font-mono text-[#64748B]">
-                                              SKU: {v.sku}
-                                            </p>
+                                      {product.variants.map((v) => {
+                                        const isVariantHidden = v.isActive === false;
+                                        return (
+                                          <div
+                                            key={v.id}
+                                            className={`p-2.5 rounded-[8px] border flex items-center justify-between text-[12px] ${
+                                              isVariantHidden
+                                                ? 'border-[#E4E4E7] bg-[#F4F4F5] opacity-75'
+                                                : 'border-[#E2E8F0] bg-[#FAFAFA]'
+                                            }`}
+                                          >
+                                            <div>
+                                              <div className="flex items-center gap-1.5 flex-wrap">
+                                                <p className="font-bold text-[#09090B]">
+                                                  {[
+                                                    v.color || null,
+                                                    v.size ? `Size ${v.size}` : null,
+                                                  ]
+                                                    .filter(Boolean)
+                                                    .join(' · ') || 'Không có thuộc tính màu/size'}
+                                                </p>
+                                                {isVariantHidden && (
+                                                  <span className="px-1.5 py-0.2 rounded bg-[#E4E4E7] text-[#52525B] text-[10px] font-semibold">
+                                                    Đã ẩn
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <p className="text-[11px] font-mono text-[#64748B]">
+                                                SKU: {v.sku}
+                                              </p>
+                                            </div>
+                                            <div className="text-right">
+                                              <p className="font-bold text-[#2563EB] tabular-nums">
+                                                {formatVND(v.price)}
+                                              </p>
+                                            </div>
                                           </div>
-                                          <div className="text-right">
-                                            <p className="font-bold text-[#2563EB] tabular-nums">
-                                              {formatVND(v.price)}
-                                            </p>
-                                          </div>
-                                        </div>
-                                      ))}
+                                        );
+                                      })}
                                     </div>
                                   </div>
                                 </div>
@@ -1215,17 +1288,26 @@ export function CatalogPage({
                       : [];
                 const coverSrc = album[0];
                 const avatarStyle = getBadgeStyle(product.id + product.name);
+                const activeVariants = product.variants.filter(
+                  (v) => v.isActive !== false
+                );
+                const hiddenVariantsCount =
+                  product.variants.length - activeVariants.length;
+                const allVariantsHidden =
+                  product.variants.length > 0 && activeVariants.length === 0;
+                const displayVariantPool =
+                  activeVariants.length > 0 ? activeVariants : product.variants;
                 const uniqueColors = Array.from(
                   new Set(
-                    product.variants.map((v) => v.color.trim()).filter(Boolean)
+                    displayVariantPool.map((v) => v.color.trim()).filter(Boolean)
                   )
                 );
                 const uniqueSizes = Array.from(
                   new Set(
-                    product.variants.map((v) => v.size.trim()).filter(Boolean)
+                    displayVariantPool.map((v) => v.size.trim()).filter(Boolean)
                   )
                 );
-                const prices = product.variants.map((v) => v.price);
+                const prices = displayVariantPool.map((v) => v.price);
                 const minPrice =
                   prices.length > 0 ? Math.min(...prices) : product.basePrice;
 
@@ -1250,8 +1332,16 @@ export function CatalogPage({
                           </div>
                         )}
                         <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-[6px] bg-black/70 text-white text-[11px] font-semibold">
-                          {album.length} ảnh · {product.variants.length} loại
+                          {album.length} ảnh ·{' '}
+                          {hiddenVariantsCount > 0
+                            ? `${activeVariants.length}/${product.variants.length} loại`
+                            : `${product.variants.length} loại`}
                         </span>
+                        {product.isActive && allVariantsHidden && (
+                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-[6px] bg-[#FEF3C7] border border-[#FDE68A] text-[#92400E] text-[10.5px] font-semibold">
+                            Tạm ngừng bán
+                          </span>
+                        )}
                       </div>
 
                       {/* Mini Photo Strip */}
@@ -1820,21 +1910,35 @@ export function CatalogPage({
 
                     {/* Active Color Chips */}
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {colorList.map((c) => (
-                        <span
-                          key={c}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[12px] font-semibold"
-                        >
-                          <span>{c}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveColor(c)}
-                            className="text-[#1D4ED8] hover:text-[#DC2626] cursor-pointer"
+                      {colorList.map((c) => {
+                        const rowsOfColor = variantRows.filter(
+                          (v) => v.color.toLowerCase() === c.toLowerCase()
+                        );
+                        const isColorHidden =
+                          rowsOfColor.length > 0 &&
+                          rowsOfColor.every((v) => v.isActive === false);
+                        return (
+                          <span
+                            key={c}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] border text-[12px] font-semibold ${
+                              isColorHidden
+                                ? 'bg-[#F4F4F5] border-[#D4D4D8] text-[#71717A]'
+                                : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+                            }`}
                           >
-                            ✕
-                          </button>
-                        </span>
-                      ))}
+                            <span>{isColorHidden ? `${c} (đã ẩn)` : c}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveColor(c)}
+                              className={`${
+                                isColorHidden ? 'text-[#71717A]' : 'text-[#1D4ED8]'
+                              } hover:text-[#DC2626] cursor-pointer`}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        );
+                      })}
                     </div>
 
                     {/* Input to add new color */}
@@ -1887,21 +1991,37 @@ export function CatalogPage({
 
                     {/* Active Size Chips */}
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {sizeList.map((s) => (
-                        <span
-                          key={s}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-[12px] font-semibold"
-                        >
-                          <span>Size {s}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveSize(s)}
-                            className="text-[#15803D] hover:text-[#DC2626] cursor-pointer"
+                      {sizeList.map((s) => {
+                        const rowsOfSize = variantRows.filter(
+                          (v) => v.size.toLowerCase() === s.toLowerCase()
+                        );
+                        const isSizeHidden =
+                          rowsOfSize.length > 0 &&
+                          rowsOfSize.every((v) => v.isActive === false);
+                        return (
+                          <span
+                            key={s}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] border text-[12px] font-semibold ${
+                              isSizeHidden
+                                ? 'bg-[#F4F4F5] border-[#D4D4D8] text-[#71717A]'
+                                : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
+                            }`}
                           >
-                            ✕
-                          </button>
-                        </span>
-                      ))}
+                            <span>
+                              {isSizeHidden ? `Size ${s} (đã ẩn)` : `Size ${s}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSize(s)}
+                              className={`${
+                                isSizeHidden ? 'text-[#71717A]' : 'text-[#15803D]'
+                              } hover:text-[#DC2626] cursor-pointer`}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        );
+                      })}
                     </div>
 
                     {/* Input to add new size */}
@@ -1981,8 +2101,14 @@ export function CatalogPage({
                   </button>
                 </div>
 
+                {editingProduct && variantRows.some((v) => v.isActive === false) && (
+                  <p className="text-[11.5px] text-[#52525B] bg-[#F4F4F5] border border-[#E4E4E7] rounded-[8px] px-3 py-2">
+                    Biến thể đã xóa hoặc tắt trước đó được giữ ở trạng thái <strong>Đã ẩn</strong> (không hiển thị bên khách hàng). Bạn có thể bấm <strong>Hiện lại</strong> để mở bán lại biến thể đó.
+                  </p>
+                )}
+
                 {/* Variant Matrix Table (Color x Size) */}
-                <div className="rounded-[10px] border border-[#E4E4E7] bg-white overflow-hidden">
+                <div className="rounded-[10px] border border-[#E4E4E7] bg-white overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="bg-[#F4F4F5] border-b border-[#E4E4E7] text-[11px] font-bold uppercase text-[#52525B] h-[36px]">
@@ -1990,45 +2116,84 @@ export function CatalogPage({
                         <th className="px-3.5">Size / Quy cách</th>
                         <th className="px-3.5">Giá bán (VNĐ) *</th>
                         <th className="px-3.5">Mã SKU phân loại *</th>
+                        <th className="px-3.5 text-right">Trạng thái</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E4E4E7] text-[12.5px]">
-                      {variantRows.map((row, idx) => (
-                        <tr key={`${row.color}-${row.size}-${idx}`} className="h-[46px]">
-                          <td className="px-3.5 font-semibold text-[#09090B]">
-                            {row.color || <span className="text-[#A1A1AA] font-normal">—</span>}
-                          </td>
-                          <td className="px-3.5">
-                            {row.size ? (
-                              <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] font-semibold text-[11.5px]">
-                                {row.size}
+                      {variantRows.map((row, idx) => {
+                        const isRowHidden = row.isActive === false;
+                        return (
+                          <tr
+                            key={`${row.color}-${row.size}-${idx}`}
+                            className={`h-[48px] ${isRowHidden ? 'bg-[#FAFAFA] text-[#71717A]' : ''}`}
+                          >
+                            <td className="px-3.5 font-semibold text-[#09090B]">
+                              <span className={isRowHidden ? 'line-through text-[#71717A]' : ''}>
+                                {row.color || <span className="text-[#A1A1AA] font-normal">—</span>}
                               </span>
-                            ) : (
-                              <span className="text-[#A1A1AA]">—</span>
-                            )}
-                          </td>
-                          <td className="px-3.5">
-                            <input
-                              type="number"
-                              value={row.price}
-                              onChange={(e) =>
-                                handleUpdateVariantRow(idx, 'price', e.target.value)
-                              }
-                              className="w-[120px] h-[30px] rounded-[6px] border border-[#CBD5E1] px-2 text-[12.5px] font-semibold tabular-nums outline-none focus:border-[#2563EB]"
-                            />
-                          </td>
-                          <td className="px-3.5">
-                            <input
-                              type="text"
-                              value={row.sku}
-                              onChange={(e) =>
-                                handleUpdateVariantRow(idx, 'sku', e.target.value)
-                              }
-                              className="w-[145px] h-[30px] rounded-[6px] border border-[#CBD5E1] px-2 text-[12px] font-mono outline-none focus:border-[#2563EB]"
-                            />
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td className="px-3.5">
+                              {row.size ? (
+                                <span
+                                  className={`px-2 py-0.5 rounded font-semibold text-[11.5px] ${
+                                    isRowHidden
+                                      ? 'bg-[#F4F4F5] text-[#71717A]'
+                                      : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                  }`}
+                                >
+                                  {row.size}
+                                </span>
+                              ) : (
+                                <span className="text-[#A1A1AA]">—</span>
+                              )}
+                            </td>
+                            <td className="px-3.5">
+                              <input
+                                type="number"
+                                value={row.price}
+                                onChange={(e) =>
+                                  handleUpdateVariantRow(idx, 'price', e.target.value)
+                                }
+                                className="w-[120px] h-[30px] rounded-[6px] border border-[#CBD5E1] bg-white px-2 text-[12.5px] font-semibold tabular-nums text-[#09090B] outline-none focus:border-[#2563EB]"
+                              />
+                            </td>
+                            <td className="px-3.5">
+                              <input
+                                type="text"
+                                value={row.sku}
+                                onChange={(e) =>
+                                  handleUpdateVariantRow(idx, 'sku', e.target.value)
+                                }
+                                className="w-[145px] h-[30px] rounded-[6px] border border-[#CBD5E1] bg-white px-2 text-[12px] font-mono text-[#09090B] outline-none focus:border-[#2563EB]"
+                              />
+                            </td>
+                            <td className="px-3.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                {isRowHidden ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#F4F4F5] border border-[#D4D4D8] text-[#52525B] text-[11px] font-semibold">
+                                    Đã ẩn
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-[11px] font-semibold">
+                                    Đang bán
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleVariantRowActive(idx)}
+                                  className={`h-[26px] px-2 rounded-[6px] border text-[11px] font-semibold cursor-pointer ${
+                                    isRowHidden
+                                      ? 'border-[#BBF7D0] bg-white hover:bg-[#F0FDF4] text-[#15803D]'
+                                      : 'border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[#52525B] hover:text-[#DC2626]'
+                                  }`}
+                                >
+                                  {isRowHidden ? 'Hiện lại' : 'Ẩn'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -2038,7 +2203,9 @@ export function CatalogPage({
               <div className="pt-3 border-t border-[#E4E4E7] flex items-center justify-between gap-2">
                 <span className="text-[12px] text-[#71717A]">
                   Tổng cộng: <strong className="text-[#09090B]">{images.length} ảnh</strong> ·{' '}
-                  <strong className="text-[#09090B]">{variantRows.length} biến thể Màu/Size</strong>
+                  <strong className="text-[#09090B]">
+                    {variantRows.filter((v) => v.isActive !== false).length}/{variantRows.length} biến thể đang bán
+                  </strong>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
