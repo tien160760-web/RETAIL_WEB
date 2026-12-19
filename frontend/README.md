@@ -68,6 +68,13 @@ npm run start
 | `fe_admin` | Danh sách sản phẩm quản trị | `http://localhost:3000/products` |
 | `fe_admin` | Thêm sản phẩm mới | `http://localhost:3000/products/new` |
 | `fe_admin` | Chỉnh sửa sản phẩm theo ID | `http://localhost:3000/products/{id}/edit` |
+| `fe_admin` | Quản lý danh mục sản phẩm *(v2.0.0)* | `http://localhost:3000/categories` |
+| `fe_admin` | Quản lý nhân viên & phân quyền *(v2.0.0)* | `http://localhost:3000/staff` |
+| `fe_admin` | Quản lý chi nhánh *(v2.0.0)* | `http://localhost:3000/branches` |
+| `fe_admin` | Quản lý nhà cung cấp *(v2.0.0)* | `http://localhost:3000/suppliers` |
+| `fe_admin` | Quản lý đơn nhập hàng *(v2.0.0)* | `http://localhost:3000/purchase-orders` |
+| `fe_admin` | Nhận hàng & nhập kho *(v2.0.0)* | `http://localhost:3000/purchase-receipts` |
+| `fe_admin` | Tồn kho & lịch sử biến động *(v2.0.0)* | `http://localhost:3000/inventory` |
 | `fe_customer` | Trang chủ cửa hàng | `http://localhost:3000/shop` |
 | `fe_customer` | Danh sách sản phẩm | `http://localhost:3000/shop/products` |
 | `fe_customer` | Chi tiết sản phẩm | `http://localhost:3000/shop/products/{id}` |
@@ -142,6 +149,44 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | 5 | Ẩn sản phẩm (`is_active: false`) & đối chiếu trang Khách hàng / API công khai | `PUT` trả `HTTP 200` (`is_active: false`); API công khai `GET /api/v1/products/{id}` trả `HTTP 404` | **PASS** |
 | 6 | Phân trang Admin với >100 sản phẩm (`105` sản phẩm, `page_size=100`) | Trang 1 trả 100 SP, Trang 2 trả 5 SP còn lại; sửa & ẩn sản phẩm ngay trên Trang 2 trả `HTTP 200` | **PASS** |
 | 7 | Kiểm tra phân quyền (`401` thiếu token, `403` token `CUSTOMER`) và trùng SKU (`409`) | Thiếu token trả `401`, `CUSTOMER` bị chặn `403` ở cả giao diện, API sản phẩm và API upload; trùng SKU trả `409` và giữ nguyên form | **PASS** |
+
+### 2.3. `fe_admin` v2.0.0 (Issue #41)
+
+**Phụ trách:** Phạm Ngọc Tài (Reviewer: Vũ Mạnh Hiếu)  
+**Phối hợp Backend/DB:** Dương Đức Tiến (Issue #37, #38), Phạm Đức Thắng (Issue #39)
+
+#### Phân quyền theo màn hình
+
+| Đường dẫn | Chức năng | Vai trò truy cập | Phạm vi dữ liệu |
+|---|---|---|---|
+| `/staff` | Nhân viên và phân quyền (UC04) | `ADMIN` | Toàn hệ thống |
+| `/branches` | Quản lý chi nhánh (UC26) | `ADMIN` | Toàn hệ thống |
+| `/categories` | Quản lý danh mục (UC06) | `ADMIN` | Toàn hệ thống |
+| `/suppliers` | Quản lý nhà cung cấp (UC07) | `ADMIN`, `BRANCH_MANAGER` | Toàn danh sách NCC |
+| `/purchase-orders` | Quản lý đơn nhập hàng (UC08) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Admin xem tất cả; Quản lý và Kho theo chi nhánh được gán |
+| `/purchase-receipts` | Nhận hàng và nhập kho (UC09) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Theo chi nhánh được gán |
+| `/inventory` | Tồn kho và lịch sử biến động (UC10) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Admin lọc tất cả; Quản lý và Kho khóa theo chi nhánh được gán |
+
+#### Các API tích hợp (`src/services/adminV2Api.ts`)
+
+| Nhóm chức năng | Issue | Endpoint |
+|---|---|---|
+| Nhân viên (UC04) | #37 | `GET/POST /api/v1/staff`, `PATCH /api/v1/staff/{user_id}`, `PUT /api/v1/staff/{user_id}/access` |
+| Chi nhánh (UC26) | #38 | `GET/POST /api/v1/branches`, `GET/PATCH /api/v1/branches/{branch_id}` |
+| Danh mục (UC06) | #12, #38 | `GET/POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/{category_id}` |
+| Nhà cung cấp (UC07) | #39 | `GET/POST /api/v1/suppliers`, `GET/PATCH /api/v1/suppliers/{supplier_id}` |
+| Đơn nhập hàng (UC08) | #39 | `GET/POST /api/v1/purchase-orders`, `GET/PATCH /api/v1/purchase-orders/{po_id}`, `POST /api/v1/purchase-orders/{po_id}/confirm`, `POST /api/v1/purchase-orders/{po_id}/cancel` |
+| Phiếu nhận hàng (UC09) | #39, PR #33 | `GET /api/v1/purchase-receipts`, `GET /api/v1/purchase-receipts/{receipt_id}`, `POST /api/v1/purchase-orders/{po_id}/receipts` |
+| Tồn kho | #39 | `GET /api/v1/inventory`, `GET /api/v1/inventory/variants/{variant_id}`, `GET /api/v1/inventory/movements` |
+
+#### Trạng thái kiểm thử v2.0.0
+
+- [x] `npm run typecheck` và `npm run build` pass cho toàn bộ route v1 và v2.
+- [x] Kiểm tra ẩn/hiện Sidebar theo vai trò, thông tin tài khoản trên Topbar, chặn truy cập URL trái quyền (`403`) và chuyển hướng khi hết phiên (`401`).
+- [x] Kiểm tra các trạng thái loading, empty, error và validate đầu vào trên 7 màn hình mới.
+- [x] Kiểm tra tải danh mục từ `GET /api/v1/admin/categories` và tìm biến thể theo SKU từ `/api/v1/products`.
+- [ ] Test lại CRUD nhân viên, chi nhánh và danh mục sau khi Issue #37, #38 merge vào Backend.
+- [ ] Test toàn luồng tạo đơn nhập -> nhận hàng -> tăng tồn kho và lịch sử biến động sau khi Issue #39 merge vào Backend.
 
 ---
 
