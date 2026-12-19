@@ -150,19 +150,22 @@
 ## 4. Thiết kế Quản lý Giao dịch (ACID Transactions) & Concurrency Control
 
 ### 4.1. Luồng A: Tiếp nhận hàng và cập nhật tồn kho (UC09)
-* **Mục tiêu:** Cập nhật tăng tồn kho chi nhánh đồng thời ghi nhận lịch sử biến động trong cùng một transaction; nếu có lỗi giữa chừng phải rollback toàn bộ.
-* **Quy trình thực thi:**
-  1. `BEGIN TRANSACTION;`
-  2. Khóa dòng bản ghi đơn đặt mua:  
-     `SELECT ordered_qty, received_qty FROM purchase_order_items WHERE po_item_id = :id FOR UPDATE;`
-  3. Kiểm tra tính hợp lệ: `(received_qty + :new_received_qty) <= ordered_qty`.
-  4. Ghi nhận phiếu nhập: `INSERT INTO purchase_receipts` và `INSERT INTO purchase_receipt_items`.
-  5. Cập nhật tăng tồn kho thực tế:  
-     `UPDATE inventory_levels SET on_hand_qty = on_hand_qty + :new_received_qty WHERE branch_id = :b_id AND variant_id = :v_id;`
-  6. Ghi nhật ký biến động kho:  
-     `INSERT INTO stock_movements (branch_id, variant_id, movement_type, reference_type, reference_id, qty_change, balance_after) VALUES (:b_id, :v_id, 'PO_RECEIPT', 'purchase_receipts', :receipt_id, +:new_received_qty, :new_balance);`
-  7. Cập nhật trạng thái đơn đặt mua `purchase_orders.status` (`PARTIALLY_RECEIVED` hoặc `COMPLETED`).
-  8. `COMMIT;` (Nếu có bất kỳ ngoại lệ nào xảy ra $\rightarrow$ `ROLLBACK;`).
+
+Service `receive_purchase_order` nhận danh sách cặp `(po_item_id, received_qty)` và trả về mã phiếu nhập sau khi commit. Service quản lý transaction trên một session dành cho thao tác này.
+
+1. Kiểm tra danh sách nhận hàng có ít nhất một dòng, các mã dòng là duy nhất và số lượng là số nguyên dương.
+2. Khóa `purchase_orders` bằng `SELECT ... FOR UPDATE` và chỉ tiếp nhận PO ở trạng thái `PENDING_RECEIPT` hoặc `PARTIALLY_RECEIVED`. `ADMIN` có quyền trên mọi chi nhánh. `BRANCH_MANAGER` và `WAREHOUSE_STAFF` cần có bản ghi `user_branch_access` cho chi nhánh của PO.
+3. Khóa các dòng `purchase_order_items` theo `po_item_id` tăng dần. Kiểm tra các dòng được yêu cầu thuộc PO và tổng số lượng đã nhận của mỗi dòng sau đợt này không vượt `ordered_qty`.
+4. Ghi `purchase_receipts` và `purchase_receipt_items`, lấy `unit_cost` từ dòng đặt mua.
+5. Xử lý từng biến thể theo `variant_id` tăng dần, kể cả khi hai PO liệt kê các biến thể theo thứ tự khác nhau. Khởi tạo dòng tồn kho với số lượng bằng 0 bằng `INSERT ... ON CONFLICT (branch_id, variant_id) DO NOTHING`, rồi khóa dòng bằng `SELECT ... FOR UPDATE`. Cộng vào `on_hand_qty` và giữ nguyên `reserved_qty`.
+6. Ghi `stock_movements` loại `PO_RECEIPT`, tham chiếu phiếu nhập và lưu `balance_after` bằng tồn kho sau khi cộng.
+7. Cộng `purchase_order_items.received_qty`. Khi mọi dòng đã nhận đủ, chuyển PO sang `COMPLETED`. Các trường hợp nhận một phần chuyển sang `PARTIALLY_RECEIVED`. Mọi thay đổi cùng commit hoặc cùng rollback, và lỗi được trả về bên gọi.
+
+Để chạy integration test từ thư mục `backend/`, đặt `RETAIL_TEST_DATABASE_URL` trỏ tới PostgreSQL kiểm thử với quyền tạo schema rồi chạy lệnh sau. Bộ test tự tạo schema riêng, chạy `alembic upgrade head` và dọn schema sau khi chạy.
+
+```powershell
+python -m unittest discover -s tests -p test_purchase_receipt_transaction.py -v
+```
 
 ### 4.2. Luồng B: Đặt hàng trực tuyến & Kiểm soát tranh chấp (UC14 - Concurrency Control)
 * **Kịch bản tranh chấp:** Hai khách hàng cùng bấm đặt mua biến thể sản phẩm có số lượng tồn khả dụng giới hạn cùng một thời điểm.
