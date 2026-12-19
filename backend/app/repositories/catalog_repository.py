@@ -15,6 +15,13 @@ PRODUCT_VISIBLE = """
 PRODUCT_FIELDS = """
     p.product_id, p.category_id, p.product_name, p.slug,
     p.description, p.base_price, p.is_active,
+    CASE WHEN :admin THEN p.base_price
+         ELSE (
+             SELECT MIN(v.price)
+             FROM product_variants v
+             WHERE v.product_id = p.product_id AND v.is_active
+         )
+    END AS display_price,
     (
         SELECT i.image_url
         FROM product_images i
@@ -43,26 +50,120 @@ class CatalogRepository:
         """)
         return self.db.execute(sql, {"admin": admin}).mappings().all()
 
-    def products(self, admin, page, page_size, category_id):
+    def products(
+        self,
+        admin,
+        page,
+        page_size,
+        category_id,
+        q=None,
+        sort="newest",
+        is_active=None,
+    ):
         where = " WHERE " + PRODUCT_VISIBLE
         params = {"admin": admin}
 
+        # Lọc theo danh mục
         if category_id is not None:
             where += " AND p.category_id = :category_id"
             params["category_id"] = category_id
 
+        # Lọc trạng thái sản phẩm dành cho Admin
+        if admin and is_active is not None:
+            where += " AND p.is_active = :is_active"
+            params["is_active"] = is_active
+
+        # Tìm kiếm theo tên sản phẩm, mô tả hoặc SKU
+        if q and q.strip():
+            where += """
+                AND (
+                    strpos(lower(p.product_name), lower(:keyword)) > 0
+                    OR strpos(lower(COALESCE(p.description, '')),
+                              lower(:keyword)) > 0
+                    OR EXISTS (
+                        SELECT 1
+                        FROM product_variants v
+                        WHERE v.product_id = p.product_id
+                          AND (:admin OR v.is_active)
+                          AND strpos(lower(v.sku), lower(:keyword)) > 0
+                    )
+                )
+            """
+            params["keyword"] = q.strip()
+
+        # Sắp xếp theo giá hiển thị tương ứng với quyền truy cập
+        sort_options = {
+            "newest": "p.product_id DESC",
+            "price_asc": "display_price ASC NULLS LAST, p.product_id DESC",
+            "price_desc": "display_price DESC NULLS LAST, p.product_id DESC",
+        }
+        order_by = sort_options.get(sort, sort_options["newest"])
+
+        # Đếm tổng số sản phẩm sau khi lọc
         total = self.db.scalar(
-            text("SELECT count(*) " + PRODUCT_FROM + where), params
+            text("SELECT count(*) " + PRODUCT_FROM + where),
+            params,
         )
+
+        # Lấy danh sách sản phẩm theo trang
         sql = text(
             "SELECT " + PRODUCT_FIELDS + PRODUCT_FROM + where
-            + " ORDER BY p.product_id DESC LIMIT :limit OFFSET :offset"
+            + " ORDER BY " + order_by
+            + " LIMIT :limit OFFSET :offset"
         )
-        rows = self.db.execute(sql, {
-            **params, "limit": page_size, "offset": (page - 1) * page_size,
-        }).mappings().all()
 
-        return {"items": rows, "total": total, "page": page, "page_size": page_size}
+        rows = self.db.execute(
+            sql,
+            {
+                **params,
+                "limit": page_size,
+                "offset": (page - 1) * page_size,
+            },
+        ).mappings().all()
+
+        # Chuẩn bị danh sách sản phẩm và biến thể
+        items = [
+            {**row, "variants": [], "variant_count": 0}
+            for row in rows
+        ]
+
+        if items:
+            products_by_id = {
+                item["product_id"]: item
+                for item in items
+            }
+
+            # Lấy toàn bộ biến thể của các sản phẩm trên trang
+            variants = self.db.execute(
+                text("""
+                    SELECT product_id, variant_id, sku,
+                           color, size, price, is_active
+                    FROM product_variants
+                    WHERE product_id = ANY(:product_ids)
+                      AND (:admin OR is_active)
+                    ORDER BY product_id, variant_id
+                """),
+                {
+                    "product_ids": list(products_by_id),
+                    "admin": admin,
+                },
+            ).mappings().all()
+
+            # Gắn biến thể vào đúng sản phẩm
+            for row in variants:
+                variant = dict(row)
+                product_id = variant.pop("product_id")
+                products_by_id[product_id]["variants"].append(variant)
+
+            for item in items:
+                item["variant_count"] = len(item["variants"])
+
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
 
     def detail(self, product_id, admin):
         params = {"id": product_id, "admin": admin}

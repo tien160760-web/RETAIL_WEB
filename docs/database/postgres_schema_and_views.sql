@@ -7,6 +7,9 @@ WITH order_item_totals AS (
         SUM(oi.quantity) AS order_items_qty,
         SUM(oi.quantity * oi.unit_cost) AS order_cogs
     FROM order_items oi
+    JOIN orders eligible_orders ON eligible_orders.order_id = oi.order_id
+    WHERE eligible_orders.order_status = 'COMPLETED'
+      AND eligible_orders.payment_status = 'PAID'
     GROUP BY oi.order_id
 )
 SELECT 
@@ -15,7 +18,7 @@ SELECT
     b.branch_name,
     DATE(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') AS report_date,
     COUNT(o.order_id) AS total_orders,
-    SUM(oit.order_items_qty) AS total_items_sold,
+    SUM(oit.order_items_qty)::BIGINT AS total_items_sold,
     SUM(o.subtotal_amount) AS gross_sales,
     SUM(o.discount_amount) AS total_discounts,
     SUM(o.total_amount - o.shipping_fee) AS net_revenue,

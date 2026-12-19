@@ -1,4 +1,4 @@
-"""Idempotently create development-only users and catalog fixtures."""
+"""Idempotently create development-only RBAC, user and catalog fixtures."""
 
 import getpass
 from html import escape
@@ -8,17 +8,20 @@ from urllib.parse import quote
 
 import bcrypt
 from sqlalchemy import create_engine, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.permissions import PERMISSION_DEFINITIONS, ROLE_PERMISSION_MATRIX
 from app.models import (
     Branch,
     Category,
     InventoryLevel,
+    Permission,
     Product,
     ProductImage,
     ProductVariant,
     Role,
+    RolePermission,
     User,
     UserBranchAccess,
     UserRole,
@@ -70,6 +73,58 @@ def _ensure_role(session: Session, role_name: str, description: str) -> Role:
         session.add(role)
         session.flush()
     return role
+
+
+def _ensure_permissions(session: Session) -> dict[str, int]:
+    permissions = [
+        {"permission_code": code, "permission_name": name, "description": description}
+        for code, name, description in PERMISSION_DEFINITIONS
+    ]
+    session.execute(
+        insert(Permission).values(permissions).on_conflict_do_nothing(
+            index_elements=[Permission.permission_code]
+        )
+    )
+    return dict(session.execute(
+        select(Permission.permission_code, Permission.permission_id).where(
+            Permission.permission_code.in_([code for code, _, _ in PERMISSION_DEFINITIONS])
+        )
+    ).all())
+
+
+def _ensure_role_permissions(
+    session: Session, roles: dict[str, Role], permission_ids: dict[str, int]
+) -> None:
+    grants = [
+        {"role_id": roles[role_name].role_id, "permission_id": permission_ids[code]}
+        for role_name, codes in ROLE_PERMISSION_MATRIX.items()
+        for code in codes
+    ]
+    session.execute(
+        insert(RolePermission).values(grants).on_conflict_do_nothing(
+            index_elements=[RolePermission.role_id, RolePermission.permission_id]
+        )
+    )
+
+
+def _ensure_user_branch_access(
+    session: Session, users: dict[str, User], branches: dict[str, Branch]
+) -> None:
+    assignments = {
+        "manager_hanoi": "hanoi",
+        "manager_hcm": "hcm",
+        "warehouse": "hanoi",
+        "sales": "hanoi",
+    }
+    grants = [
+        {"user_id": users[user_key].user_id, "branch_id": branches[branch_key].branch_id}
+        for user_key, branch_key in assignments.items()
+    ]
+    session.execute(
+        insert(UserBranchAccess).values(grants).on_conflict_do_nothing(
+            index_elements=[UserBranchAccess.user_id, UserBranchAccess.branch_id]
+        )
+    )
 
 
 def _ensure_user(
@@ -268,6 +323,8 @@ def seed_development_data(database_url: str, passwords: dict[str, str]) -> None:
                 name: _ensure_role(session, name, description)
                 for name, description in role_data.items()
             }
+            permission_ids = _ensure_permissions(session)
+            _ensure_role_permissions(session, roles, permission_ids)
 
             users = {
                 "admin": _ensure_user(
@@ -339,13 +396,7 @@ def seed_development_data(database_url: str, passwords: dict[str, str]) -> None:
                 ),
             }
 
-            for username in ("manager_hanoi", "warehouse", "sales"):
-                key = (users[username].user_id, branches["hanoi"].branch_id)
-                if session.get(UserBranchAccess, key) is None:
-                    session.add(UserBranchAccess(user_id=key[0], branch_id=key[1]))
-            key = (users["manager_hcm"].user_id, branches["hcm"].branch_id)
-            if session.get(UserBranchAccess, key) is None:
-                session.add(UserBranchAccess(user_id=key[0], branch_id=key[1]))
+            _ensure_user_branch_access(session, users, branches)
 
             root_category = _ensure_category(
                 session,
@@ -536,6 +587,8 @@ def seed_development_data(database_url: str, passwords: dict[str, str]) -> None:
 
 
 def main() -> None:
+    from app.core.config import settings
+
     passwords = _passwords_from_environment()
     seed_development_data(settings.DATABASE_URL, passwords)
 
