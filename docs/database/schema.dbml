@@ -82,6 +82,7 @@ Table customer_addresses {
 
   indexes {
     user_id [name: 'ix_customer_addresses_user_id']
+    user_id [name: 'uq_customer_addresses_one_default_per_user', unique, note: 'Partial unique index: WHERE is_default IS TRUE (toi da 1 dia chi mac dinh moi user)']
   }
 }
 
