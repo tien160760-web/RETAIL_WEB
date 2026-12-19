@@ -129,17 +129,21 @@ export function AdminGuardShell({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { currentUser, isAuthChecking } = useAdminContext();
+  const { currentUser, isAuthChecking, authAlert } = useAdminContext();
 
   useEffect(() => {
     if (!isAuthChecking && !currentUser) {
-      const target =
-        pathname && pathname !== '/login'
-          ? `/login?from=${encodeURIComponent(pathname)}`
-          : '/login';
-      router.replace(target);
+      const qs = new URLSearchParams();
+      if (pathname && pathname !== '/login') {
+        qs.set('from', pathname);
+      }
+      if (authAlert?.status === 401) {
+        qs.set('expired', '1');
+      }
+      const query = qs.toString();
+      router.replace(query ? `/login?${query}` : '/login');
     }
-  }, [isAuthChecking, currentUser, pathname, router]);
+  }, [isAuthChecking, currentUser, pathname, router, authAlert]);
 
   if (isAuthChecking || !currentUser) {
     return (
