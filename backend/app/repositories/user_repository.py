@@ -35,3 +35,13 @@ class UserRepository:
         self.db.add(user)
         self.db.flush()
         return user
+
+    def lock_by_id(self, user_id: int) -> User | None:
+        """Khóa bản ghi người dùng trong transaction hiện tại."""
+        stmt = (
+            select(User)
+            .where(User.user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return self.db.scalar(stmt)
