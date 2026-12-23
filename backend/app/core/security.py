@@ -22,9 +22,15 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed_password: str) -> bool:
+    """Xác thực mật khẩu và kiểm tra giới hạn 72 byte của bcrypt."""
+    password_bytes = password.encode("utf-8")
+
+    if len(password_bytes) > 72:
+        return False
+
     return bcrypt.checkpw(
-        password.encode("utf-8"),
-        hashed_password.encode("utf-8")
+        password_bytes,
+        hashed_password.encode("utf-8"),
     )
 
 
