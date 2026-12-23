@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 from logging.config import fileConfig
@@ -8,7 +9,6 @@ sys.path.insert(0, str(BASE_DIR))
 from sqlalchemy import engine_from_config, pool
 from alembic import context
 
-from app.core.config import settings
 from app.models import Base
 
 config = context.config
@@ -19,8 +19,17 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def _database_url() -> str:
+    if os.environ.get("DATABASE_URL"):
+        return os.environ["DATABASE_URL"]
+
+    from app.core.config import settings
+
+    return settings.DATABASE_URL
+
+
 def run_migrations_offline() -> None:
-    url = settings.DATABASE_URL
+    url = _database_url()
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -35,7 +44,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = settings.DATABASE_URL
+    configuration["sqlalchemy.url"] = _database_url()
 
     connectable = engine_from_config(
         configuration,

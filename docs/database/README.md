@@ -199,6 +199,7 @@ Theo yêu cầu kỹ thuật của học phần, cơ sở dữ liệu cung cấp
 * Tên View: `vw_branch_daily_sales_report`
 * Mục đích: Tổng hợp doanh thu, giá vốn bán hàng (COGS), chiết khấu và lợi nhuận gộp theo từng chi nhánh và theo từng ngày từ dữ liệu giao dịch thực tế.
 * Phục vụ: Màn hình Báo cáo Quản trị của Admin và Quản lý chi nhánh.
+* Chỉ tính đơn có `order_status = 'COMPLETED'` và `payment_status = 'PAID'`; ngày báo cáo dùng múi giờ `Asia/Ho_Chi_Minh`.
 
 ### 5.2. View Tra cứu Tồn kho Chi tiết & Cảnh báo Hết hàng (UC10, UC25)
 * Tên View: `vw_branch_inventory_status`
@@ -232,11 +233,15 @@ Các revision tạo thành một chuỗi duy nhất:
 | `008` | Check/index bổ sung và reporting views |
 | `009` | Giá sản phẩm và biến thể không âm |
 | `010` | Khôi phục index địa chỉ và áp dụng chính sách FK catalog |
+| `011` | Sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` |
+| `012` | Khóa toàn vẹn dữ liệu bằng `CHECK`, chuẩn hóa `ON DELETE` và trigger `updated_at` |
 
 `customer_addresses` chỉ được tạo ở revision `002`; các revision `003` trở đi không tạo lại bảng này. Revision `004` là điểm bắt đầu phần catalog, phụ thuộc Auth/RBAC tại `003`.
 Revision `003` bỏ index `customer_addresses.user_id`; revision `010` khôi phục index phục vụ truy vấn theo khách hàng. Metadata dùng naming convention tương thích tên mặc định PostgreSQL cho PK, UNIQUE, CHECK (giữ tên constraint đã khai báo), FK và index, để autogenerate render thao tác drop/recreate có tên.
 
 Trước khi nâng cấp database đang có dữ liệu, kiểm tra revision hiện tại bằng `python -m alembic current` và tạo backup. Từ `001`, các migration giữ nguyên bảng `users`, `roles`, `permissions` và các bảng gán quyền; tuy nhiên `002` **xóa bảng `audit_logs`**, và yêu cầu `branches.address` không NULL mà không backfill. Database cũ có chi nhánh thiếu địa chỉ phải được xử lý trước khi upgrade. Tên FK quản lý chi nhánh trong `002` đã được sửa để downgrade dùng đúng tên PostgreSQL. Downgrade `002` tạo lại `audit_logs` rỗng, không khôi phục log đã xóa. Không dùng `stamp` để bỏ qua migration chưa được xác minh.
+
+Integration test chạy Alembic thật trên PostgreSQL. Đặt `RETAIL_TEST_DATABASE_URL` trong `backend/.env` hoặc environment của tiến trình, trỏ tới **database test chuyên dụng**, rồi chạy `python -m unittest discover -s tests` từ `backend`; test tạo schema ngẫu nhiên riêng, nâng lên revision cần kiểm tra, chạy các case dữ liệu và downgrade, rồi xóa schema đó. Tài khoản cần quyền tạo và xóa schema. Không trỏ biến này vào production hoặc database có dữ liệu cần giữ. Nếu biến không được đặt, các integration test PostgreSQL sẽ được skip.
 
 ### Tạo database mới
 
@@ -285,9 +290,51 @@ Seeder in ra ID database thực tế (các ID tùy thuộc dữ liệu đã có)
 | Công khai | `demo-phu-kien` | `demo-phone-case` | `DEMO-CASE-CLR-STD` |
 | Đang ẩn | `demo-dien-thoai` | `demo-hidden-phone` | `DEMO-HIDDEN-GRY-64` |
 
-Seed tạo cây danh mục gồm `demo-products` và hai danh mục con, cùng ảnh SVG placeholder tự chứa cho từng SKU demo trong `product_images`. Role được gán cho tài khoản mẫu, nhưng chưa tạo `permissions`/`role_permissions`: DBML/repository hiện chưa định nghĩa danh sách permission codes và ma trận cấp quyền chính thức, nên không tự suy diễn quyền quản trị.
+Seed tạo cây danh mục gồm `demo-products` và hai danh mục con, cùng ảnh SVG placeholder tự chứa cho từng SKU demo trong `product_images`.
 
 Tồn khả dụng của từng biến thể được đọc từ `inventory_levels` theo `(branch_id, variant_id)` và tính là `on_hand_qty - reserved_qty`; không lấy số tồn từ bản ghi sản phẩm hoặc biến thể. Hai chi nhánh mẫu là `DEMO-HN` và `DEMO-HCM`.
+
+### Ma trận quyền RBAC mặc định
+
+Seeder bổ sung mã còn thiếu vào `permissions`, gán quyền mặc định trong `role_permissions` và cấp quyền truy cập chi nhánh trong `user_branch_access` trong cùng transaction. Các định nghĩa và quyền gán đã tồn tại được giữ nguyên. Ma trận bên dưới mô tả dữ liệu mặc định trên database mới. Việc kiểm tra quyền và phạm vi chi nhánh khi xử lý yêu cầu thuộc về API.
+
+`user_branch_access` gán `dev-manager-hanoi`, `dev-warehouse` và `dev-sales` vào `DEMO-HN`, còn `dev-manager-hcm` vào `DEMO-HCM`.
+
+| Nhóm quyền | `permission_code` | Use Case | `ADMIN` | `BRANCH_MANAGER` | `WAREHOUSE_STAFF` | `SALES_STAFF` | `CUSTOMER` |
+|---|---|---|:---:|:---:|:---:|:---:|:---:|
+| Tài khoản & RBAC | `USER_MANAGE` | UC04 | x | | | | |
+| Tài khoản & RBAC | `BRANCH_MANAGE` | UC26 | x | | | | |
+| Danh mục & sản phẩm | `PRODUCT_MANAGE` | UC06 | x | | | | |
+| Danh mục & sản phẩm | `SUPPLIER_MANAGE` | UC07 | x | x | | | |
+| Nhập hàng & kho | `PO_CREATE` | UC08 | x | x | | | |
+| Nhập hàng & kho | `PO_RECEIVE` | UC09 | x | x | x | | |
+| Nhập hàng & kho | `INVENTORY_VIEW` | UC10 | x | x | x | x | |
+| Nhập hàng & kho | `TRANSFER_CREATE` | UC11 | x | x | x | | |
+| Nhập hàng & kho | `TRANSFER_APPROVE` | UC11 | x | x | | | |
+| Nhập hàng & kho | `TRANSFER_RECEIVE` | UC11 | x | x | x | | |
+| Nhập hàng & kho | `INVENTORY_ADJUST_CREATE` | UC12 | x | x | x | | |
+| Nhập hàng & kho | `INVENTORY_ADJUST_APPROVE` | UC12 | x | x | | | |
+| Đơn hàng & giao vận | `ORDER_PROCESS` | UC17 | x | x | | x | |
+| Đơn hàng & giao vận | `SHIPMENT_MANAGE` | UC18 | x | x | | x | |
+| Đơn hàng & giao vận | `ORDER_CANCEL_STAFF` | UC19 | x | x | | x | |
+| Khuyến mãi & hậu mãi | `COUPON_MANAGE` | UC20 | x | | | | |
+| Khuyến mãi & hậu mãi | `RETURN_PROCESS` | UC24 | x | x | | x | |
+| Báo cáo | `REPORT_VIEW_ALL` | UC25 | x | | | | |
+| Báo cáo | `REPORT_VIEW_BRANCH` | UC25 | x | x | | | |
+| Khách hàng | `CUSTOMER_SELF_MANAGE` | UC03, UC13–UC16, UC19, UC21–UC23 | | | | | x |
+
+UC01 và UC02 thuộc luồng đăng ký và xác thực. UC05 thuộc luồng xem danh mục công khai. Ba use case này không có mã quyền seed riêng.
+
+Sau khi chạy `python -m scripts.seed_dev`, truy vấn sau đếm số quyền của từng vai trò. Kết quả mặc định lần lượt là 19 quyền cho `ADMIN`, 14 cho `BRANCH_MANAGER`, 5 cho `WAREHOUSE_STAFF`, 5 cho `SALES_STAFF` và 1 cho `CUSTOMER`.
+
+```sql
+SELECT r.role_name, COUNT(rp.permission_id) AS permission_count
+FROM roles AS r
+LEFT JOIN role_permissions AS rp ON rp.role_id = r.role_id
+WHERE r.role_name IN ('ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF', 'SALES_STAFF', 'CUSTOMER')
+GROUP BY r.role_name
+ORDER BY r.role_name;
+```
 
 ### Kiểm tra dữ liệu và constraint giá
 
@@ -324,7 +371,62 @@ HAVING p.base_price <> MIN(pv.price);
 
 Không đưa `backend/.env` vào file nén hay chia sẻ; `.gitignore` chỉ ngăn Git theo dõi file, không loại file khỏi archive thủ công. Nếu đã phân phối archive chứa thông tin xác thực, hãy đổi mật khẩu database và `SECRET_KEY`, tạo archive mới không có `.env`, và coi bản archive cũ là đã lộ.
 
-Lưu ý: `vw_branch_daily_sales_report` đang có lỗi nhân tổng theo số dòng hàng. Việc sửa định nghĩa view được hoãn vì Alembic autogenerate không phát hiện thay đổi nội dung view; view hiện tại chưa được xác nhận là chính xác để báo cáo.
+Revision `011` sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` bằng cách tổng hợp số lượng và giá vốn theo đơn hàng trước khi join, đồng thời chỉ tổng hợp item thuộc đơn `COMPLETED` và `PAID`. Downgrade `011` khôi phục định nghĩa cũ tại `008`, nên sẽ khôi phục cả lỗi nhân tổng.
+
+Revision `012` bổ sung các `CHECK` constraint cho giao dịch, khuyến mãi, kho và hậu mãi; chuẩn hóa `ON DELETE` cho FK nghiệp vụ; và gắn trigger `set_updated_at()` cho tất cả bảng có `updated_at`. Trước khi upgrade `012`, kiểm tra dữ liệu cũ ít nhất bằng các truy vấn sau:
+
+```sql
+SELECT order_id FROM orders
+WHERE subtotal_amount < 0 OR discount_amount < 0 OR shipping_fee < 0
+   OR discount_amount > subtotal_amount
+   OR total_amount < 0
+   OR total_amount <> subtotal_amount - discount_amount + shipping_fee
+   OR payment_method NOT IN ('COD', 'ONLINE_PAYMENT')
+   OR payment_status NOT IN ('UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED')
+   OR order_status NOT IN (
+       'PENDING_PAYMENT', 'PENDING_CONFIRMATION', 'CONFIRMED',
+       'PREPARING', 'SHIPPING', 'COMPLETED', 'CANCELLED'
+   );
+
+SELECT coupon_id FROM coupons
+WHERE min_order_amount < 0 OR used_count < 0
+   OR (max_discount_amount IS NOT NULL AND max_discount_amount < 0)
+   OR (usage_limit IS NOT NULL AND (usage_limit <= 0 OR used_count > usage_limit))
+   OR discount_type NOT IN ('PERCENTAGE', 'FIXED_AMOUNT')
+   OR (discount_type = 'PERCENTAGE' AND discount_value > 100);
+
+SELECT order_item_id FROM order_items
+WHERE unit_price < 0 OR unit_cost < 0 OR line_total < 0;
+
+SELECT payment_id FROM payments WHERE amount <= 0;
+SELECT refund_id FROM refunds WHERE amount <= 0;
+
+SELECT payment_id FROM payments
+WHERE status NOT IN ('PENDING', 'SUCCESS', 'FAILED');
+
+SELECT refund_id FROM refunds
+WHERE status NOT IN ('PENDING', 'COMPLETED', 'FAILED');
+
+SELECT po_id FROM purchase_orders
+WHERE status NOT IN (
+    'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
+);
+
+SELECT transfer_id FROM stock_transfers
+WHERE status NOT IN ('PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED');
+
+SELECT adjustment_id FROM inventory_adjustments
+WHERE status NOT IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED');
+
+SELECT shipment_id FROM shipments
+WHERE shipping_status NOT IN (
+    'WAITING_PICKUP', 'HANDED_TO_CARRIER', 'IN_TRANSIT',
+    'DELIVERED', 'DELIVERY_FAILED'
+);
+
+SELECT return_id FROM returns
+WHERE status NOT IN ('REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED');
+```
 
 ---
 

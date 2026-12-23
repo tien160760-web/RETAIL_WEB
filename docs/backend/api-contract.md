@@ -17,13 +17,96 @@ Khi gọi API Admin, gửi header `Authorization: Bearer <access_token>` của t
 | ADMIN | POST | `/admin/products` | Tạo sản phẩm cùng các biến thể |
 | ADMIN | PUT | `/admin/products/{product_id}` | Cập nhật sản phẩm, biến thể, ảnh và trạng thái hiển thị |
 
-## 2. Danh sách và phân trang
+## 2. Danh sách, tìm kiếm, sắp xếp và phân trang sản phẩm
 
-Ví dụ: `GET /api/v1/products?page=1&page_size=20&category_id=2`
+Áp dụng cho hai endpoint:
 
-`page` bắt đầu từ 1. `page_size` mặc định là 20, tối đa 100.
-Có thể bỏ `category_id` để lấy sản phẩm thuộc tất cả danh mục.
-Danh sách Admin dùng cùng tham số và cấu trúc phân trang.
+- `GET /api/v1/products` – Danh sách sản phẩm công khai.
+- `GET /api/v1/admin/products` – Danh sách sản phẩm quản trị, yêu cầu quyền ADMIN.
+
+### 2.1. Tham số truy vấn
+
+| Tham số | Kiểu dữ liệu | Mặc định | Mô tả |
+|---|---|---|---|
+| `page` | integer | `1` | Trang hiện tại, bắt đầu từ 1 |
+| `page_size` | integer | `20` | Số sản phẩm mỗi trang, từ 1 đến 100 |
+| `category_id` | integer | null | Lọc theo ID danh mục |
+| `q` | string | null | Tìm kiếm theo tên sản phẩm, mô tả hoặc SKU, tối đa 255 ký tự |
+| `sort` | string | `newest` | Thứ tự sắp xếp sản phẩm |
+| `is_active` | boolean | null | Chỉ dành cho Admin. `true` lấy sản phẩm đang bán, `false` lấy sản phẩm tạm ẩn, bỏ qua tham số để lấy tất cả |
+
+Các giá trị hợp lệ của `sort`:
+
+| Giá trị | Chức năng |
+|---|---|
+| `newest` | Sản phẩm có ID lớn hơn hiển thị trước |
+| `price_asc` | Giá hiển thị (`display_price`) tăng dần |
+| `price_desc` | Giá hiển thị (`display_price`) giảm dần |
+
+### 2.2. Quy tắc xử lý
+
+- Tìm kiếm theo một phần từ khóa, không phân biệt chữ hoa và chữ thường.
+- Từ khóa rỗng hoặc chỉ chứa khoảng trắng được bỏ qua.
+- Có thể kết hợp tìm kiếm, lọc danh mục, sắp xếp và phân trang.
+- Backend thực hiện lọc và sắp xếp trên toàn bộ tập kết quả trước khi phân trang.
+- `base_price` là giá thấp nhất của tất cả biến thể, bao gồm cả biến thể đã ẩn.
+- API Customer trả `display_price` bằng giá thấp nhất của các biến thể đang hoạt động.
+- API Admin trả `display_price` bằng `base_price`.
+- Khi không có biến thể đang hoạt động, API Customer trả `display_price: null`.
+- Sắp xếp theo giá sử dụng `display_price`. Sản phẩm có giá trị null được xếp cuối ở cả hai chiều sắp xếp.
+- Khi bằng giá, sản phẩm có ID lớn hơn hiển thị trước.
+- API công khai chỉ trả sản phẩm đang hoạt động thuộc danh mục đang hoạt động và các biến thể đang hoạt động.
+- API Admin trả cả sản phẩm và biến thể đã ẩn.
+- Khi tìm kiếm theo SKU, API công khai chỉ xét SKU của biến thể đang hoạt động.
+- Khi không có kết quả, API trả `200` với `items: []` và `total: 0`.
+- Tham số không hợp lệ trả `422 VALIDATION_ERROR`.
+- API Admin hỗ trợ lọc theo trạng thái sản phẩm bằng `is_active`.
+- Có thể kết hợp `is_active` với `category_id`, `q`, `sort` và phân trang.
+- Trường `total` trả về tổng số sản phẩm thỏa mãn toàn bộ điều kiện lọc trước khi phân trang.
+- API Customer vẫn chỉ trả về sản phẩm công khai thuộc danh mục đang hoạt động.
+
+### 2.3. Ví dụ request
+
+Tìm kiếm theo SKU:
+
+```http
+GET /api/v1/products?q=AO-COTTON-DEN-M
+```
+
+Lọc danh mục và sắp xếp giá tăng dần:
+
+```http
+GET /api/v1/products?category_id=2&sort=price_asc&page=1&page_size=20
+```
+
+Tìm kiếm sản phẩm trong trang quản trị:
+
+```http
+GET /api/v1/admin/products?q=cotton&sort=newest&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+Lọc sản phẩm đang bán trong trang quản trị:
+
+```http
+GET /api/v1/admin/products?is_active=true&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+
+Lọc sản phẩm tạm ẩn trong trang quản trị:
+
+```http
+GET /api/v1/admin/products?is_active=false&page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+
+Kết hợp lọc trạng thái, tìm kiếm và danh mục:
+
+```http
+GET /api/v1/admin/products?is_active=true&q=cotton&category_id=2
+Authorization: Bearer <access_token>
+```
+
+### 2.4. Cấu trúc response
 
 Ví dụ response `200`:
 
@@ -37,8 +120,28 @@ Ví dụ response `200`:
       "slug": "ao-thun-co-ban",
       "description": "Áo cotton",
       "base_price": "150000.00",
+      "display_price": "150000.00",
       "is_active": true,
-      "thumbnail_url": null
+      "thumbnail_url": null,
+      "variant_count": 2,
+      "variants": [
+        {
+          "variant_id": 31,
+          "sku": "AO-COTTON-DEN-M",
+          "color": "Đen",
+          "size": "M",
+          "price": "150000.00",
+          "is_active": true
+        },
+        {
+          "variant_id": 32,
+          "sku": "AO-COTTON-TRANG-L",
+          "color": "Trắng",
+          "size": "L",
+          "price": "160000.00",
+          "is_active": true
+        }
+      ]
     }
   ],
   "total": 1,
@@ -47,8 +150,43 @@ Ví dụ response `200`:
 }
 ```
 
-Frontend dùng `total` và `page_size` để tính số trang. Khi người dùng mở một sản phẩm, gọi endpoint chi tiết để lấy `variants` và `images`.
+### 2.5. Quy định tích hợp Frontend
 
+| Trường | Ý nghĩa |
+|---|---|
+| `base_price` | Giá cơ bản của sản phẩm, tính trên tất cả biến thể |
+| `display_price` | Giá hiển thị theo quyền truy cập, dạng chuỗi thập phân hoặc null |
+| `variant_count` | Số biến thể được trả về theo quyền truy cập |
+| `variants` | Danh sách biến thể của sản phẩm |
+| `sku` | Mã định danh biến thể |
+| `color` | Màu sắc, có thể null |
+| `size` | Kích cỡ hoặc quy cách, có thể null |
+| `price` | Giá bán của biến thể, trả về dạng chuỗi thập phân |
+| `is_active` | Trạng thái hoạt động |
+| `total` | Tổng số sản phẩm sau khi lọc, trước khi phân trang |
+
+Frontend Admin:
+
+- Sử dụng `variant_count` để hiển thị số lượng biến thể.
+- Sử dụng `variants` để hiển thị SKU, màu sắc, kích cỡ và giá bán.
+- Gửi tham số `q` đến Backend khi tìm kiếm theo tên hoặc SKU.
+- Gọi API chi tiết khi mở form chỉnh sửa để lấy đầy đủ thông tin và hình ảnh.
+
+Frontend Customer:
+
+- Sử dụng `display_price` để hiển thị giá sản phẩm trên danh sách.
+- Khi `display_price` là null, hiển thị "Tạm ngừng bán" và không sử dụng `base_price` làm giá thay thế.
+- Khi khách hàng chọn biến thể trên trang chi tiết, hiển thị `price` của biến thể được chọn.
+- Gửi tham số `q` khi tìm kiếm sản phẩm.
+- Gửi tham số `sort` khi thay đổi thứ tự sắp xếp.
+- Gọi API chi tiết khi mở sản phẩm để lấy đầy đủ hình ảnh và thông tin biến thể.
+
+Cả hai giao diện:
+
+- Sử dụng `total` và `page_size` để tính tổng số trang.
+- Đưa `page` về 1 khi thay đổi từ khóa, danh mục hoặc thứ tự sắp xếp.
+- Sử dụng kết quả tìm kiếm, sắp xếp và phân trang do Backend trả về.
+- Khi tìm kiếm khớp một SKU, sản phẩm được trả về cùng toàn bộ biến thể mà người dùng có quyền xem.
 ## 3. Tạo, sửa và ẩn sản phẩm
 
 Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID có thật từ `/admin/categories`.
@@ -87,14 +225,14 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 
 | HTTP | Mã lỗi | Trường hợp |
 |---|---|---|
-| 401 | `HTTP_401` | Gọi API Admin khi thiếu token hoặc token không hợp lệ |
-| 403 | `HTTP_403` | Dùng token Customer để gọi API Admin |
+| 401 | `HTTP_401` | Sai tên đăng nhập hoặc mật khẩu, thiếu token, token hết hạn hoặc không hợp lệ |
+| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc người dùng không có quyền truy cập API quản trị |
 | 404 | `PRODUCT_NOT_FOUND` | ID không tồn tại hoặc khách mở sản phẩm đã ẩn |
 | 404 | `CATEGORY_NOT_FOUND` | Gửi `category_id` không tồn tại khi lưu |
 | 409 | `SKU_ALREADY_EXISTS` | SKU xung đột với dữ liệu đã lưu |
 | 409 | `SLUG_ALREADY_EXISTS` | Slug xung đột với sản phẩm đã lưu |
 | 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, hoặc ID không thuộc sản phẩm đang sửa |
-| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, giá không hợp lệ hoặc SKU lặp ngay trong request |
+| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, mật khẩu vượt quá 72 byte UTF-8, giá không hợp lệ, SKU lặp trong request, từ khóa vượt 255 ký tự, tham số phân trang hoặc sắp xếp không hợp lệ |
 
 Ví dụ response khi trùng SKU:
 
@@ -162,3 +300,44 @@ Khi tạo hoặc cập nhật sản phẩm, frontend gửi `images` dưới dạ
 
 3. Nếu một API cần xác thực trả `401` do token hết hạn hoặc không hợp lệ, frontend xóa token đã lưu và yêu cầu người dùng đăng nhập lại. Backend hiện chưa có endpoint refresh token.
 4. Nếu API trả `403`, frontend thông báo tài khoản không có quyền hoặc đã bị vô hiệu hóa. Ví dụ, tài khoản CUSTOMER có token còn hạn vẫn nhận `403` khi gọi `/api/v1/admin/products`.
+
+### 7.1. Quy tắc kiểm tra mật khẩu
+
+Áp dụng cho hai endpoint:
+
+- `POST /api/v1/auth/register` – Đăng ký tài khoản khách hàng.
+- `POST /api/v1/auth/login` – Đăng nhập tài khoản.
+
+Quy tắc xử lý:
+
+- Mật khẩu đăng ký phải có tối thiểu 8 ký tự.
+- Mật khẩu đăng ký và đăng nhập không được vượt quá 72 byte sau khi mã hóa UTF-8.
+- Backend kiểm tra độ dài mật khẩu trước khi thực hiện băm hoặc xác thực bằng bcrypt.
+- Backend không tự động cắt ngắn mật khẩu.
+- Mật khẩu vượt giới hạn trả `422 VALIDATION_ERROR`.
+
+Ví dụ cách tính độ dài mật khẩu:
+
+| Dữ liệu | Số ký tự | Số byte UTF-8 | Kết quả kiểm tra độ dài |
+|---|---|---|---|
+| Ký tự `a` lặp 72 lần | 72 | 72 | Hợp lệ |
+| Ký tự `a` lặp 73 lần | 73 | 73 | Không hợp lệ |
+| Ký tự `á` lặp 36 lần | 36 | 72 | Hợp lệ |
+| Ký tự `á` lặp 37 lần | 37 | 74 | Không hợp lệ |
+
+### 7.2. Xử lý kết quả đăng nhập
+
+| HTTP | Trường hợp | Xử lý phía Frontend |
+|---|---|---|
+| 200 | Đăng nhập thành công | Lưu access token và chuyển đến giao diện phù hợp với vai trò |
+| 401 | Sai tên đăng nhập hoặc mật khẩu | Hiển thị thông báo đăng nhập không thành công |
+| 403 | Tài khoản bị vô hiệu hóa | Thông báo tài khoản đã bị vô hiệu hóa |
+| 422 | Mật khẩu vượt quá 72 byte hoặc dữ liệu đầu vào không hợp lệ | Hiển thị thông báo lỗi validation tương ứng |
+
+### 7.3. Quy định tích hợp Frontend
+
+- Kiểm tra độ dài mật khẩu theo số byte UTF-8 trước khi gửi yêu cầu.
+- Có thể sử dụng `new TextEncoder().encode(password).length` trong JavaScript để tính số byte UTF-8.
+- Không tự động cắt ngắn mật khẩu người dùng nhập.
+- Khi nhận `422 VALIDATION_ERROR`, đọc thông tin lỗi trong `error.details` để hiển thị thông báo phù hợp với từng trường dữ liệu.
+- Phân biệt lỗi `401` khi đăng nhập sai thông tin với lỗi `401` do token hết hạn khi gọi API cần xác thực.
