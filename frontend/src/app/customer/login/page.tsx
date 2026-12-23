@@ -1,20 +1,27 @@
 'use client';
 
 import { Suspense, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAdminContext } from '../../../context/AdminContext';
 import { CustomerLayout } from '../../../components/customer/CustomerLayout';
 import { CustomerLoginPage } from '../../../views/customer/CustomerLoginPage';
 
 function CustomerLoginInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { currentUser, isAuthChecking } = useAdminContext();
 
   useEffect(() => {
     if (!isAuthChecking && currentUser) {
-      router.replace(currentUser.role === 'CUSTOMER' ? '/shop' : '/products');
+      const from = searchParams.get('from');
+      const isSafe = Boolean(from && from.startsWith('/') && !from.startsWith('//'));
+      if (currentUser.role === 'CUSTOMER') {
+        router.replace(isSafe && !from!.startsWith('/products') ? from! : '/shop');
+      } else {
+        router.replace(isSafe ? from! : '/products');
+      }
     }
-  }, [currentUser, isAuthChecking, router]);
+  }, [currentUser, isAuthChecking, router, searchParams]);
 
   return (
     <CustomerLayout>

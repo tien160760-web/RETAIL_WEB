@@ -73,6 +73,8 @@ npm run start
 | `fe_customer` | Chi tiết sản phẩm | `http://localhost:3000/shop/products/{id}` |
 | `fe_customer` | Đăng nhập khách hàng | `http://localhost:3000/customer/login` |
 | `fe_customer` | Đăng ký khách hàng | `http://localhost:3000/customer/register` |
+| `fe_customer` | Thông tin cá nhân khách hàng | `http://localhost:3000/customer/account` |
+| `fe_customer` | Sổ địa chỉ nhận hàng (UC03) | `http://localhost:3000/customer/addresses` |
 
 Kiểm tra nhanh trực tiếp Backend (`8012`) và qua Next.js rewrites proxy (`3000`):
 
@@ -145,74 +147,84 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 
 ---
 
-## 3. `fe_customer` – Phân hệ Khách hàng (Issue #13)
+## 3. `fe_customer` – Phân hệ Khách hàng (Issue #13 & Issue #40 – v2.0.0)
 
-*(Bổ sung từ PR #22 và cập nhật đồng bộ với tích hợp PR #24 + API contract PR #28)*
+*(Bao gồm tính năng v1.0.0 từ Issue #13 / PR #22 / PR #24 / PR #28 và nâng cấp v2.0.0 theo Issue #40)*
 
-**Phân hệ:** Giao diện khách hàng – Xác thực và Tra cứu sản phẩm (Customer Storefront)  
-**Người phụ trách:** Vũ Mạnh Hiếu
+**Phân hệ:** Giao diện khách hàng – Tài khoản, Sổ địa chỉ nhận hàng (UC03) và Tra cứu sản phẩm  
+**Người phụ trách:** Vũ Mạnh Hiếu *(Reviewer: Phạm Ngọc Tài)*
 
-### 3.1. Cấu trúc tính năng đã triển khai (Issue #13)
+### 3.1. Cấu trúc tính năng đã triển khai
 
 #### Nền tảng & Tổ chức mã nguồn
 - Tích hợp cùng khu vực quản trị trên nền **Next.js 15 App Router**, React 19, TypeScript và Tailwind CSS v4.
 - Tổ chức mã nguồn phân hệ Customer:
-  - Route App Router: `src/app/shop/page.tsx`, `src/app/shop/products/page.tsx`, `src/app/shop/products/[id]/page.tsx`, `src/app/customer/login/page.tsx`, `src/app/customer/register/page.tsx`.
-  - Màn hình & component: `src/views/customer/*`, `src/components/customer/*`, `src/styles/customer.css`.
-  - Service & hook dữ liệu: `src/services/customerCatalog.ts`, `src/hooks/useCustomerCatalog.ts`.
-- Dùng chung `AdminContext` và API client (`src/config/api.ts`) để quản lý phiên đăng nhập JWT và phân biệt quyền `CUSTOMER` với tài khoản quản trị.
+  - Route App Router: `src/app/shop/page.tsx`, `src/app/shop/products/page.tsx`, `src/app/shop/products/[id]/page.tsx`, `src/app/customer/login/page.tsx`, `src/app/customer/register/page.tsx`, `src/app/customer/account/page.tsx`, `src/app/customer/addresses/page.tsx`.
+  - Màn hình & component: `src/views/customer/*`, `src/components/customer/*` (gồm `CustomerAccountShell.tsx`), `src/styles/customer.css`.
+  - Service & hook dữ liệu: `src/services/customerCatalog.ts`, `src/services/customerAccount.ts`, `src/hooks/useCustomerCatalog.ts`.
+- Dùng chung `AdminContext` (thêm helper `syncCurrentUserProfile`) và API client (`src/config/api.ts`) để quản lý phiên đăng nhập JWT và phân biệt quyền `CUSTOMER` với tài khoản quản trị.
 
-#### Xác thực khách hàng
-- Trang đăng nhập khách hàng tại `/customer/login` và đăng ký tại `/customer/register`.
-- Tích hợp với API xác thực dùng chung của Backend:
-  - `POST /api/v1/auth/register` – đăng ký tài khoản khách hàng.
-  - `POST /api/v1/auth/login` – đăng nhập và nhận JWT.
-  - `GET /api/v1/auth/me` – xác minh phiên đăng nhập hiện tại.
-- Khu vực cửa hàng công khai (`/shop`, `/shop/products`, `/shop/products/:id`) truy cập tự do không cần đăng nhập; tài khoản `CUSTOMER` bị chặn `403 Forbidden` khi vào route quản trị (`/products*`).
+#### Xác thực & Hồ sơ cá nhân khách hàng (Issue #40 – Mục 2.1)
+- Trang đăng nhập `/customer/login` và đăng ký `/customer/register`:
+  - Kiểm tra dữ liệu đầu vào trước khi gửi request (họ tên, số điện thoại hợp lệ, mật khẩu 8 ký tự–72 byte UTF-8, xác nhận mật khẩu).
+  - Hỗ trợ chuyển hướng an toàn theo `?from=...` và thông báo hết phiên khi có `?expired=1`.
+  - Chặn gửi trùng request khi đang xử lý (`disabled={submitting}`).
+- Trang thông tin cá nhân `/customer/account`:
+  - Đọc thông tin mới nhất từ `GET /api/v1/auth/me` (hiển thị tên đăng nhập, email chỉ đọc, trạng thái hoạt động, ngày tham gia).
+  - Cập nhật họ tên & số điện thoại qua `PUT /api/v1/auth/me`, validate phía client, hiển thị rõ thành công/thất bại và đồng bộ ngay tên hiển thị trên header.
+  - Khi nhận `401` (hết phiên), tự đăng xuất và chuyển về `/customer/login?expired=1`.
 
-#### Danh mục, tìm kiếm, sắp xếp, phân trang và chi tiết sản phẩm
+#### Quản lý địa chỉ nhận hàng – UC03 (Issue #40 – Mục 2.2)
+- Trang sổ địa chỉ `/customer/addresses`, tích hợp bộ API thuộc **Issue #37**:
+  - `GET /api/v1/auth/me/addresses`
+  - `POST /api/v1/auth/me/addresses`
+  - `PUT /api/v1/auth/me/addresses/{address_id}`
+  - `DELETE /api/v1/auth/me/addresses/{address_id}`
+- Hỗ trợ đầy đủ: danh sách địa chỉ (nhấn mạnh badge **Mặc định**), thêm địa chỉ mới (tự chọn mặc định cho địa chỉ đầu tiên), chỉnh sửa, đặt làm mặc định, xóa có modal xác nhận (cảnh báo khi xóa địa chỉ mặc định), trạng thái empty/loading/error kèm nút **Thử lại**, kiểm tra thông tin người nhận/SĐT/địa chỉ, ngăn thao tác trùng khi đang xử lý và tự đồng bộ lại danh sách sau mỗi thao tác thành công.
+- *Lưu ý phụ thuộc:* Trên nhánh `develop`, API `/api/v1/auth/me/addresses` thuộc **Issue #37** cần được Backend gộp vào trước khi chạy end-to-end với PostgreSQL thật.
+
+#### Danh mục, tìm kiếm, sắp xếp, phân trang và chi tiết sản phẩm (Mục 2.3 & 2.4)
 - **Trang chủ cửa hàng (`/shop`):** hiển thị danh mục đang hoạt động và sản phẩm nổi bật (`GET /api/v1/products?page=1&page_size=8`).
 - **Danh sách sản phẩm (`/shop/products`):**
-  - Phân trang phía server theo API (`page`, `page_size=20`, tính `totalPages` từ `total` và `page_size`), đồng bộ URL `?page=...`, hỗ trợ nút **Trang trước / số trang / Trang sau** và tự động điều chỉnh nếu trang vượt quá tổng số trang thực tế.
-  - Lọc danh mục theo `category_id` qua API.
-  - Tìm kiếm toàn danh mục qua tham số `q` (tối đa 255 ký tự) theo tên sản phẩm, mô tả hoặc mã SKU của biến thể đang hoạt động.
-  - Sắp xếp toàn danh mục qua tham số `sort` của Backend (`newest`, `price_asc`, `price_desc`); sản phẩm có `display_price: null` được xếp cuối ở cả hai chiều giá.
-  - Tự động đưa `page` về `1` khi thay đổi từ khóa `q`, danh mục `category_id` hoặc thứ tự sắp xếp `sort`.
-- **Hiển thị giá (`display_price`):**
-  - Danh sách và thẻ sản phẩm dùng trực tiếp `display_price` từ Backend (giá thấp nhất trong các biến thể đang hoạt động).
-  - Khi `display_price` là `null` (không còn biến thể đang hoạt động), hiển thị **"Tạm ngừng bán"** và **không** dùng `base_price` thay thế.
+  - Phân trang phía server theo API (`page`, `page_size=20`, tính `totalPages` từ `total` và `page_size`), đồng bộ URL `?page=...`, nút **Trang trước / số trang / Trang sau** và tự động điều chỉnh khi trang vượt quá `totalPages`.
+  - Lọc danh mục theo `category_id`, tìm kiếm `q` (có nút xóa nhanh `×`, tối đa 255 ký tự) theo tên sản phẩm/mô tả/SKU hoạt động, sắp xếp `sort` (`newest`, `price_asc`, `price_desc`; sản phẩm `display_price: null` xếp cuối).
+  - Tự đưa `page` về `1` khi đổi từ khóa, danh mục hoặc sắp xếp.
+  - Hiển thị `display_price`; khi `null` hiển thị **"Tạm ngừng bán"** (không dùng `base_price` thay thế).
+  - *Lưu ý bộ lọc khoảng giá:* API công khai `/api/v1/products` hiện chưa hỗ trợ tham số lọc khoảng giá (`min_price`/`max_price`).
 - **Chi tiết sản phẩm (`/shop/products/:id`):**
-  - Gọi `GET /api/v1/products/{product_id}` lấy đầy đủ thông tin sản phẩm, bộ sưu tập ảnh và các biến thể đang hoạt động.
-  - Khi chọn biến thể, cập nhật SKU, màu sắc, kích thước, `price` của biến thể được chọn và ảnh tương ứng nếu có; nếu không có biến thể hoạt động và `display_price` là `null`, hiển thị **"Tạm ngừng bán"**.
-  - **Xử lý 404 tức thời không cần F5 & phân biệt lỗi kết nối API (404 vs 503/5xx/mất mạng):**
-    - Khi API trả `404` (`PRODUCT_NOT_FOUND`), xóa ngay dữ liệu cũ và hiển thị màn hình **"Không tìm thấy sản phẩm"** (tự đồng bộ qua `BroadcastChannel`/`localStorage` khi Admin ẩn sản phẩm và re-fetch khi quay lại tab `visibilitychange`, `focus`, `pageshow` mà không cần F5).
-    - Khi mất kết nối mạng hoặc API trả `503` / `5xx`, cả trang danh sách lẫn trang chi tiết hiển thị trạng thái **lỗi kết nối API** kèm mã lỗi và nút **Thử lại** — không nhầm lẫn sang "Không tìm thấy sản phẩm" hay "0 sản phẩm".
+  - Gọi `GET /api/v1/products/{product_id}` lấy đầy đủ thông tin, album ảnh và các biến thể đang hoạt động.
+  - **Chọn biến thể 2 cấp Màu sắc × Kích thước:** tự động khớp biến thể theo `(color, size)`, cập nhật SKU, `price` và ảnh đại diện. Đánh dấu trực quan các tổ hợp không tồn tại; nếu người dùng chọn tổ hợp không tồn tại/ngừng bán, hiển thị cảnh báo rõ ràng kèm nút 1-click chuyển về biến thể hợp lệ gần nhất.
+  - **Tồn kho (tùy theo API):** hiển thị **"Còn hàng (N sản phẩm)"** hoặc **"Tạm hết hàng"** khi Backend trả trường tồn kho; không suy diễn số tồn giả định khi API chưa cung cấp.
+  - **Xử lý 404 không cần F5 & phân biệt lỗi API (`404` vs `503`/mất mạng):** `404` (`PRODUCT_NOT_FOUND`) xóa ngay dữ liệu cũ và chuyển sang **"Không tìm thấy sản phẩm"**; lỗi `503`/`5xx`/mất mạng hiển thị màn hình lỗi API kèm nút **Thử lại** trên cả danh sách và chi tiết.
 
-#### Kết nối API Catalog (Issue #12 & PR #28)
+#### Responsive & Trải nghiệm người dùng (Mục 2.5)
+- Hoàn thiện responsive trên desktop (`1280px`), tablet (`768px`) và mobile (`390px`): giữ thanh điều hướng cuộn ngang trên mobile, nút icon vào `/customer/account` ở header khi thu nhỏ màn hình, và chuyển sidebar tài khoản sang dải tab gọn trên tablet/mobile.
+
+#### Danh sách API đã tích hợp (`fe_customer`)
 
 | Phương thức | Endpoint | Mục đích |
 |---|---|---|
+| `POST` | `/api/v1/auth/register` | Đăng ký tài khoản khách hàng |
+| `POST` | `/api/v1/auth/login` | Đăng nhập và nhận JWT |
+| `GET` | `/api/v1/auth/me` | Lấy hồ sơ khách hàng hiện tại |
+| `PUT` | `/api/v1/auth/me` | Cập nhật họ tên & số điện thoại |
+| `GET` | `/api/v1/auth/me/addresses` | Lấy danh sách địa chỉ nhận hàng (Issue #37) |
+| `POST` | `/api/v1/auth/me/addresses` | Thêm địa chỉ nhận hàng mới (Issue #37) |
+| `PUT` | `/api/v1/auth/me/addresses/{address_id}` | Sửa địa chỉ / đặt làm mặc định (Issue #37) |
+| `DELETE` | `/api/v1/auth/me/addresses/{address_id}` | Xóa địa chỉ nhận hàng (Issue #37) |
 | `GET` | `/api/v1/categories` | Lấy danh sách danh mục đang hoạt động |
-| `GET` | `/api/v1/products?page=1&page_size=20&category_id=&q=&sort=` | Lấy danh sách sản phẩm phân trang, lọc danh mục, tìm kiếm theo tên/SKU (`q`) và sắp xếp (`newest`, `price_asc`, `price_desc`) |
-| `GET` | `/api/v1/products/{product_id}` | Lấy chi tiết sản phẩm, ảnh và các biến thể đang hoạt động (`404 PRODUCT_NOT_FOUND` nếu không tồn tại hoặc đã ẩn) |
+| `GET` | `/api/v1/products?page=1&page_size=20&category_id=&q=&sort=` | Danh sách sản phẩm phân trang, lọc danh mục, tìm kiếm `q`, sắp xếp `sort` |
+| `GET` | `/api/v1/products/{product_id}` | Chi tiết sản phẩm, ảnh và biến thể đang hoạt động |
 
-Cấu trúc dữ liệu ánh xạ từ API sang frontend:
-- **Sản phẩm:** `product_id`, `category_id`, `product_name`, `slug`, `description`, `base_price`, `display_price`, `is_active`, `thumbnail_url`, `variant_count`, `variants`.
-- **Biến thể:** `variant_id`, `sku`, `color`, `size`, `price`, `is_active`, `images`.
-- **Ảnh:** `image_id`, `image_url`, `is_primary`, `display_order`.
-- **Phân trang:** `items`, `total`, `page`, `page_size`.
-
-**Lưu ý về tồn kho:** Response Catalog hiện tại của Backend chưa cung cấp `on_hand_qty` và `reserved_qty` trong `VariantOut`, nên giao diện Customer v1 không suy diễn tồn kho giả định ở frontend.
-
-### 3.2. Kết quả kiểm thử tích hợp thực tế (`fe_customer` – Issue #13)
+### 3.2. Kết quả kiểm thử tích hợp thực tế (`fe_customer` – Issue #13 & Issue #40)
 
 | STT | Kịch bản kiểm thử | Kết quả kiểm thử | Trạng thái |
 | :---: | :--- | :--- | :---: |
-| 1 | Cài dependencies và kiểm tra build (`npm ci`, `npm run typecheck`, `npm run build`) | Dependencies cài đặt thành công; 0 lỗi TypeScript, build hoàn tất tất cả route | **PASS** |
-| 2 | Kiểm tra Backend health (`GET /health`) & danh mục (`GET /api/v1/categories`) qua Next.js rewrites | Trả `HTTP 200`, hiển thị đúng danh mục đang hoạt động (không hiển thị danh mục ẩn) | **PASS** |
-| 3 | Phân trang danh sách sản phẩm theo API (`GET /api/v1/products?page=&page_size=20`) | Trang 1 hiển thị 20 sản phẩm, chuyển trang gọi đúng `page` lên Backend và cập nhật tổng số trang theo `total`/`page_size` | **PASS** |
-| 4 | Tìm kiếm theo tên và SKU (`q`) & sắp xếp toàn danh mục (`sort=price_asc`, `sort=price_desc`) | Gửi đúng tham số `q` và `sort` lên Backend, tự reset `page=1` khi đổi bộ lọc/sắp xếp, hiển thị đúng kết quả Backend trả về | **PASS** |
-| 5 | Hiển thị `display_price` và trạng thái `display_price: null` | Hiển thị đúng `display_price` trên danh sách; khi `display_price` là `null` hiển thị **"Tạm ngừng bán"** và không fallback sang `base_price` | **PASS** |
-| 6 | Mở chi tiết sản phẩm (`/shop/products/{id}`) và chọn biến thể | Hiển thị ảnh và biến thể; chọn biến thể cập nhật SKU, màu, kích thước, giá bán (`price`) và ảnh tương ứng | **PASS** |
-| 7 | Admin ẩn sản phẩm khi Customer đang mở chi tiết sản phẩm (`404`) & lỗi kết nối API (`503` / mất mạng) | Trả `404` tự chuyển sang **"Không tìm thấy sản phẩm"** không cần F5; trả `503` / mất kết nối hiển thị trạng thái lỗi API kèm nút **Thử lại** trên cả danh sách và chi tiết | **PASS** |
-| 8 | Đăng ký, đăng nhập Customer và phân quyền truy cập | Đăng ký/đăng nhập thành công qua `/api/v1/auth/*`; tài khoản `CUSTOMER` vào `/products` bị chặn màn hình `403 Forbidden` | **PASS** |
+| 1 | `npm ci`, `npm run typecheck`, `npm run build` | 0 lỗi TypeScript; build đủ 13/13 route App Router (gồm `/customer/account` và `/customer/addresses`) | **PASS** |
+| 2 | Đăng ký, đăng nhập, chuyển hướng `?from=`, hết phiên (`401`) & đăng xuất | Validate đầy đủ (họ tên, SĐT, mật khẩu 8 ký tự–72 byte); chưa đăng nhập vào `/customer/account` tự chuyển `/customer/login?from=...` và quay lại sau khi đăng nhập; `401` tự chuyển `/customer/login?expired=1` | **PASS** |
+| 3 | Xem & cập nhật hồ sơ cá nhân (`GET/PUT /api/v1/auth/me`) | Đã sửa vòng lặp `GET /api/v1/auth/me` do phụ thuộc `logout`/`syncCurrentUserProfile`; API proxy `PUT /api/v1/auth/me` trả `200`; *chờ verify lại thao tác lưu trên trình duyệt sau khi mở lại Hub window* | **PARTIAL** |
+| 4 | Quản lý sổ địa chỉ (thêm, sửa, đặt mặc định, xóa xác nhận, empty state) | Empty state, validate 4 trường bắt buộc, địa chỉ đầu tự mặc định, sửa, đổi mặc định giữ nguyên sau khi reload, xóa có modal xác nhận cảnh báo địa chỉ mặc định & tự promote địa chỉ còn lại | **PASS** |
+| 5 | Phân trang API, lọc danh mục, tìm kiếm `q`, sắp xếp `price_asc`/`price_desc` & `display_price` | Tự reset `page=1`; `display_price: null` hiển thị **"Tạm ngừng bán"**; phân biệt rõ `200` rỗng, `404` và `503` | **PASS** |
+| 6 | Chi tiết sản phẩm, chọn biến thể Màu × Size, tổ hợp không tồn tại & tồn kho | Đã build và xác minh API (`#103` bất đối xứng `Đen/M, Đen/L, Trắng/M`, `#102` có `stock: 12 / 0`, `#999999` trả `404`); *chờ verify lại tương tác UI trên trình duyệt* | **PARTIAL** |
+| 7 | Admin ẩn sản phẩm khi Customer đang mở chi tiết sản phẩm (`404`) | Tự chuyển sang **"Không tìm thấy sản phẩm"** không cần F5 | **PASS** |
+| 8 | Responsive desktop/tablet/mobile & không có lỗi Console | Đã hoàn thiện CSS breakpoint `1280px` / `950px` / `700px` (`390×844`) và giữ 0 Console error ở các bước đã chạy; *chờ verify lại viewport mobile trên trình duyệt* | **PARTIAL** |

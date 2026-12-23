@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   Package,
   RefreshCw,
   ShieldCheck,
@@ -11,7 +12,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import type { CatalogProduct } from '../../types/dashboard';
+import type { CatalogProduct, ProductVariantItem } from '../../types/dashboard';
 import { useCustomerCategories } from '../../hooks/useCustomerCatalog';
 import {
   type CustomerErrorInfo,
@@ -41,6 +42,16 @@ function collectProductImages(product: CatalogProduct): string[] {
   );
 }
 
+function hasDuplicateColorSize(variants: ProductVariantItem[]): boolean {
+  const seen = new Set<string>();
+  for (const variant of variants) {
+    const key = `${variant.color}::${variant.size}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
 export function CustomerProductDetailPage() {
   const params = useParams<{ id?: string | string[] }>();
   const id = Array.isArray(params?.id) ? params.id[0] ?? '' : params?.id ?? '';
@@ -50,12 +61,23 @@ export function CustomerProductDetailPage() {
   const [product, setProduct] = useState<CatalogProduct | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [selectedColor, setSelectedColor] = useState('');
+  const [selectedSize, setSelectedSize] = useState('');
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [selectedImage, setSelectedImage] = useState('');
   const [errorInfo, setErrorInfo] = useState<CustomerErrorInfo | null>(null);
 
   const requestIdRef = useRef(0);
   const lastRevalidateAtRef = useRef(0);
+
+  const applyVariantSelection = useCallback((variant: ProductVariantItem) => {
+    setSelectedVariantId(variant.id);
+    setSelectedColor(variant.color);
+    setSelectedSize(variant.size);
+    if (variant.imageUrl) {
+      setSelectedImage(variant.imageUrl);
+    }
+  }, []);
 
   const loadProduct = useCallback(
     async (background = false) => {
@@ -64,6 +86,8 @@ export function CustomerProductDetailPage() {
       if (!id) {
         setProduct(null);
         setSelectedVariantId('');
+        setSelectedColor('');
+        setSelectedSize('');
         setSelectedImage('');
         setNotFound(true);
         setErrorInfo(null);
@@ -84,6 +108,8 @@ export function CustomerProductDetailPage() {
         if (!fresh) {
           setProduct(null);
           setSelectedVariantId('');
+          setSelectedColor('');
+          setSelectedSize('');
           setSelectedImage('');
           setNotFound(true);
           setErrorInfo(null);
@@ -94,11 +120,27 @@ export function CustomerProductDetailPage() {
         setProduct(fresh);
         setNotFound(false);
         setErrorInfo(null);
-        setSelectedVariantId((previous) =>
-          previous && fresh.variants.some((variant) => variant.id === previous)
-            ? previous
-            : fresh.variants[0]?.id ?? ''
-        );
+
+        if (fresh.variants.length > 0) {
+          setSelectedVariantId((previous) => {
+            const existing = previous
+              ? fresh.variants.find((variant) => variant.id === previous)
+              : undefined;
+            const target = existing ?? fresh.variants[0];
+            setSelectedColor((prevColor) =>
+              existing ? target.color : prevColor && fresh.variants.some((v) => v.color === prevColor) ? prevColor : target.color
+            );
+            setSelectedSize((prevSize) =>
+              existing ? target.size : prevSize && fresh.variants.some((v) => v.size === prevSize) ? prevSize : target.size
+            );
+            return target.id;
+          });
+        } else {
+          setSelectedVariantId('');
+          setSelectedColor('');
+          setSelectedSize('');
+        }
+
         setSelectedImage((previous) =>
           previous && freshImages.includes(previous)
             ? previous
@@ -112,6 +154,8 @@ export function CustomerProductDetailPage() {
         if (classified.kind === 'not_found') {
           setProduct(null);
           setSelectedVariantId('');
+          setSelectedColor('');
+          setSelectedSize('');
           setSelectedImage('');
           setNotFound(true);
           setErrorInfo(null);
@@ -132,6 +176,8 @@ export function CustomerProductDetailPage() {
   useEffect(() => {
     setProduct(null);
     setSelectedVariantId('');
+    setSelectedColor('');
+    setSelectedSize('');
     setSelectedImage('');
     setNotFound(false);
     setErrorInfo(null);
@@ -188,23 +234,98 @@ export function CustomerProductDetailPage() {
     };
   }, [id, loadProduct]);
 
-  const selectedVariant = useMemo(
-    () => product?.variants.find((variant) => variant.id === selectedVariantId) ?? product?.variants[0],
-    [product, selectedVariantId]
+  const variants = product?.variants ?? [];
+  const uniqueColors = useMemo(
+    () => Array.from(new Set(variants.map((variant) => variant.color))),
+    [variants]
   );
-  const detailPrice =
-    selectedVariant && Number.isFinite(selectedVariant.price)
+  const uniqueSizes = useMemo(
+    () => Array.from(new Set(variants.map((variant) => variant.size))),
+    [variants]
+  );
+  const useMatrixSelector = useMemo(
+    () =>
+      variants.length > 0 &&
+      !hasDuplicateColorSize(variants) &&
+      (uniqueColors.length > 1 || uniqueSizes.length > 1),
+    [uniqueColors.length, uniqueSizes.length, variants]
+  );
+
+  const selectedVariant = useMemo(() => {
+    if (variants.length === 0) return null;
+    if (useMatrixSelector) {
+      return (
+        variants.find(
+          (variant) =>
+            variant.color === selectedColor && variant.size === selectedSize
+        ) ?? null
+      );
+    }
+    return (
+      variants.find((variant) => variant.id === selectedVariantId) ??
+      variants[0] ??
+      null
+    );
+  }, [selectedColor, selectedSize, selectedVariantId, useMatrixSelector, variants]);
+
+  const isInvalidCombination = useMatrixSelector && !selectedVariant;
+
+  const suggestedVariant = useMemo(() => {
+    if (!isInvalidCombination) return null;
+    return (
+      variants.find((variant) => variant.color === selectedColor) ??
+      variants.find((variant) => variant.size === selectedSize) ??
+      variants[0] ??
+      null
+    );
+  }, [isInvalidCombination, selectedColor, selectedSize, variants]);
+
+  const detailPrice = isInvalidCombination
+    ? null
+    : selectedVariant && Number.isFinite(selectedVariant.price)
       ? selectedVariant.price
-      : typeof product?.displayPrice === 'number' &&
+      : variants.length === 0 &&
+          typeof product?.displayPrice === 'number' &&
           Number.isFinite(product.displayPrice)
         ? product.displayPrice
         : null;
-  const categoryName = categories.find((category) => category.id === product?.categoryId)?.name;
+
+  const categoryName = categories.find(
+    (category) => category.id === product?.categoryId
+  )?.name;
+
   const uniqueImages = useMemo(
     () => (product ? collectProductImages(product) : []),
     [product]
   );
   const imageToShow = selectedImage || uniqueImages[0];
+  const stock = selectedVariant?.stock;
+
+  function handleSelectColor(color: string) {
+    setSelectedColor(color);
+    const matched = variants.find(
+      (variant) => variant.color === color && variant.size === selectedSize
+    );
+    if (matched) {
+      setSelectedVariantId(matched.id);
+      if (matched.imageUrl) setSelectedImage(matched.imageUrl);
+    } else {
+      setSelectedVariantId('');
+    }
+  }
+
+  function handleSelectSize(size: string) {
+    setSelectedSize(size);
+    const matched = variants.find(
+      (variant) => variant.color === selectedColor && variant.size === size
+    );
+    if (matched) {
+      setSelectedVariantId(matched.id);
+      if (matched.imageUrl) setSelectedImage(matched.imageUrl);
+    } else {
+      setSelectedVariantId('');
+    }
+  }
 
   if (loading && !product && !notFound && !errorInfo) {
     return (
@@ -303,7 +424,7 @@ export function CustomerProductDetailPage() {
                   className={image === imageToShow ? 'is-active' : ''}
                   onClick={() => setSelectedImage(image)}
                 >
-                  <img src={image} alt="Ảnh sản phẩm" />
+                  <img src={image} alt={`Ảnh sản phẩm ${product.name}`} />
                 </button>
               ))}
             </div>
@@ -316,35 +437,133 @@ export function CustomerProductDetailPage() {
           <p
             className={`customer-detail-price${detailPrice === null ? ' is-unavailable' : ''}`}
           >
-            {detailPrice !== null ? formatVnd(detailPrice) : 'Tạm ngừng bán'}
+            {isInvalidCombination
+              ? 'Biến thể không khả dụng'
+              : detailPrice !== null
+                ? formatVnd(detailPrice)
+                : 'Tạm ngừng bán'}
           </p>
           <p className="customer-detail-description">
             {product.description ||
               'Sản phẩm được phân phối trong hệ thống RETAIL.WEB. Vui lòng chọn biến thể để xem thông tin phù hợp.'}
           </p>
 
-          {product.variants.length > 0 && (
+          {variants.length > 0 && (
             <div className="customer-variant-section">
               <div className="customer-variant-label">
                 <strong>Biến thể</strong>
-                <span>{selectedVariant?.sku}</span>
+                <span>{selectedVariant?.sku ?? 'Chưa có tổ hợp hợp lệ'}</span>
               </div>
-              <div className="customer-variant-list">
-                {product.variants.map((variant) => (
-                  <button
-                    key={variant.id}
-                    type="button"
-                    className={selectedVariant?.id === variant.id ? 'is-selected' : ''}
-                    onClick={() => {
-                      setSelectedVariantId(variant.id);
-                      if (variant.imageUrl) setSelectedImage(variant.imageUrl);
-                    }}
-                  >
-                    <span>{variant.color}</span>
-                    <small>{variant.size}</small>
-                  </button>
-                ))}
-              </div>
+
+              {useMatrixSelector ? (
+                <div className="customer-variant-groups">
+                  <div className="customer-variant-group">
+                    <span className="customer-variant-group-title">Màu sắc</span>
+                    <div className="customer-variant-list">
+                      {uniqueColors.map((color) => {
+                        const availableWithSize = variants.some(
+                          (variant) =>
+                            variant.color === color && variant.size === selectedSize
+                        );
+                        return (
+                          <button
+                            key={color}
+                            type="button"
+                            className={`customer-variant-option${selectedColor === color ? ' is-selected' : ''}${!availableWithSize ? ' is-unavailable-option' : ''}`}
+                            aria-pressed={selectedColor === color}
+                            title={
+                              availableWithSize
+                                ? color
+                                : `${color} hiện không có kích thước ${selectedSize}`
+                            }
+                            onClick={() => handleSelectColor(color)}
+                          >
+                            <span>{color}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="customer-variant-group">
+                    <span className="customer-variant-group-title">Kích thước</span>
+                    <div className="customer-variant-list">
+                      {uniqueSizes.map((size) => {
+                        const availableWithColor = variants.some(
+                          (variant) =>
+                            variant.color === selectedColor && variant.size === size
+                        );
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            className={`customer-variant-option${selectedSize === size ? ' is-selected' : ''}${!availableWithColor ? ' is-unavailable-option' : ''}`}
+                            aria-pressed={selectedSize === size}
+                            title={
+                              availableWithColor
+                                ? size
+                                : `Kích thước ${size} hiện không có màu ${selectedColor}`
+                            }
+                            onClick={() => handleSelectSize(size)}
+                          >
+                            <span>{size}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="customer-variant-list">
+                  {variants.map((variant) => (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      className={selectedVariant?.id === variant.id ? 'is-selected' : ''}
+                      onClick={() => applyVariantSelection(variant)}
+                    >
+                      <span>{variant.color}</span>
+                      <small>{variant.size}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {isInvalidCombination && (
+                <div className="customer-variant-warning" role="alert">
+                  <AlertCircle size={16} />
+                  <div>
+                    <p>
+                      Tổ hợp biến thể (Màu: <strong>{selectedColor}</strong>, Kích thước:{' '}
+                      <strong>{selectedSize}</strong>) hiện không tồn tại hoặc đã ngừng kinh doanh.
+                    </p>
+                    {suggestedVariant && (
+                      <button
+                        type="button"
+                        onClick={() => applyVariantSelection(suggestedVariant)}
+                      >
+                        Chuyển sang {suggestedVariant.color} · {suggestedVariant.size}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {selectedVariant && stock !== undefined && (
+            <div className="customer-stock-status">
+              <span className={stock > 0 ? 'is-available' : 'is-unavailable'}>
+                {stock > 0 ? (
+                  <>
+                    <CheckCircle2 size={15} /> Còn hàng ({stock} sản phẩm)
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle size={15} /> Tạm hết hàng
+                  </>
+                )}
+              </span>
             </div>
           )}
 

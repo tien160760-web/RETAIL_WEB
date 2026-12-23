@@ -16,9 +16,15 @@ export function CustomerLoginPage() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const registered = searchParams.get('registered') === '1';
+  const expired = searchParams.get('expired') === '1';
+  const fromPath = searchParams.get('from');
+  const isSafeFrom = Boolean(
+    fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError('');
     if (new TextEncoder().encode(password).length > 72) {
       setError('Sai tên đăng nhập hoặc mật khẩu.');
@@ -32,9 +38,9 @@ export function CustomerLoginPage() {
         return;
       }
       if (result.role && result.role !== 'CUSTOMER') {
-        router.replace('/products');
+        router.replace(isSafeFrom ? fromPath! : '/products');
       } else {
-        router.replace('/shop');
+        router.replace(isSafeFrom && !fromPath!.startsWith('/products') ? fromPath! : '/shop');
       }
     } finally {
       setSubmitting(false);
@@ -49,6 +55,7 @@ export function CustomerLoginPage() {
         <h1>Đăng nhập</h1>
         <p className="customer-auth-subtitle">Đăng nhập để sử dụng tài khoản khách hàng RETAIL.WEB.</p>
         {registered && <div className="customer-success-message">Tạo tài khoản thành công. Hãy đăng nhập để tiếp tục.</div>}
+        {expired && <div className="customer-data-notice" role="alert">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.</div>}
         {error && <div className="customer-error-message" role="alert">{error}</div>}
 
         <form className="customer-auth-form" onSubmit={handleSubmit}>
