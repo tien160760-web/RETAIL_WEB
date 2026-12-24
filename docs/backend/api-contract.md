@@ -1,8 +1,22 @@
-# API danh mục và sản phẩm
+# API Backend – Retail Web
 
-Tài liệu bàn giao cho Frontend Customer và Frontend Admin theo issue #12.
-Các đường dẫn dưới đây dùng tiền tố `/api/v1`. Request và response sử dụng JSON.
-Khi gọi API Admin, gửi header `Authorization: Bearer <access_token>` của tài khoản có vai trò `ADMIN`.
+Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12 và Issue #37.
+
+Phạm vi tài liệu bao gồm:
+
+- Xác thực và quản lý phiên đăng nhập.
+- Quản lý địa chỉ nhận hàng của khách hàng (UC03).
+- Quản lý tài khoản nhân viên và phân quyền (UC04).
+- Quản lý danh mục, sản phẩm và biến thể.
+
+Các đường dẫn trong bảng endpoint sử dụng tiền tố `/api/v1`.
+Request và response sử dụng JSON, ngoại trừ response `204 No Content`.
+
+Đối với API yêu cầu xác thực, gửi header `Authorization: Bearer <access_token>`.
+
+- API khách hàng yêu cầu vai trò `CUSTOMER`.
+- API quản trị yêu cầu vai trò `ADMIN`.
+- API công khai không yêu cầu đăng nhập.
 
 ## 1. Các endpoint
 
@@ -16,6 +30,14 @@ Khi gọi API Admin, gửi header `Authorization: Bearer <access_token>` của t
 | ADMIN | GET | `/admin/products/{product_id}` | Lấy chi tiết sản phẩm, ảnh và biến thể để chỉnh sửa |
 | ADMIN | POST | `/admin/products` | Tạo sản phẩm cùng các biến thể |
 | ADMIN | PUT | `/admin/products/{product_id}` | Cập nhật sản phẩm, biến thể, ảnh và trạng thái hiển thị |
+| CUSTOMER | GET | `/auth/me/addresses` | Lấy danh sách địa chỉ nhận hàng |
+| CUSTOMER | POST | `/auth/me/addresses` | Thêm địa chỉ nhận hàng |
+| CUSTOMER | PUT | `/auth/me/addresses/{address_id}` | Cập nhật địa chỉ hoặc thay đổi địa chỉ mặc định |
+| CUSTOMER | DELETE | `/auth/me/addresses/{address_id}` | Xóa địa chỉ nhận hàng |
+| ADMIN | GET | `/staff` | Tìm kiếm, lọc và phân trang nhân viên |
+| ADMIN | POST | `/staff` | Tạo tài khoản nhân viên |
+| ADMIN | PATCH | `/staff/{user_id}` | Cập nhật thông tin, khóa hoặc mở khóa tài khoản nhân viên |
+| ADMIN | PUT | `/staff/{user_id}/access` | Cập nhật vai trò và phạm vi chi nhánh của nhân viên |
 
 ## 2. Danh sách, tìm kiếm, sắp xếp và phân trang sản phẩm
 
@@ -341,3 +363,612 @@ Ví dụ cách tính độ dài mật khẩu:
 - Không tự động cắt ngắn mật khẩu người dùng nhập.
 - Khi nhận `422 VALIDATION_ERROR`, đọc thông tin lỗi trong `error.details` để hiển thị thông báo phù hợp với từng trường dữ liệu.
 - Phân biệt lỗi `401` khi đăng nhập sai thông tin với lỗi `401` do token hết hạn khi gọi API cần xác thực.
+
+## 8. Quản lý địa chỉ nhận hàng của khách hàng (UC03)
+
+Yêu cầu đăng nhập với vai trò `CUSTOMER`.
+
+Backend xác định khách hàng thông qua access token. Frontend không truyền `user_id` trong request body.
+
+### 8.1. Danh sách địa chỉ nhận hàng
+
+`GET /api/v1/auth/me/addresses`
+
+#### Tham số truy vấn
+
+| Tham số | Kiểu dữ liệu | Mặc định | Mô tả |
+|---|---|---|---|
+| `page` | integer | `1` | Trang hiện tại, bắt đầu từ 1 |
+| `page_size` | integer | `20` | Số địa chỉ mỗi trang, từ 1 đến 100 |
+
+#### Ví dụ request
+
+```http
+GET /api/v1/auth/me/addresses?page=1&page_size=20
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "items": [
+    {
+      "address_id": 15,
+      "user_id": 6,
+      "recipient_name": "Nguyễn Văn An",
+      "recipient_phone": "0901234567",
+      "address_line": "123 Nguyễn Trãi",
+      "ward": "Thanh Xuân",
+      "district": "Thanh Xuân",
+      "city": "Hà Nội",
+      "is_default": true,
+      "created_at": "2026-12-24T09:00:00+07:00",
+      "updated_at": "2026-12-24T09:00:00+07:00"
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1
+}
+```
+
+Nếu khách hàng chưa có địa chỉ, backend trả `200 OK` với `items: []` và `total: 0`.
+
+### 8.2. Thêm địa chỉ nhận hàng
+
+`POST /api/v1/auth/me/addresses`
+
+#### Request body
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `recipient_name` | string | Có | Từ 1 đến 100 ký tự |
+| `recipient_phone` | string | Có | Bắt đầu bằng `0` hoặc `+84`, theo sau là 9 chữ số với chữ số đầu từ 1 đến 9 |
+| `address_line` | string | Có | Địa chỉ chi tiết, tối thiểu 1 ký tự |
+| `ward` | string hoặc null | Không | Tối đa 100 ký tự |
+| `district` | string hoặc null | Không | Tối đa 100 ký tự |
+| `city` | string | Có | Từ 1 đến 100 ký tự |
+| `is_default` | boolean | Không | Mặc định `false` |
+
+#### Ví dụ request
+
+```json
+{
+  "recipient_name": "Nguyễn Văn An",
+  "recipient_phone": "0901234567",
+  "address_line": "123 Nguyễn Trãi",
+  "ward": "Thanh Xuân",
+  "district": "Thanh Xuân",
+  "city": "Hà Nội",
+  "is_default": false
+}
+```
+
+#### Response thành công (`201 Created`)
+
+Ví dụ khi khách hàng tạo địa chỉ đầu tiên.
+
+```json
+{
+  "address_id": 15,
+  "user_id": 6,
+  "recipient_name": "Nguyễn Văn An",
+  "recipient_phone": "0901234567",
+  "address_line": "123 Nguyễn Trãi",
+  "ward": "Thanh Xuân",
+  "district": "Thanh Xuân",
+  "city": "Hà Nội",
+  "is_default": true,
+  "created_at": "2026-12-24T09:00:00+07:00",
+  "updated_at": "2026-12-24T09:00:00+07:00"
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- Địa chỉ đầu tiên được tự động đặt làm địa chỉ mặc định, kể cả khi gửi `is_default: false`.
+- Mỗi khách hàng có tối đa một địa chỉ mặc định.
+- Khi thêm địa chỉ mới với `is_default: true`, backend bỏ trạng thái mặc định của địa chỉ cũ.
+- Các trường ngoài schema bị từ chối với mã `422 VALIDATION_ERROR`.
+
+### 8.3. Cập nhật địa chỉ nhận hàng
+
+`PUT /api/v1/auth/me/addresses/{address_id}`
+
+| Tham số đường dẫn | Kiểu dữ liệu | Quy định |
+|---|---|---|
+| `address_id` | integer | Từ 1 đến 2147483647 |
+
+API hỗ trợ cập nhật từng phần. Frontend chỉ cần gửi các trường muốn thay đổi.
+
+#### Ví dụ request
+
+```http
+PUT /api/v1/auth/me/addresses/15
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "recipient_name": "Nguyễn Văn Bình",
+  "recipient_phone": "0987654321",
+  "address_line": "456 Nguyễn Trãi",
+  "is_default": true
+}
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "address_id": 15,
+  "user_id": 6,
+  "recipient_name": "Nguyễn Văn Bình",
+  "recipient_phone": "0987654321",
+  "address_line": "456 Nguyễn Trãi",
+  "ward": "Thanh Xuân",
+  "district": "Thanh Xuân",
+  "city": "Hà Nội",
+  "is_default": true,
+  "created_at": "2026-12-24T09:00:00+07:00",
+  "updated_at": "2026-12-24T09:30:00+07:00"
+}
+```
+
+#### Quy tắc cập nhật
+
+- Chỉ được cập nhật địa chỉ thuộc tài khoản đang đăng nhập.
+- Các trường không được gửi lên sẽ giữ nguyên giá trị.
+- `ward` và `district` có thể nhận `null` để xóa dữ liệu.
+- Các trường còn lại không được nhận `null`.
+- Để chuyển địa chỉ mặc định, gửi `is_default: true` cho địa chỉ mới.
+- Không được gửi `is_default: false` cho địa chỉ đang là mặc định. Trường hợp này trả `400 DEFAULT_ADDRESS_REQUIRED`.
+
+### 8.4. Xóa địa chỉ nhận hàng
+
+`DELETE /api/v1/auth/me/addresses/{address_id}`
+
+#### Ví dụ request
+
+```http
+DELETE /api/v1/auth/me/addresses/15
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`204 No Content`)
+
+Response không có nội dung. Frontend không gọi `response.json()` đối với kết quả này.
+
+#### Quy tắc nghiệp vụ
+
+- Khách hàng chỉ được xóa địa chỉ của chính mình.
+- Khi xóa địa chỉ mặc định, backend tự động chọn một địa chỉ còn lại làm mặc định nếu có.
+- Khi xóa địa chỉ cuối cùng, danh sách địa chỉ trở thành danh sách rỗng.
+- Địa chỉ không tồn tại hoặc thuộc khách hàng khác trả `404 ADDRESS_NOT_FOUND`.
+
+### 8.5. Quy định tích hợp Frontend
+
+- Sử dụng access token của khách hàng đang đăng nhập.
+- Không gửi `user_id`, `address_id`, `created_at` hoặc `updated_at` trong request body.
+- Sau khi thêm, sửa hoặc xóa địa chỉ, tải lại danh sách để đồng bộ trạng thái mặc định.
+- Hiển thị trạng thái chưa có địa chỉ khi `total` bằng 0.
+- Khi muốn đổi địa chỉ mặc định, chỉ gửi một request cập nhật địa chỉ được chọn.
+
+## 9. Quản lý tài khoản nhân viên và phân quyền (UC04)
+
+Tất cả endpoint thuộc UC04 yêu cầu đăng nhập với vai trò `ADMIN`.
+
+### 9.1. Vai trò và phạm vi chi nhánh
+
+| Mã vai trò | Ý nghĩa |
+|---|---|
+| `BRANCH_MANAGER` | Quản lý chi nhánh |
+| `WAREHOUSE_STAFF` | Nhân viên kho |
+| `SALES_STAFF` | Nhân viên bán hàng |
+
+Quy tắc phân quyền:
+
+- Một nhân viên có thể được gán nhiều vai trò và nhiều chi nhánh.
+- Mỗi nhân viên phải có ít nhất một vai trò và một chi nhánh.
+- Không được gán vai trò hoặc chi nhánh trùng lặp.
+- Chỉ được gán chi nhánh tồn tại và đang hoạt động.
+- Không cho phép gán vai trò `ADMIN` hoặc `CUSTOMER` thông qua API nhân viên.
+- Tài khoản có vai trò ngoài nhóm nhân viên không thuộc phạm vi quản lý của UC04.
+
+### 9.2. Danh sách, tìm kiếm và phân trang nhân viên
+
+`GET /api/v1/staff`
+
+#### Tham số truy vấn
+
+| Tham số | Kiểu dữ liệu | Mặc định | Mô tả |
+|---|---|---|---|
+| `page` | integer | `1` | Trang hiện tại, bắt đầu từ 1 |
+| `page_size` | integer | `20` | Số nhân viên mỗi trang, từ 1 đến 100 |
+| `search` | string | null | Tìm kiếm theo username, email hoặc họ tên, tối đa 255 ký tự |
+| `branch_id` | integer | null | Lọc theo ID chi nhánh, từ 1 đến 2147483647 |
+| `is_active` | boolean | null | `true` lấy tài khoản hoạt động, `false` lấy tài khoản bị khóa |
+
+#### Quy tắc xử lý
+
+- Tìm kiếm không phân biệt chữ hoa và chữ thường.
+- Có thể kết hợp tìm kiếm, chi nhánh và trạng thái.
+- Bỏ qua `is_active` để lấy cả tài khoản hoạt động và bị khóa.
+- Danh sách được sắp xếp tăng dần theo `user_id`.
+- `total` là tổng số nhân viên phù hợp với điều kiện lọc trước khi phân trang.
+- Nhân viên thuộc nhiều chi nhánh chỉ xuất hiện một lần trong kết quả.
+
+#### Ví dụ request
+
+```http
+GET /api/v1/staff?page=1&page_size=20&search=test_staff_01&branch_id=1&is_active=true
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "items": [
+    {
+      "user_id": 9,
+      "username": "test_staff_01",
+      "email": "test_staff_01@example.com",
+      "full_name": "Nhân viên kiểm thử 01",
+      "phone": "0901234567",
+      "is_active": true,
+      "roles": ["SALES_STAFF"],
+      "branch_ids": [1],
+      "created_at": "2026-12-24T09:00:00+07:00"
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1
+}
+```
+
+Nếu không tìm thấy nhân viên phù hợp, backend trả `200 OK` với `items: []` và `total: 0`.
+
+### 9.3. Tạo tài khoản nhân viên
+
+`POST /api/v1/staff`
+
+#### Request body
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `username` | string | Có | Từ 3 đến 50 ký tự, không trùng tên đăng nhập đã tồn tại |
+| `email` | string | Có | Đúng định dạng email, tối đa 255 ký tự, không trùng email đã tồn tại |
+| `password` | string | Có | Tối thiểu 8 ký tự, tối đa 72 byte UTF-8 |
+| `full_name` | string | Có | Từ 1 đến 100 ký tự |
+| `phone` | string hoặc null | Không | Từ 1 đến 20 ký tự nếu có giá trị |
+| `roles` | array of string | Có | Từ 1 đến 3 vai trò hợp lệ, không trùng lặp |
+| `branch_ids` | array of integer | Có | Ít nhất 1 ID chi nhánh hợp lệ, không trùng lặp |
+
+#### Ví dụ request
+
+```json
+{
+  "username": "test_staff_01",
+  "email": "test_staff_01@example.com",
+  "password": "Example@12345",
+  "full_name": "Nhân viên kiểm thử 01",
+  "phone": "0901234567",
+  "roles": ["SALES_STAFF"],
+  "branch_ids": [1]
+}
+```
+
+Giá trị mật khẩu và ID chi nhánh trong ví dụ chỉ dùng để minh họa.
+
+#### Response thành công (`201 Created`)
+
+```json
+{
+  "user_id": 9,
+  "username": "test_staff_01",
+  "email": "test_staff_01@example.com",
+  "full_name": "Nhân viên kiểm thử 01",
+  "phone": "0901234567",
+  "is_active": true,
+  "roles": ["SALES_STAFF"],
+  "branch_ids": [1],
+  "created_at": "2026-12-24T09:00:00+07:00"
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- Tài khoản mới được tạo với `is_active: true`.
+- Frontend không truyền `is_active` khi tạo mới.
+- Backend thực hiện băm mật khẩu trước khi lưu.
+- Response không chứa mật khẩu hoặc giá trị băm mật khẩu.
+- Nếu tạo tài khoản hoặc gán quyền thất bại, backend rollback toàn bộ thay đổi trong transaction.
+
+### 9.4. Cập nhật thông tin, khóa và mở khóa tài khoản
+
+`PATCH /api/v1/staff/{user_id}`
+
+| Tham số đường dẫn | Kiểu dữ liệu | Quy định |
+|---|---|---|
+| `user_id` | integer | Từ 1 đến 2147483647 |
+
+#### Các trường được phép cập nhật
+
+| Trường | Kiểu dữ liệu | Quy định |
+|---|---|---|
+| `email` | string | Email hợp lệ, không trùng tài khoản khác |
+| `full_name` | string | Từ 1 đến 100 ký tự |
+| `phone` | string hoặc null | Tối đa 20 ký tự, gửi `null` để xóa số điện thoại |
+| `is_active` | boolean | `false` để khóa, `true` để mở khóa |
+
+Frontend phải gửi ít nhất một trường cần cập nhật.
+
+#### Ví dụ cập nhật thông tin
+
+```http
+PATCH /api/v1/staff/9
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "full_name": "Nguyễn Văn Kiểm Thử",
+  "email": "test_staff_01_updated@example.com",
+  "phone": "0987654321"
+}
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "user_id": 9,
+  "username": "test_staff_01",
+  "email": "test_staff_01_updated@example.com",
+  "full_name": "Nguyễn Văn Kiểm Thử",
+  "phone": "0987654321",
+  "is_active": true,
+  "roles": ["SALES_STAFF"],
+  "branch_ids": [1],
+  "created_at": "2026-12-24T09:00:00+07:00"
+}
+```
+
+#### Ví dụ khóa tài khoản
+
+```json
+{
+  "is_active": false
+}
+```
+
+#### Ví dụ mở khóa tài khoản
+
+```json
+{
+  "is_active": true
+}
+```
+
+#### Ví dụ xóa số điện thoại
+
+```json
+{
+  "phone": null
+}
+```
+
+#### Quy tắc cập nhật
+
+- Các trường không gửi lên giữ nguyên giá trị.
+- Chỉ `phone` được phép nhận `null`.
+- Không được cập nhật `username`, `password`, `roles` hoặc `branch_ids` qua endpoint này.
+- Tài khoản bị khóa không thể đăng nhập.
+- Trong thời gian tài khoản bị khóa, các yêu cầu sử dụng token đã cấp trước đó bị từ chối với HTTP `403`.
+- Sau khi mở khóa, nhân viên có thể đăng nhập lại.
+
+### 9.5. Cập nhật vai trò và phạm vi chi nhánh
+
+`PUT /api/v1/staff/{user_id}/access`
+
+| Tham số đường dẫn | Kiểu dữ liệu | Quy định |
+|---|---|---|
+| `user_id` | integer | Từ 1 đến 2147483647 |
+
+#### Request body
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `roles` | array of string | Có | Từ 1 đến 3 vai trò nhân viên hợp lệ |
+| `branch_ids` | array of integer | Có | Ít nhất 1 ID chi nhánh đang hoạt động |
+
+#### Ví dụ request
+
+```http
+PUT /api/v1/staff/9/access
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "roles": [
+    "SALES_STAFF",
+    "WAREHOUSE_STAFF"
+  ],
+  "branch_ids": [1, 2]
+}
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "user_id": 9,
+  "username": "test_staff_01",
+  "email": "test_staff_01_updated@example.com",
+  "full_name": "Nguyễn Văn Kiểm Thử",
+  "phone": "0987654321",
+  "is_active": true,
+  "roles": [
+    "SALES_STAFF",
+    "WAREHOUSE_STAFF"
+  ],
+  "branch_ids": [1, 2],
+  "created_at": "2026-12-24T09:00:00+07:00"
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- PUT thay thế toàn bộ danh sách vai trò và chi nhánh hiện tại.
+- Frontend phải gửi đầy đủ các vai trò và chi nhánh muốn giữ lại.
+- ID chi nhánh phải là số nguyên từ 1 đến 2147483647. Không gửi ID dưới dạng chuỗi.
+- Không được gửi danh sách rỗng hoặc chứa phần tử trùng lặp.
+- Nếu một chi nhánh không hợp lệ, backend giữ nguyên quyền trước đó.
+- Gửi lại cùng tập vai trò và chi nhánh không tạo bản ghi phân quyền trùng lặp.
+- Backend kiểm tra quyền hiện tại trong database khi xử lý yêu cầu có xác thực.
+- Token còn hiệu lực có thể sử dụng quyền mới và bị từ chối đối với quyền đã thu hồi.
+
+### 9.6. Quy định tích hợp Frontend
+
+- Chỉ hiển thị chức năng quản lý nhân viên cho tài khoản `ADMIN`.
+- Sử dụng `user_id` từ response làm định danh khi cập nhật nhân viên.
+- Khi thay đổi điều kiện tìm kiếm hoặc lọc, đưa `page` về 1.
+- Không gửi lại toàn bộ object response khi thực hiện PATCH.
+- Sử dụng PATCH để cập nhật thông tin hoặc trạng thái tài khoản.
+- Sử dụng PUT để thay thế vai trò và phạm vi chi nhánh.
+- Khi cần đồng bộ quyền của tài khoản đang đăng nhập, gọi `GET /api/v1/auth/me`.
+- Không lưu mật khẩu nhân viên trong localStorage, sessionStorage hoặc log ứng dụng.
+
+## 10. Mã lỗi và quy định tích hợp Frontend cho UC03, UC04
+
+### 10.1. Cấu trúc response lỗi
+
+Backend trả response lỗi theo cấu trúc thống nhất.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Thông báo lỗi",
+    "details": null
+  }
+}
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `success` | Luôn bằng `false` khi có lỗi theo cấu trúc này |
+| `error.code` | Mã lỗi để Frontend xác định cách xử lý |
+| `error.message` | Thông báo lỗi |
+| `error.details` | Thông tin lỗi chi tiết hoặc `null` |
+
+### 10.2. Mã lỗi dùng chung
+
+| HTTP | Mã lỗi | Trường hợp |
+|---|---|---|
+| 401 | `HTTP_401` | Thiếu token, token hết hạn hoặc token không hợp lệ |
+| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc không có quyền thực hiện thao tác |
+| 422 | `VALIDATION_ERROR` | Request body, path parameter hoặc query parameter không hợp lệ |
+| 500 | `INTERNAL_SERVER_ERROR` | Lỗi xử lý ngoài dự kiến |
+
+### 10.3. Mã lỗi quản lý địa chỉ khách hàng (UC03)
+
+| HTTP | Mã lỗi | Trường hợp |
+|---|---|---|
+| 400 | `DEFAULT_ADDRESS_REQUIRED` | Cố bỏ trạng thái mặc định của địa chỉ đang được chọn |
+| 404 | `ADDRESS_NOT_FOUND` | Địa chỉ không tồn tại hoặc không thuộc khách hàng hiện tại |
+
+### 10.4. Mã lỗi quản lý nhân viên (UC04)
+
+| HTTP | Mã lỗi | Trường hợp |
+|---|---|---|
+| 400 | `INVALID_BRANCH` | Chi nhánh không tồn tại hoặc đã ngừng hoạt động |
+| 404 | `STAFF_NOT_FOUND` | Nhân viên không tồn tại hoặc tài khoản nằm ngoài phạm vi quản lý nhân viên |
+| 409 | `USERNAME_ALREADY_EXISTS` | Tên đăng nhập đã được sử dụng |
+| 409 | `EMAIL_ALREADY_EXISTS` | Email đã được sử dụng |
+| 409 | `ACCOUNT_CONFLICT` | Xung đột dữ liệu khi tạo hoặc cập nhật tài khoản |
+| 409 | `STAFF_ACCESS_CONFLICT` | Xung đột dữ liệu khi cập nhật phân quyền |
+| 500 | `STAFF_ROLE_NOT_FOUND` | Hệ thống chưa cấu hình đầy đủ vai trò nhân viên |
+
+### 10.5. Ví dụ response lỗi
+
+#### Trùng tên đăng nhập (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "USERNAME_ALREADY_EXISTS",
+    "message": "Tên đăng nhập đã được sử dụng",
+    "details": null
+  }
+}
+```
+
+#### Chi nhánh không hợp lệ (`400 Bad Request`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_BRANCH",
+    "message": "Chi nhánh không tồn tại hoặc đã ngừng hoạt động",
+    "details": null
+  }
+}
+```
+
+#### Không tìm thấy nhân viên (`404 Not Found`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "STAFF_NOT_FOUND",
+    "message": "Không tìm thấy nhân viên",
+    "details": null
+  }
+}
+```
+
+#### Dữ liệu đầu vào không hợp lệ (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Du lieu dau vao khong hop le",
+    "details": [
+      {
+        "field": "body.username",
+        "message": "String should have at least 3 characters"
+      }
+    ]
+  }
+}
+```
+
+### 10.6. Hướng dẫn xử lý lỗi phía Frontend
+
+| HTTP | Hướng xử lý |
+|---|---|
+| 400 | Hiển thị thông báo nghiệp vụ và yêu cầu kiểm tra lại dữ liệu |
+| 401 | Kiểm tra phiên đăng nhập và yêu cầu đăng nhập lại khi token hết hạn |
+| 403 | Thông báo tài khoản bị vô hiệu hóa hoặc không đủ quyền |
+| 404 | Thông báo không tìm thấy dữ liệu và tải lại danh sách |
+| 409 | Giữ dữ liệu trên form, thông báo xung đột và yêu cầu người dùng kiểm tra lại |
+| 422 | Đọc `error.details` để hiển thị lỗi tương ứng với từng trường |
+| 500 | Hiển thị thông báo lỗi hệ thống và cho phép người dùng thử lại sau |
+
+Frontend nên xử lý theo `error.code` thay vì so sánh nội dung `error.message`, vì nội dung thông báo có thể thay đổi.
+
+Đối với `VALIDATION_ERROR`, trường `field` có thể mang các giá trị như `body`, `body.email`, `body.roles.0`, `query.page` hoặc `path.user_id`.

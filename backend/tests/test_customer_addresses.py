@@ -145,7 +145,7 @@ def test_engine():
                 "-m",
                 "alembic",
                 "upgrade",
-                "012",
+                "013",
             ],
             cwd=BACKEND_DIR,
             env=migration_env,
@@ -173,7 +173,7 @@ def test_engine():
                 text("SELECT version_num FROM alembic_version")
             )
 
-            assert revision == "012"
+            assert revision == "013"
 
         yield engine
 
