@@ -70,30 +70,23 @@ StaffPhone = Annotated[
 
 
 class StaffAccessRequest(BaseModel):
+    """Mỗi nhân viên chỉ được gán một vai trò và một chi nhánh."""
+
     model_config = ConfigDict(extra="forbid")
 
     roles: list[StaffRole] = Field(
         min_length=1,
-        max_length=3,
+        max_length=1,
+        description="Nhân viên phải có đúng một vai trò.",
+        examples=[["SALES_STAFF"]],
     )
 
     branch_ids: list[BranchId] = Field(
         min_length=1,
+        max_length=1,
+        description="Nhân viên phải thuộc đúng một chi nhánh.",
+        examples=[[1]],
     )
-
-    @model_validator(mode="after")
-    def validate_unique_access(self):
-        if len(set(self.roles)) != len(self.roles):
-            raise ValueError(
-                "Vai trò không được trùng lặp"
-            )
-
-        if len(set(self.branch_ids)) != len(self.branch_ids):
-            raise ValueError(
-                "Chi nhánh không được trùng lặp"
-            )
-
-        return self
 
 
 # Staff create request

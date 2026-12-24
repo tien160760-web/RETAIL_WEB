@@ -576,20 +576,16 @@ def test_staff_rbac_matrix(
         else:
             expected_status = 403
 
-        # Grant branch access to staff actors so the test
-        # verifies role restrictions independently of branch access.
+        # Gán một chi nhánh hợp lệ cho nhân viên
+        # để kiểm tra quyền truy cập theo vai trò.
         if actor_role in STAFF_ROLES:
             with sessions.begin() as db:
-                db.add_all([
+                db.add(
                     UserBranchAccess(
                         user_id=actor["user_id"],
                         branch_id=branches["first"],
-                    ),
-                    UserBranchAccess(
-                        user_id=actor["user_id"],
-                        branch_id=branches["second"],
-                    ),
-                ])
+                    )
+                )
 
     # --------------------------------------------------------
     # 2. Prepare target staff and request
@@ -743,10 +739,9 @@ def test_create_staff_success(
     staff_payload,
 ):
     payload = staff_payload(
-        roles=["WAREHOUSE_STAFF", "SALES_STAFF"],
-        branch_ids=[branches["first"], branches["second"]],
+        roles=["WAREHOUSE_STAFF"],
+        branch_ids=[branches["first"]],
     )
-
     response = client.post(
         STAFF_URL,
         headers=admin["headers"],
@@ -930,8 +925,13 @@ def test_create_staff_duplicate(
         ),
         pytest.param(
             {"roles": ["SALES_STAFF", "SALES_STAFF"]},
-            "body",
+            "body.roles",
             id="duplicate-roles",
+        ),
+        pytest.param(
+            {"roles": ["SALES_STAFF", "WAREHOUSE_STAFF"]},
+            "body.roles",
+            id="multiple-roles",
         ),
         pytest.param(
             {"branch_ids": []},
@@ -940,8 +940,13 @@ def test_create_staff_duplicate(
         ),
         pytest.param(
             {"branch_ids": [1, 1]},
-            "body",
+            "body.branch_ids",
             id="duplicate-branches",
+        ),
+        pytest.param(
+            {"branch_ids": [1, 2]},
+            "body.branch_ids",
+            id="multiple-branches",
         ),
         pytest.param(
             {"branch_ids": [0]},
@@ -1101,10 +1106,7 @@ def staff_list_data(
             "email": f"second_{marker}@example.com",
             "full_name": f"Beta Employee {marker}",
             "roles": ["WAREHOUSE_STAFF"],
-            "branch_ids": [
-                branches["first"],
-                branches["second"],
-            ],
+            "branch_ids": [branches["second"]],
         },
         {
             "username": f"manager_{marker}",
@@ -1215,7 +1217,7 @@ def test_list_staff_search_no_result(
 @pytest.mark.parametrize(
     ("branch_key", "expected_users"),
     [
-        ("first", ["first", "second"]),
+        ("first", ["first"]),
         ("second", ["second", "third"]),
     ],
 )
@@ -1256,7 +1258,8 @@ def test_list_staff_filter_branch(
     assert actual_ids == expected_ids
 
     for item in data["items"]:
-        assert branch_id in item["branch_ids"]
+        assert item["branch_ids"] == [branch_id]
+        assert len(item["roles"]) == 1
 @pytest.mark.parametrize(
     ("is_active", "expected_users"),
     [
@@ -1328,8 +1331,8 @@ def test_list_staff_combined_filters(
 
     assert item["user_id"] == staff_list_data["second"]["user_id"]
     assert item["is_active"] is True
-    assert branches["second"] in item["branch_ids"]
-    assert "WAREHOUSE_STAFF" in item["roles"]
+    assert item["branch_ids"] == [branches["second"]]
+    assert item["roles"] == ["WAREHOUSE_STAFF"]
 
 def test_list_staff_pagination(
     client,
@@ -1955,16 +1958,10 @@ def test_staff_access_replacement(
     staff_id = staff["user_id"]
     url = f"{STAFF_URL}/{staff_id}/access"
 
-    # 1. Gán nhiều vai trò và nhiều chi nhánh
+    # 1. Thay đổi vai trò tại chi nhánh hiện tại
     payload = {
-        "roles": [
-            "SALES_STAFF",
-            "WAREHOUSE_STAFF",
-        ],
-        "branch_ids": [
-            branches["first"],
-            branches["second"],
-        ],
+        "roles": ["BRANCH_MANAGER"],
+        "branch_ids": [branches["first"]],
     }
 
     response = client.put(
@@ -1997,24 +1994,16 @@ def test_staff_access_replacement(
 
         assert user is not None
 
-        assert len(user.user_roles) == 2
-        assert len(user.branch_accesses) == 2
+        assert len(user.user_roles) == 1
+        assert len(user.branch_accesses) == 1
 
-        assert {
-            assignment.role.role_name
-            for assignment in user.user_roles
-        } == {
-            "SALES_STAFF",
-            "WAREHOUSE_STAFF",
-        }
+        assert user.user_roles[0].role.role_name == (
+            "BRANCH_MANAGER"
+        )
 
-        assert {
-            access.branch_id
-            for access in user.branch_accesses
-        } == {
-            branches["first"],
-            branches["second"],
-        }
+        assert user.branch_accesses[0].branch_id == (
+            branches["first"]
+        )
 
         assert all(
             assignment.assigned_by == admin["user_id"]
@@ -2224,13 +2213,10 @@ def test_staff_access_invalid_branch(
     else:
         invalid_branch = branches["inactive"]
 
-    # Kết hợp một chi nhánh hợp lệ và một chi nhánh lỗi
+    # Kiểm tra chi nhánh không tồn tại hoặc đã ngừng hoạt động
     payload = {
         "roles": ["WAREHOUSE_STAFF"],
-        "branch_ids": [
-            branches["second"],
-            invalid_branch,
-        ],
+        "branch_ids": [invalid_branch],
     }
 
     response = client.put(
@@ -2301,8 +2287,14 @@ def test_staff_access_invalid_branch(
         pytest.param(
             {"roles": ["SALES_STAFF", "SALES_STAFF"]},
             None,
-            "body",
+            "body.roles",
             id="duplicate-roles",
+        ),
+        pytest.param(
+            {"roles": ["SALES_STAFF", "WAREHOUSE_STAFF"]},
+            None,
+            "body.roles",
+            id="multiple-roles",
         ),
         pytest.param(
             {},
@@ -2325,8 +2317,14 @@ def test_staff_access_invalid_branch(
         pytest.param(
             {"branch_ids": [1, 1]},
             None,
-            "body",
+            "body.branch_ids",
             id="duplicate-branches",
+        ),
+        pytest.param(
+            {"branch_ids": [1, 2]},
+            None,
+            "body.branch_ids",
+            id="multiple-branches",
         ),
         pytest.param(
             {"branch_ids": [0]},
@@ -2700,14 +2698,8 @@ def test_staff_rollback_create(
     monkeypatch,
 ):
     payload = staff_payload(
-        roles=[
-            "SALES_STAFF",
-            "WAREHOUSE_STAFF",
-        ],
-        branch_ids=[
-            branches["first"],
-            branches["second"],
-        ],
+        roles=["SALES_STAFF"],
+        branch_ids=[branches["first"]],
     )
 
     created = {}
@@ -2740,8 +2732,16 @@ def test_staff_rollback_create(
 
             created["user_id"] = user.user_id
 
-            assert len(user.user_roles) == 2
-            assert len(user.branch_accesses) == 2
+            assert len(user.user_roles) == 1
+            assert len(user.branch_accesses) == 1
+
+            assert user.user_roles[0].role.role_name == (
+                "SALES_STAFF"
+            )
+
+            assert user.branch_accesses[0].branch_id == (
+                branches["first"]
+            )
 
             raise RuntimeError(
                 "Injected create commit failure"
@@ -3361,3 +3361,72 @@ def test_staff_concurrent_create(
         assert branches_after == (
             branches_before + expected_created
         )
+
+        # ============================================================
+# UC04 - Kiểm tra tài khoản có phân quyền cũ không hợp lệ
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "invalid_case",
+    [
+        "multiple_roles",
+        "multiple_branches",
+    ],
+)
+def test_staff_legacy_invalid_access(
+    sessions,
+    staff,
+    branches,
+    staff_branch_client,
+    invalid_case,
+):
+    """Từ chối truy cập chi nhánh khi phân quyền không hợp lệ."""
+
+    staff_id = staff["user_id"]
+
+    # Giả lập dữ liệu phân quyền cũ.
+    with sessions.begin() as db:
+        if invalid_case == "multiple_roles":
+            warehouse_role = db.scalar(
+                select(Role).where(
+                    Role.role_name == "WAREHOUSE_STAFF"
+                )
+            )
+
+            assert warehouse_role is not None
+
+            db.add(
+                UserRole(
+                    user_id=staff_id,
+                    role_id=warehouse_role.role_id,
+                )
+            )
+
+        elif invalid_case == "multiple_branches":
+            db.add(
+                UserBranchAccess(
+                    user_id=staff_id,
+                    branch_id=branches["second"],
+                )
+            )
+
+    # Không được phép truy cập chi nhánh ban đầu.
+    first_response = staff_branch_client.get(
+        f"/branches/{branches['first']}",
+        headers=staff["headers"],
+    )
+
+    assert first_response.status_code == 403, (
+        first_response.text
+    )
+
+    # Không được phép truy cập chi nhánh thứ hai.
+    second_response = staff_branch_client.get(
+        f"/branches/{branches['second']}",
+        headers=staff["headers"],
+    )
+
+    assert second_response.status_code == 403, (
+        second_response.text
+    )

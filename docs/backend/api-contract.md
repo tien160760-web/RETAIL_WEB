@@ -570,12 +570,16 @@ Tất cả endpoint thuộc UC04 yêu cầu đăng nhập với vai trò `ADMIN`
 
 Quy tắc phân quyền:
 
-- Một nhân viên có thể được gán nhiều vai trò và nhiều chi nhánh.
-- Mỗi nhân viên phải có ít nhất một vai trò và một chi nhánh.
-- Không được gán vai trò hoặc chi nhánh trùng lặp.
+- Mỗi nhân viên phải được gán đúng một vai trò và một chi nhánh.
+- Vai trò hợp lệ gồm `BRANCH_MANAGER`, `WAREHOUSE_STAFF` và `SALES_STAFF`.
+- Không cho phép gán nhiều vai trò hoặc nhiều chi nhánh cho cùng một nhân viên.
 - Chỉ được gán chi nhánh tồn tại và đang hoạt động.
+- Nhân viên chỉ được phép thực hiện nghiệp vụ trong phạm vi chi nhánh được phân công và theo quyền của vai trò hiện tại.
+- Khi thay đổi chi nhánh, quyền truy cập chi nhánh cũ bị thu hồi.
+- Khi thay đổi vai trò, quyền của vai trò cũ bị thu hồi.
 - Không cho phép gán vai trò `ADMIN` hoặc `CUSTOMER` thông qua API nhân viên.
 - Tài khoản có vai trò ngoài nhóm nhân viên không thuộc phạm vi quản lý của UC04.
+- Tài khoản nhân viên có dữ liệu phân quyền cũ không hợp lệ sẽ bị từ chối truy cập các API sử dụng cơ chế kiểm tra quyền chi nhánh cho đến khi Admin phân công lại.
 
 ### 9.2. Danh sách, tìm kiếm và phân trang nhân viên
 
@@ -598,7 +602,8 @@ Quy tắc phân quyền:
 - Bỏ qua `is_active` để lấy cả tài khoản hoạt động và bị khóa.
 - Danh sách được sắp xếp tăng dần theo `user_id`.
 - `total` là tổng số nhân viên phù hợp với điều kiện lọc trước khi phân trang.
-- Nhân viên thuộc nhiều chi nhánh chỉ xuất hiện một lần trong kết quả.
+- Mỗi nhân viên được phân công một vai trò và một chi nhánh.
+- Khi lọc theo `branch_id`, kết quả chỉ bao gồm nhân viên được phân công tại chi nhánh tương ứng.
 
 #### Ví dụ request
 
@@ -645,8 +650,8 @@ Nếu không tìm thấy nhân viên phù hợp, backend trả `200 OK` với `i
 | `password` | string | Có | Tối thiểu 8 ký tự, tối đa 72 byte UTF-8 |
 | `full_name` | string | Có | Từ 1 đến 100 ký tự |
 | `phone` | string hoặc null | Không | Từ 1 đến 20 ký tự nếu có giá trị |
-| `roles` | array of string | Có | Từ 1 đến 3 vai trò hợp lệ, không trùng lặp |
-| `branch_ids` | array of integer | Có | Ít nhất 1 ID chi nhánh hợp lệ, không trùng lặp |
+| `roles` | array of string | Có | Bắt buộc chứa đúng 1 vai trò nhân viên hợp lệ |
+| `branch_ids` | array of integer | Có | Bắt buộc chứa đúng 1 ID chi nhánh tồn tại và đang hoạt động |
 
 #### Ví dụ request
 
@@ -784,8 +789,8 @@ Content-Type: application/json
 
 | Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
 |---|---|---|---|
-| `roles` | array of string | Có | Từ 1 đến 3 vai trò nhân viên hợp lệ |
-| `branch_ids` | array of integer | Có | Ít nhất 1 ID chi nhánh đang hoạt động |
+| `roles` | array of string | Có | Bắt buộc chứa đúng 1 vai trò nhân viên hợp lệ |
+| `branch_ids` | array of integer | Có | Bắt buộc chứa đúng 1 ID chi nhánh tồn tại và đang hoạt động |
 
 #### Ví dụ request
 
@@ -797,11 +802,8 @@ Content-Type: application/json
 
 ```json
 {
-  "roles": [
-    "SALES_STAFF",
-    "WAREHOUSE_STAFF"
-  ],
-  "branch_ids": [1, 2]
+  "roles": ["WAREHOUSE_STAFF"],
+  "branch_ids": [2]
 }
 ```
 
@@ -815,23 +817,26 @@ Content-Type: application/json
   "full_name": "Nguyễn Văn Kiểm Thử",
   "phone": "0987654321",
   "is_active": true,
-  "roles": [
-    "SALES_STAFF",
-    "WAREHOUSE_STAFF"
-  ],
-  "branch_ids": [1, 2],
+  "roles": ["WAREHOUSE_STAFF"],
+  "branch_ids": [2],
   "created_at": "2026-12-24T09:00:00+07:00"
 }
 ```
 
 #### Quy tắc nghiệp vụ
 
-- PUT thay thế toàn bộ danh sách vai trò và chi nhánh hiện tại.
-- Frontend phải gửi đầy đủ các vai trò và chi nhánh muốn giữ lại.
+- PUT thay thế toàn bộ vai trò và phạm vi chi nhánh hiện tại của nhân viên.
+- Mỗi nhân viên chỉ được gán đúng một vai trò và một chi nhánh.
+- Frontend phải gửi đầy đủ cả `roles` và `branch_ids` trong mỗi yêu cầu cập nhật.
+- Mỗi danh sách phải chứa đúng một phần tử.
+- Không được gửi danh sách rỗng, nhiều phần tử hoặc phần tử trùng lặp.
 - ID chi nhánh phải là số nguyên từ 1 đến 2147483647. Không gửi ID dưới dạng chuỗi.
-- Không được gửi danh sách rỗng hoặc chứa phần tử trùng lặp.
-- Nếu một chi nhánh không hợp lệ, backend giữ nguyên quyền trước đó.
-- Gửi lại cùng tập vai trò và chi nhánh không tạo bản ghi phân quyền trùng lặp.
+- Chi nhánh được phân công phải tồn tại và đang hoạt động.
+- Nếu dữ liệu đầu vào không hợp lệ, API trả về HTTP 422 với mã lỗi `VALIDATION_ERROR`.
+- Nếu chi nhánh không tồn tại hoặc đã ngừng hoạt động, API trả về HTTP 400 với mã lỗi `INVALID_BRANCH`.
+- Nếu cập nhật thất bại, backend giữ nguyên vai trò và chi nhánh trước đó.
+- Gửi lại cùng vai trò và chi nhánh không tạo bản ghi phân quyền trùng lặp.
+- Khi thay đổi vai trò hoặc chi nhánh thành công, quyền cũ bị thu hồi.
 - Backend kiểm tra quyền hiện tại trong database khi xử lý yêu cầu có xác thực.
 - Token còn hiệu lực có thể sử dụng quyền mới và bị từ chối đối với quyền đã thu hồi.
 
@@ -845,6 +850,13 @@ Content-Type: application/json
 - Sử dụng PUT để thay thế vai trò và phạm vi chi nhánh.
 - Khi cần đồng bộ quyền của tài khoản đang đăng nhập, gọi `GET /api/v1/auth/me`.
 - Không lưu mật khẩu nhân viên trong localStorage, sessionStorage hoặc log ứng dụng.
+- Sử dụng trường chọn đơn (Single Select) khi chọn vai trò nhân viên.
+- Sử dụng trường chọn đơn (Single Select) khi chọn chi nhánh làm việc.
+- Không sử dụng Multi Select để phân quyền nhân viên.
+- Dù giao diện chỉ cho phép chọn một giá trị, Frontend vẫn phải gửi `roles` và `branch_ids` dưới dạng mảng chứa đúng một phần tử theo cấu trúc API.
+- Khi chuyển chi nhánh, Frontend cần thông báo cho Admin rằng nhân viên sẽ mất quyền truy cập chi nhánh cũ.
+- Khi thay đổi vai trò, Frontend cần thông báo cho Admin rằng quyền hạn của nhân viên sẽ được cập nhật theo vai trò mới.
+- Không tự động chọn phần tử đầu tiên để che giấu dữ liệu phân quyền cũ không hợp lệ. Cần yêu cầu Admin phân công lại.
 
 ## 10. Mã lỗi và quy định tích hợp Frontend cho UC03, UC04
 
