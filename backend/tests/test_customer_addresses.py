@@ -822,6 +822,98 @@ def test_concurrent_first_addresses(
             address.is_default for address in addresses
         ) == 1
 
+# ============================================================
+# TC13B - Kiểm thử thay đổi địa chỉ mặc định đồng thời
+# ============================================================
+
+def test_concurrent_default_address_switch(
+    client,
+    sessions,
+    customer,
+    create_address,
+    monkeypatch,
+):
+    user_id = customer["user_id"]
+
+    first = create_address(address_line="Address A")
+    second = create_address(address_line="Address B")
+    third = create_address(address_line="Address C")
+
+    assert first["is_default"] is True
+    assert second["is_default"] is False
+    assert third["is_default"] is False
+
+    barrier = Barrier(2)
+
+    original_lock = UserRepository.lock_by_id
+
+    def synchronized_lock(repository, target_user_id):
+        barrier.wait(timeout=10)
+
+        return original_lock(
+            repository,
+            target_user_id,
+        )
+
+    monkeypatch.setattr(
+        UserRepository,
+        "lock_by_id",
+        synchronized_lock,
+    )
+
+    def switch_default(address_id):
+        return client.put(
+            f"{ADDRESS_URL}/{address_id}",
+            json={"is_default": True},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(
+                switch_default,
+                second["address_id"],
+            ),
+            executor.submit(
+                switch_default,
+                third["address_id"],
+            ),
+        ]
+
+        responses = [
+            future.result(timeout=20)
+            for future in futures
+        ]
+
+    for response in responses:
+        assert response.status_code == 200, response.text
+        assert response.json()["is_default"] is True
+
+    # Kiểm tra dữ liệu thực tế trong PostgreSQL
+    with sessions() as db:
+        addresses = list(
+            db.scalars(
+                select(CustomerAddress).where(
+                    CustomerAddress.user_id == user_id
+                )
+            )
+        )
+
+        assert len(addresses) == 3
+
+        default_ids = [
+            address.address_id
+            for address in addresses
+            if address.is_default
+        ]
+
+        assert len(default_ids) == 1
+
+        assert default_ids[0] in {
+            second["address_id"],
+            third["address_id"],
+        }
+
+        assert first["address_id"] not in default_ids
 
 # ============================================================
 # TC14 - Transaction rollback
