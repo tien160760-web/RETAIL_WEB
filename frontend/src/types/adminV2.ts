@@ -8,6 +8,17 @@ export interface PaginatedResult<T> {
 }
 
 // Staff & RBAC
+export type StaffRole =
+  | 'BRANCH_MANAGER'
+  | 'WAREHOUSE_STAFF'
+  | 'SALES_STAFF';
+
+export const STAFF_ROLES: StaffRole[] = [
+  'BRANCH_MANAGER',
+  'WAREHOUSE_STAFF',
+  'SALES_STAFF',
+];
+
 export const INTERNAL_ROLES: UserRole[] = [
   'ADMIN',
   'BRANCH_MANAGER',
@@ -46,9 +57,8 @@ export interface CreateStaffInput {
   password: string;
   full_name: string;
   phone: string | null;
-  roles: UserRole[];
-  branch_ids: number[];
-  is_active?: boolean;
+  roles: [StaffRole];
+  branch_ids: [number];
 }
 
 export interface UpdateStaffInput {
@@ -56,12 +66,11 @@ export interface UpdateStaffInput {
   email?: string;
   phone?: string | null;
   is_active?: boolean;
-  password?: string;
 }
 
 export interface UpdateStaffAccessInput {
-  roles: UserRole[];
-  branch_ids: number[];
+  roles: [StaffRole];
+  branch_ids: [number];
 }
 
 // Branches

@@ -168,8 +168,7 @@ function mapStaff(raw: RawRecord): StaffMember {
 }
 
 export async function listStaff(params: {
-  q?: string;
-  role?: string;
+  search?: string;
   isActive?: 'all' | 'active' | 'inactive';
   branchId?: number | null;
   page?: number;
@@ -177,10 +176,9 @@ export async function listStaff(params: {
   silentAuth?: boolean;
 }): Promise<ServiceResult<PaginatedResult<StaffMember>>> {
   const page = params.page ?? 1;
-  const pageSize = params.pageSize ?? 10;
+  const pageSize = params.pageSize ?? 20;
   const qs = buildQuery({
-    q: params.q?.trim(),
-    role: params.role && params.role !== 'all' ? params.role : undefined,
+    search: params.search?.trim(),
     is_active:
       params.isActive === 'active'
         ? true
