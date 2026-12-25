@@ -1,17 +1,23 @@
 import json
+import os
 import re
 import unittest
-from pathlib import Path
 
-from app.schemas.catalog_schema import ProductPage
-import os
+from pathlib import Path
 from uuid import uuid4
 
+from dotenv import dotenv_values
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.models import Category, Product, ProductImage, ProductVariant
 from app.repositories.catalog_repository import CatalogRepository
+from app.schemas.catalog_schema import ProductPage
+
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
 
 class CatalogContractTests(unittest.TestCase):
     def test_list_parameters(self):
@@ -59,28 +65,74 @@ class CatalogContractTests(unittest.TestCase):
             self.assertEqual(item.variant_count, len(item.variants))
 
 class CatalogPostgresTests(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
-        url = os.getenv("RETAIL_TEST_DATABASE_URL")
-        if not url:
+        env = dotenv_values(BACKEND_DIR / ".env")
+
+        database_url = (
+            os.environ.get("RETAIL_TEST_DATABASE_URL")
+            or env.get("RETAIL_TEST_DATABASE_URL")
+        )
+
+        if not database_url:
             raise unittest.SkipTest(
                 "Chưa cấu hình RETAIL_TEST_DATABASE_URL"
             )
 
-        engine = create_engine(url)
+        base_url = make_url(database_url)
+
+        if base_url.get_backend_name() != "postgresql":
+            raise ValueError(
+                "Catalog integration tests require PostgreSQL"
+            )
+
+        if base_url.drivername == "postgresql":
+            base_url = base_url.set(
+                drivername="postgresql+psycopg"
+            )
+
+        if base_url.drivername != "postgresql+psycopg":
+            raise ValueError(
+                "Use the synchronous psycopg driver"
+            )
+
+        engine = create_engine(base_url)
         cls.addClassCleanup(engine.dispose)
 
         db = Session(engine)
         cls.addClassCleanup(db.close)
 
-        # Tạo schema riêng cho kiểm thử
+        # Tạo schema riêng cho kiểm thử.
         schema = "catalog_test_" + uuid4().hex
-        db.execute(text(f"CREATE SCHEMA {schema}"))
-        db.execute(text(f"SET LOCAL search_path TO {schema}"))
 
-        for model in (Category, Product, ProductVariant, ProductImage):
+        db.execute(
+            text(f'CREATE SCHEMA "{schema}"')
+        )
+
+        db.execute(
+            text(f'SET LOCAL search_path TO "{schema}"')
+        )
+
+        # Kiểm tra schema độc lập trước khi tạo bảng.
+        current_schema = db.scalar(
+            text("SELECT current_schema()")
+        )
+
+        if current_schema != schema:
+            raise RuntimeError(
+                f"Test schema isolation failed. "
+                f"Expected: {schema!r}, "
+                f"Actual: {current_schema!r}"
+            )
+
+        for model in (
+            Category,
+            Product,
+            ProductVariant,
+            ProductImage,
+        ):
             model.__table__.create(db.connection())
-
         # Tạo dữ liệu kiểm thử
         db.add(Category(
             category_id=1,
