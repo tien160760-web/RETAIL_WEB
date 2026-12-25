@@ -151,6 +151,8 @@
 
 ### 4.1. Luồng A: Tiếp nhận hàng và cập nhật tồn kho (UC09)
 
+Bên gọi tạo `request_id: UUID` một lần cho mỗi đợt nhận và giữ nguyên khi gửi lại trên cùng PO. Cùng người, cùng dòng và số lượng trả về phiếu cũ, kể cả khi PO đã hoàn tất. Dùng lại mã với nội dung khác trả lỗi 409. Hai đợt thật có cùng số lượng cần hai UUID riêng. Phiếu cũ trước thay đổi chưa có khóa này.
+
 Service `receive_purchase_order` nhận danh sách cặp `(po_item_id, received_qty)` và trả về mã phiếu nhập sau khi commit. Service quản lý transaction trên một session dành cho thao tác này.
 
 1. Kiểm tra danh sách nhận hàng có ít nhất một dòng, các mã dòng là duy nhất và số lượng là số nguyên dương.

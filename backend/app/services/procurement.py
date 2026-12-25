@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from uuid import uuid4
+from uuid import UUID, NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -38,10 +38,13 @@ def receive_purchase_order(
     *,
     po_id: int,
     received_by: int,
+    request_id: UUID,
     items: Sequence[tuple[int, int]],
 ) -> int:
     """Commit one receipt using a session dedicated to this operation and return its ID."""
     try:
+        if not isinstance(request_id, UUID):
+            raise AppException("INVALID_REQUEST_ID", "Cần UUID của lần nhận hàng")
         quantities = dict(items)
         if not quantities or len(quantities) != len(items) or any(
             type(qty) is not int or qty <= 0 for qty in quantities.values()
@@ -60,6 +63,21 @@ def receive_purchase_order(
         if order is None:
             raise AppException("PURCHASE_ORDER_NOT_FOUND", "Không tìm thấy đơn đặt mua", 404)
         _check_receiving_access(session, received_by, order.branch_id)
+        # The PO lock serializes retries, including the final receipt.
+        key = uuid5(NAMESPACE_URL, f"retail:po:{po_id}:receipt:{request_id}")
+        number = f"PR-{key.hex}"
+        previous = session.scalar(
+            select(PurchaseReceipt).where(PurchaseReceipt.receipt_number == number)
+            .execution_options(populate_existing=True)
+        )
+        if previous is not None:
+            lines = {line.po_item_id: line.received_qty for line in previous.items}
+            if previous.po_id != po_id or previous.received_by != received_by or lines != quantities:
+                raise AppException("RECEIPT_CONFLICT", "Mã yêu cầu đã dùng cho phiếu khác", 409)
+            receipt_id = previous.receipt_id
+            session.commit()
+            return receipt_id
+
         if order.status not in {"PENDING_RECEIPT", "PARTIALLY_RECEIVED"}:
             raise AppException(
                 "PURCHASE_ORDER_NOT_RECEIVABLE",
@@ -89,7 +107,7 @@ def receive_purchase_order(
                 )
 
         receipt = PurchaseReceipt(
-            receipt_number=f"PR-{uuid4().hex}",
+            receipt_number=number,
             po_id=po_id,
             branch_id=order.branch_id,
             received_by=received_by,

@@ -135,13 +135,15 @@ class PurchaseReceiptTransactionTests(unittest.TestCase):
                 {"on_hand": on_hand, "reserved": reserved},
             )
 
-    def receive(self, items, *, received_by=2, po_id=1, session=None):
+    def receive(self, items, *, received_by=2, po_id=1, session=None, key=None):
         from app.services.procurement import receive_purchase_order
 
         if session is not None:
-            return receive_purchase_order(session, po_id=po_id, received_by=received_by, items=items)
+            return receive_purchase_order(session, po_id=po_id, received_by=received_by,
+                                          request_id=key or uuid4(), items=items)
         with Session(self.engine, autoflush=False) as session:
-            return receive_purchase_order(session, po_id=po_id, received_by=received_by, items=items)
+            return receive_purchase_order(session, po_id=po_id, received_by=received_by,
+                                          request_id=key or uuid4(), items=items)
 
     def snapshot(self):
         return {
@@ -152,6 +154,24 @@ class PurchaseReceiptTransactionTests(unittest.TestCase):
             "order_lines": self.rows("SELECT * FROM purchase_order_items ORDER BY po_item_id"),
             "orders": self.rows("SELECT * FROM purchase_orders ORDER BY po_id"),
         }
+
+    def test_retry_after_completion_and_conflict(self):
+        key = uuid4()
+        result = self.receive([(11, 5), (12, 3)], key=key)
+        before = self.snapshot()
+        self.assertEqual(self.receive([(12, 3), (11, 5)], key=key), result)
+        with self.assertRaises(AppException) as error:
+            self.receive([(11, 1)], key=key)
+        self.assertEqual(error.exception.code, "RECEIPT_CONFLICT")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_overlapping_partial_retries_only_credit_once(self):
+        key = uuid4()
+        a, b = self.run_overlapping_receipts([(12, 1)], [(12, 1)], second_po_id=1, key=key)
+        self.assertEqual(a.result(), b.result())
+        self.assertEqual(self.rows("SELECT on_hand_qty FROM inventory_levels"), [(1,)])
+        self.assertEqual(self.rows("SELECT qty_change FROM stock_movements"), [(1,)])
+        self.assertNotEqual(self.receive([(12, 1)]), a.result())
 
     def test_complete_receipt_updates_all_tables(self):
         self.seed_inventory(on_hand=7, reserved=2)
@@ -266,7 +286,7 @@ class PurchaseReceiptTransactionTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def run_overlapping_receipts(
-        self, first_items, second_items, *, second_po_id, pause_between_variants=False,
+        self, first_items, second_items, *, second_po_id, pause_between_variants=False, key=None,
     ):
         first_has_lock = Event()
         release_first = Event()
@@ -294,7 +314,7 @@ class PurchaseReceiptTransactionTests(unittest.TestCase):
                 backend_pids.put(session.scalar(text("SELECT pg_backend_pid()")))
                 if first:
                     event.listen(session.connection(), "before_cursor_execute", hold_first_receipt)
-                return self.receive(items, po_id=po_id, session=session)
+                return self.receive(items, po_id=po_id, session=session, key=key)
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             winner = executor.submit(receive_concurrently, first_items, 1, first=True)
