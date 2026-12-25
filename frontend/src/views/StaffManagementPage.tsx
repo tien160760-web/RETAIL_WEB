@@ -226,8 +226,15 @@ export function StaffManagementPage() {
       member.roles.length === 1 && isValidStaffRole(member.roles[0])
         ? member.roles[0]
         : '';
+    const hasSinglePositiveBranch =
+      member.branchIds.length === 1 && member.branchIds[0] >= 1;
+    const isCurrentBranchActive =
+      !hasSinglePositiveBranch
+        ? false
+        : branches.length === 0 ||
+          activeBranches.some((b) => b.branchId === member.branchIds[0]);
     const validSingleBranch =
-      member.branchIds.length === 1 && member.branchIds[0] >= 1
+      hasSinglePositiveBranch && isCurrentBranchActive
         ? String(member.branchIds[0])
         : '';
 
@@ -235,8 +242,10 @@ export function StaffManagementPage() {
     if (!validSingleRole) {
       warnings.push('vai trò hiện tại không hợp lệ hoặc có nhiều hơn 1 vai trò');
     }
-    if (!validSingleBranch) {
+    if (!hasSinglePositiveBranch) {
       warnings.push('chi nhánh hiện tại chưa có hoặc có nhiều hơn 1 chi nhánh');
+    } else if (!isCurrentBranchActive) {
+      warnings.push('chi nhánh hiện tại đã ngừng hoạt động hoặc không tồn tại');
     }
 
     setAccessTarget(member);
@@ -244,7 +253,7 @@ export function StaffManagementPage() {
     setAccessBranchId(validSingleBranch);
     setAccessLegacyWarning(
       warnings.length > 0
-        ? `Dữ liệu phân quyền cũ có bất thường (${warnings.join('; ')}). Vui lòng chọn lại đúng 1 vai trò và 1 chi nhánh làm việc.`
+        ? `Dữ liệu phân quyền cũ có bất thường (${warnings.join('; ')}). Vui lòng chọn lại đúng 1 vai trò và 1 chi nhánh đang hoạt động.`
         : null
     );
     setAccessError(null);
@@ -297,24 +306,42 @@ export function StaffManagementPage() {
     return Object.keys(errors).length === 0;
   };
 
-  const applyServerErrorHints = (message: string, code: string) => {
+  const applyServerErrorHints = (
+    code: string,
+    details?: unknown
+  ) => {
     const upperCode = code.toUpperCase();
-    const lowerMsg = message.toLowerCase();
     const nextErrors: Record<string, string> = {};
 
-    if (
-      upperCode === 'USERNAME_ALREADY_EXISTS' ||
-      lowerMsg.includes('username') ||
-      lowerMsg.includes('tên đăng nhập')
-    ) {
+    if (upperCode === 'USERNAME_ALREADY_EXISTS') {
       nextErrors.username = 'Tên đăng nhập đã được sử dụng.';
-    }
-    if (upperCode === 'EMAIL_ALREADY_EXISTS' || lowerMsg.includes('email')) {
+    } else if (upperCode === 'EMAIL_ALREADY_EXISTS') {
       nextErrors.email = 'Email đã được sử dụng cho tài khoản khác.';
-    }
-    if (upperCode === 'INVALID_BRANCH' || lowerMsg.includes('chi nhánh')) {
+    } else if (upperCode === 'INVALID_BRANCH') {
       nextErrors.branchId = 'Chi nhánh không tồn tại hoặc đã ngừng hoạt động.';
     }
+
+    if (upperCode === 'VALIDATION_ERROR' && Array.isArray(details)) {
+      const fieldMap: Record<string, string> = {
+        username: 'username',
+        full_name: 'fullName',
+        email: 'email',
+        phone: 'phone',
+        password: 'password',
+        roles: 'role',
+        branch_ids: 'branchId',
+      };
+      for (const item of details as Array<{ field?: string; message?: string }>) {
+        if (!item?.field || !item?.message) continue;
+        const segments = item.field.split('.');
+        const rawKey = segments[0] === 'body' ? segments[1] : segments[0];
+        const mappedKey = rawKey ? fieldMap[rawKey] : undefined;
+        if (mappedKey && !nextErrors[mappedKey]) {
+          nextErrors[mappedKey] = item.message;
+        }
+      }
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors((prev) => ({ ...prev, ...nextErrors }));
     }
@@ -344,7 +371,7 @@ export function StaffManagementPage() {
 
       if (!res.ok) {
         setFormServerError(res.error.message);
-        applyServerErrorHints(res.error.message, res.error.code);
+        applyServerErrorHints(res.error.code, res.error.details);
         return;
       }
 
@@ -382,7 +409,10 @@ export function StaffManagementPage() {
 
       if (!res.ok) {
         setFormServerError(res.error.message);
-        applyServerErrorHints(res.error.message, res.error.code);
+        applyServerErrorHints(res.error.code, res.error.details);
+        if (res.error.status === 404 || res.error.code === 'STAFF_NOT_FOUND') {
+          void fetchStaffList();
+        }
         return;
       }
 
@@ -405,6 +435,9 @@ export function StaffManagementPage() {
     if (!res.ok) {
       setToast({ tone: 'error', message: res.error.message });
       setToggleTarget(null);
+      if (res.error.status === 404 || res.error.code === 'STAFF_NOT_FOUND') {
+        void fetchStaffList();
+      }
       return;
     }
 
@@ -447,6 +480,9 @@ export function StaffManagementPage() {
     if (!res.ok) {
       setPendingAccessConfirm(false);
       setAccessError(res.error.message);
+      if (res.error.status === 404 || res.error.code === 'STAFF_NOT_FOUND') {
+        void fetchStaffList();
+      }
       return;
     }
 
@@ -545,7 +581,7 @@ export function StaffManagementPage() {
             value={searchInput}
             maxLength={255}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm theo tên nhân viên, username, email hoặc số điện thoại..."
+            placeholder="Tìm theo tên nhân viên, username hoặc email..."
             className="w-full h-[36px] pl-9 pr-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] text-[#09090B] placeholder:text-[#A1A1AA] outline-none focus:border-[#18181B]"
           />
         </div>
