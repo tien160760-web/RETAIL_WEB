@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.rbac import User
+from app.repositories.branch_repository import BranchRepository
 from app.repositories.user_repository import UserRepository
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -120,6 +121,32 @@ def require_branch_access(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Bạn không có quyền truy cập chi nhánh này",
+        )
+
+    return current_user
+
+
+def require_active_branch_access(
+    branch_id: int,
+    current_user: User = Depends(require_branch_access),
+    db: Session = Depends(get_db),
+) -> User:
+    """Kiểm tra quyền truy cập chi nhánh đang hoạt động."""
+
+    repository = BranchRepository(db)
+
+    branch = repository.get_by_id(branch_id)
+
+    if branch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy chi nhánh",
+        )
+
+    if not branch.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chi nhánh đã ngừng hoạt động",
         )
 
     return current_user

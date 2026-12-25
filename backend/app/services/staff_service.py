@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppException
 from app.core.security import hash_password
 from app.models.rbac import User, Role
+from app.repositories.branch_repository import BranchRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.staff_schema import (
     STAFF_ROLES,
@@ -17,6 +18,7 @@ class StaffService:
     def __init__(self, db: Session):
         self.db = db
         self.users = UserRepository(db)
+        self.branches = BranchRepository(db)
 
 
     # List staff
@@ -48,8 +50,10 @@ class StaffService:
     def _validate_access(
         self,
         payload: StaffAccessRequest,
+        *,
+        active_branch_ids: set[int],
     ) -> list[Role]:
-        """Kiểm tra vai trò và phạm vi chi nhánh."""
+        """Kiểm tra vai trò và phạm vi chi nhánh đã khóa."""
 
         roles = self.users.get_roles(payload.roles)
 
@@ -59,10 +63,6 @@ class StaffService:
                 "Hệ thống chưa cấu hình đầy đủ vai trò nhân viên",
                 500,
             )
-
-        active_branch_ids = self.users.get_active_branch_ids(
-            payload.branch_ids
-        )
 
         if active_branch_ids != set(payload.branch_ids):
             raise AppException(
@@ -106,6 +106,29 @@ class StaffService:
         return user
 
 
+    # Protect assigned branch manager
+
+    def _check_branch_manager_conflict(
+        self,
+        user_id: int,
+        exclude_branch_id: int | None = None,
+    ) -> None:
+        """Ngăn thay đổi làm mất tính hợp lệ của người quản lý."""
+
+        if self.branches.manager_already_assigned(
+            manager_user_id=user_id,
+            exclude_branch_id=exclude_branch_id,
+        ):
+            raise AppException(
+                "STAFF_IS_BRANCH_MANAGER",
+                (
+                    "Nhân viên đang quản lý chi nhánh. "
+                    "Vui lòng gỡ hoặc thay đổi người quản lý "
+                    "trước khi thực hiện thao tác này"
+                ),
+                409,
+            )
+
     # Create staff
     # POST /api/v1/staff
 
@@ -138,8 +161,17 @@ class StaffService:
                     409,
                 )
 
+            # Khóa chia sẻ chi nhánh trước khi phân công.
+            active_branch_ids = self.users.get_active_branch_ids(
+                payload.branch_ids,
+                for_share=True,
+            )
+
             # Kiểm tra vai trò và chi nhánh.
-            roles = self._validate_access(payload)
+            roles = self._validate_access(
+                payload,
+                active_branch_ids=active_branch_ids,
+            )
 
             # Khởi tạo tài khoản.
             user = User(
@@ -186,6 +218,12 @@ class StaffService:
                 exclude_unset=True
             )
 
+            # Không cho phép khóa tài khoản đang quản lý chi nhánh.
+            if changes.get("is_active") is False:
+                self._check_branch_manager_conflict(
+                    user_id=user_id,
+                )
+
             # Kiểm tra email khi có yêu cầu thay đổi.
             if "email" in changes:
                 existing = self.users.get_by_email(
@@ -224,10 +262,38 @@ class StaffService:
             "STAFF_ACCESS_CONFLICT",
             "Xung đột dữ liệu khi cập nhật phân quyền",
         ):
+            # Thống nhất thứ tự khóa với UC26.
+            # Branch -> User -> UserRole / UserBranchAccess.
+
+            # Khóa chia sẻ chi nhánh đích.
+            active_branch_ids = self.users.get_active_branch_ids(
+                payload.branch_ids,
+                for_share=True,
+            )
+
+            # Khóa và kiểm tra tài khoản nhân viên.
             user = self._get_staff(user_id)
 
-            roles = self._validate_access(payload)
+            # Chỉ cho phép giữ quyền quản lý
+            # tại đúng chi nhánh đang quản lý.
+            preserved_branch_id = (
+                payload.branch_ids[0]
+                if payload.roles == ["BRANCH_MANAGER"]
+                else None
+            )
 
+            self._check_branch_manager_conflict(
+                user_id=user_id,
+                exclude_branch_id=preserved_branch_id,
+            )
+
+            # Kiểm tra vai trò và trạng thái chi nhánh.
+            roles = self._validate_access(
+                payload,
+                active_branch_ids=active_branch_ids,
+            )
+
+            # Thay thế vai trò và phạm vi chi nhánh.
             self.users.replace_access(
                 user=user,
                 roles=roles,

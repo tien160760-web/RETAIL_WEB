@@ -1,13 +1,15 @@
 # API Backend – Retail Web
 
-Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12 và Issue #37.
+Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12, Issue #37 và Issue #38.
 
 Phạm vi tài liệu bao gồm:
 
 - Xác thực và quản lý phiên đăng nhập.
 - Quản lý địa chỉ nhận hàng của khách hàng (UC03).
 - Quản lý tài khoản nhân viên và phân quyền (UC04).
-- Quản lý danh mục, sản phẩm và biến thể.
+- Xem, tìm kiếm và lựa chọn sản phẩm (UC05).
+- Quản lý danh mục, sản phẩm, biến thể và hình ảnh (UC06).
+- Quản lý thông tin chi nhánh (UC26).
 
 Các đường dẫn trong bảng endpoint sử dụng tiền tố `/api/v1`.
 Request và response sử dụng JSON, ngoại trừ response `204 No Content`.
@@ -38,6 +40,10 @@ Request và response sử dụng JSON, ngoại trừ response `204 No Content`.
 | ADMIN | POST | `/staff` | Tạo tài khoản nhân viên |
 | ADMIN | PATCH | `/staff/{user_id}` | Cập nhật thông tin, khóa hoặc mở khóa tài khoản nhân viên |
 | ADMIN | PUT | `/staff/{user_id}/access` | Cập nhật vai trò và phạm vi chi nhánh của nhân viên |
+| ADMIN | GET | `/branches` | Tìm kiếm, lọc và phân trang danh sách chi nhánh |
+| ADMIN | GET | `/branches/{branch_id}` | Lấy thông tin chi tiết chi nhánh |
+| ADMIN | POST | `/branches` | Tạo chi nhánh mới |
+| ADMIN | PATCH | `/branches/{branch_id}` | Cập nhật thông tin, người quản lý và trạng thái hoạt động của chi nhánh |
 
 ## 2. Danh sách, tìm kiếm, sắp xếp và phân trang sản phẩm
 
@@ -776,6 +782,12 @@ Content-Type: application/json
 - Tài khoản bị khóa không thể đăng nhập.
 - Trong thời gian tài khoản bị khóa, các yêu cầu sử dụng token đã cấp trước đó bị từ chối với HTTP `403`.
 - Sau khi mở khóa, nhân viên có thể đăng nhập lại.
+- Không được khóa tài khoản nhân viên đang được gán làm người quản lý chi nhánh.
+- Nếu tài khoản đang quản lý chi nhánh, yêu cầu khóa tài khoản trả về HTTP `409 Conflict` với mã lỗi `STAFF_IS_BRANCH_MANAGER`.
+- Admin phải gỡ hoặc thay đổi người quản lý tại chi nhánh tương ứng trước khi khóa tài khoản.
+- Vẫn cho phép cập nhật họ tên, email và số điện thoại hợp lệ của người quản lý.
+- Khi họ tên người quản lý thay đổi, API chi nhánh trả về `manager_name` theo thông tin mới nhất của tài khoản.
+- Nếu yêu cầu cập nhật thất bại, toàn bộ thông tin và trạng thái tài khoản trước đó được giữ nguyên.
 
 ### 9.5. Cập nhật vai trò và phạm vi chi nhánh
 
@@ -839,6 +851,14 @@ Content-Type: application/json
 - Khi thay đổi vai trò hoặc chi nhánh thành công, quyền cũ bị thu hồi.
 - Backend kiểm tra quyền hiện tại trong database khi xử lý yêu cầu có xác thực.
 - Token còn hiệu lực có thể sử dụng quyền mới và bị từ chối đối với quyền đã thu hồi.
+- Nhân viên đang được gán làm người quản lý chi nhánh phải duy trì vai trò `BRANCH_MANAGER` và phạm vi chi nhánh đang quản lý.
+- Không được chuyển người quản lý sang vai trò khác hoặc chi nhánh khác khi chưa gỡ quyền quản lý tại chi nhánh hiện tại.
+- Nếu yêu cầu thay đổi làm mất tính hợp lệ của người quản lý, API trả về HTTP `409 Conflict` với mã lỗi `STAFF_IS_BRANCH_MANAGER`.
+- Cho phép gửi lại đúng vai trò `BRANCH_MANAGER` và chi nhánh hiện tại nếu chi nhánh vẫn đang hoạt động.
+- Sau khi gỡ người quản lý thông qua API `PATCH /api/v1/branches/{branch_id}`, Admin có thể thực hiện thay đổi vai trò hoặc phạm vi chi nhánh theo quy tắc thông thường.
+- Việc gán vai trò `BRANCH_MANAGER` và phạm vi chi nhánh cho nhân viên không tự động cập nhật `manager_user_id` của chi nhánh.
+- Sau khi xác thực dữ liệu đầu vào, Backend ưu tiên kiểm tra xung đột với nhiệm vụ quản lý chi nhánh trước khi kiểm tra trạng thái chi nhánh được phân công.
+- Nếu nhân viên đang quản lý chi nhánh và yêu cầu thay đổi làm mất tính hợp lệ của người quản lý, API trả về HTTP `409 STAFF_IS_BRANCH_MANAGER`, kể cả khi chi nhánh đích không tồn tại hoặc đã ngừng hoạt động.
 
 ### 9.6. Quy định tích hợp Frontend
 
@@ -858,7 +878,7 @@ Content-Type: application/json
 - Khi thay đổi vai trò, Frontend cần thông báo cho Admin rằng quyền hạn của nhân viên sẽ được cập nhật theo vai trò mới.
 - Không tự động chọn phần tử đầu tiên để che giấu dữ liệu phân quyền cũ không hợp lệ. Cần yêu cầu Admin phân công lại.
 
-## 10. Mã lỗi và quy định tích hợp Frontend cho UC03, UC04
+## 10. Mã lỗi và quy định tích hợp Frontend cho UC03, UC04 và UC26
 
 ### 10.1. Cấu trúc response lỗi
 
@@ -908,6 +928,7 @@ Backend trả response lỗi theo cấu trúc thống nhất.
 | 409 | `EMAIL_ALREADY_EXISTS` | Email đã được sử dụng |
 | 409 | `ACCOUNT_CONFLICT` | Xung đột dữ liệu khi tạo hoặc cập nhật tài khoản |
 | 409 | `STAFF_ACCESS_CONFLICT` | Xung đột dữ liệu khi cập nhật phân quyền |
+| 409 | `STAFF_IS_BRANCH_MANAGER` | Nhân viên đang quản lý chi nhánh và yêu cầu cập nhật sẽ làm mất tính hợp lệ của người quản lý |
 | 500 | `STAFF_ROLE_NOT_FOUND` | Hệ thống chưa cấu hình đầy đủ vai trò nhân viên |
 
 ### 10.5. Ví dụ response lỗi
@@ -969,6 +990,21 @@ Backend trả response lỗi theo cấu trúc thống nhất.
 }
 ```
 
+#### Nhân viên đang quản lý chi nhánh (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "STAFF_IS_BRANCH_MANAGER",
+    "message": "Nhân viên đang quản lý chi nhánh. Vui lòng gỡ hoặc thay đổi người quản lý trước khi thực hiện thao tác này",
+    "details": null
+  }
+}
+```
+
+Frontend cần thông báo cho Admin gỡ hoặc thay đổi người quản lý tại chi nhánh tương ứng trước khi thực hiện lại thao tác khóa tài khoản hoặc thay đổi phân quyền.
+
 ### 10.6. Hướng dẫn xử lý lỗi phía Frontend
 
 | HTTP | Hướng xử lý |
@@ -978,9 +1014,772 @@ Backend trả response lỗi theo cấu trúc thống nhất.
 | 403 | Thông báo tài khoản bị vô hiệu hóa hoặc không đủ quyền |
 | 404 | Thông báo không tìm thấy dữ liệu và tải lại danh sách |
 | 409 | Giữ dữ liệu trên form, thông báo xung đột và yêu cầu người dùng kiểm tra lại |
-| 422 | Đọc `error.details` để hiển thị lỗi tương ứng với từng trường |
+| 422 | Kiểm tra `error.code`. Với `VALIDATION_ERROR`, đọc `error.details` để hiển thị lỗi theo trường. Với lỗi nghiệp vụ, hiển thị thông báo phù hợp từ `error.message` |
 | 500 | Hiển thị thông báo lỗi hệ thống và cho phép người dùng thử lại sau |
 
 Frontend nên xử lý theo `error.code` thay vì so sánh nội dung `error.message`, vì nội dung thông báo có thể thay đổi.
 
 Đối với `VALIDATION_ERROR`, trường `field` có thể mang các giá trị như `body`, `body.email`, `body.roles.0`, `query.page` hoặc `path.user_id`.
+
+### 10.7. Mã lỗi quản lý chi nhánh (UC26)
+
+| HTTP | Mã lỗi | Trường hợp |
+|---|---|---|
+| 401 | `HTTP_401` | Thiếu token, token không hợp lệ hoặc token hết hạn |
+| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc không có quyền quản lý chi nhánh |
+| 404 | `BRANCH_NOT_FOUND` | Không tìm thấy chi nhánh theo ID |
+| 409 | `BRANCH_CODE_ALREADY_EXISTS` | Mã chi nhánh đã được sử dụng |
+| 409 | `MANAGER_ALREADY_ASSIGNED` | Người quản lý đã được gán cho chi nhánh khác |
+| 422 | `VALIDATION_ERROR` | Dữ liệu đầu vào, tham số đường dẫn hoặc tham số truy vấn không hợp lệ |
+| 422 | `INVALID_BRANCH_MANAGER` | Người quản lý không tồn tại, tài khoản bị vô hiệu hóa hoặc không có đúng vai trò `BRANCH_MANAGER` |
+| 422 | `MANAGER_BRANCH_MISMATCH` | Người quản lý không được phân công đúng một chi nhánh tương ứng với chi nhánh đang cập nhật |
+| 500 | `INTERNAL_SERVER_ERROR` | Lỗi xử lý ngoài dự kiến |
+
+## 11. Quản lý thông tin chi nhánh (UC26)
+
+### 11.1. Tổng quan và phân quyền
+
+Chức năng quản lý chi nhánh cho phép Admin tạo mới, tra cứu,
+cập nhật thông tin, phân công người quản lý, kích hoạt và
+ngừng hoạt động chi nhánh.
+
+Tất cả endpoint thuộc UC26 yêu cầu đăng nhập với vai trò `ADMIN`.
+
+#### Danh sách API
+
+| Method | Endpoint | Chức năng | HTTP thành công |
+|---|---|---|---|
+| GET | `/api/v1/branches` | Danh sách chi nhánh | 200 |
+| GET | `/api/v1/branches/{branch_id}` | Chi tiết chi nhánh | 200 |
+| POST | `/api/v1/branches` | Tạo chi nhánh | 201 |
+| PATCH | `/api/v1/branches/{branch_id}` | Cập nhật chi nhánh | 200 |
+
+#### Header xác thực
+
+```http
+Authorization: Bearer <access_token>
+```
+
+Đối với POST và PATCH, gửi thêm header:
+
+```http
+Content-Type: application/json
+```
+
+#### Ma trận phân quyền
+
+| Đối tượng | GET danh sách | GET chi tiết | POST | PATCH |
+|---|---|---|---|---|
+| Chưa đăng nhập | 401 | 401 | 401 | 401 |
+| Token không hợp lệ hoặc hết hạn | 401 | 401 | 401 | 401 |
+| CUSTOMER | 403 | 403 | 403 | 403 |
+| SALES_STAFF | 403 | 403 | 403 | 403 |
+| WAREHOUSE_STAFF | 403 | 403 | 403 | 403 |
+| BRANCH_MANAGER | 403 | 403 | 403 | 403 |
+| ADMIN đang hoạt động | 200 | 200 | 201 | 200 |
+
+Tài khoản bị vô hiệu hóa nhận HTTP `403 Forbidden` khi sử dụng
+token còn hạn.
+
+Quyền quản lý thông tin chi nhánh thuộc Admin. Vai trò
+`BRANCH_MANAGER` thực hiện các nghiệp vụ được phân quyền
+trong phạm vi chi nhánh được giao.
+
+### 11.2. Cấu trúc dữ liệu chi nhánh
+
+Các API trả về thông tin chi nhánh theo cấu trúc sau.
+
+| Trường | Kiểu dữ liệu | Có thể null | Ý nghĩa |
+|---|---|---|---|
+| `branch_id` | integer | Không | ID chi nhánh |
+| `branch_code` | string | Không | Mã chi nhánh duy nhất |
+| `branch_name` | string | Không | Tên chi nhánh |
+| `address` | string | Không | Địa chỉ chi nhánh |
+| `phone` | string | Có | Số điện thoại liên hệ |
+| `manager_user_id` | integer | Có | ID tài khoản người quản lý |
+| `manager_name` | string | Có | Họ tên người quản lý |
+| `is_active` | boolean | Không | Trạng thái hoạt động |
+| `created_at` | datetime | Không | Thời điểm tạo |
+| `updated_at` | datetime | Không | Thời điểm cập nhật gần nhất |
+
+#### Quy tắc dữ liệu
+
+- `branch_id` là định danh duy nhất do Backend cấp.
+- `branch_code` được chuẩn hóa thành chữ hoa trước khi lưu.
+- `manager_name` được lấy từ `full_name` của tài khoản người quản lý.
+- Khi chưa có người quản lý, `manager_user_id` và `manager_name` đều bằng `null`.
+- Khi tài khoản người quản lý thay đổi họ tên, lần truy vấn tiếp theo trả về tên mới.
+- Các trường thời gian sử dụng định dạng ISO 8601.
+- `is_active = true` thể hiện chi nhánh đang hoạt động.
+- `is_active = false` thể hiện chi nhánh đã ngừng hoạt động.
+
+ID, tên, địa chỉ và số điện thoại trong các ví dụ dưới đây
+chỉ dùng để minh họa.
+
+### 11.3. Danh sách, tìm kiếm và phân trang chi nhánh
+
+`GET /api/v1/branches`
+
+#### Tham số truy vấn
+
+| Tham số | Kiểu dữ liệu | Mặc định | Quy định |
+|---|---|---|---|
+| `page` | integer | `1` | Trang hiện tại, từ 1 đến 2147483647 |
+| `page_size` | integer | `20` | Số chi nhánh mỗi trang, từ 1 đến 100 |
+| `search` | string | null | Từ khóa tìm kiếm, tối đa 255 ký tự |
+| `is_active` | boolean | null | Lọc theo trạng thái hoạt động |
+
+#### Quy tắc xử lý
+
+- Tìm kiếm theo mã chi nhánh, tên chi nhánh, địa chỉ hoặc số điện thoại.
+- Tìm kiếm theo một phần từ khóa, không phân biệt chữ hoa và chữ thường.
+- Bỏ qua khoảng trắng đầu và cuối từ khóa.
+- Từ khóa rỗng hoặc chỉ chứa khoảng trắng được bỏ qua.
+- Các ký tự `%` và `_` trong từ khóa được xử lý như ký tự tìm kiếm thông thường.
+- Có thể kết hợp tìm kiếm, trạng thái và phân trang.
+- `is_active=true` chỉ lấy chi nhánh đang hoạt động.
+- `is_active=false` chỉ lấy chi nhánh đã ngừng hoạt động.
+- Bỏ qua `is_active` để lấy cả hai trạng thái.
+- Danh sách được sắp xếp giảm dần theo `branch_id`.
+- Backend thực hiện tìm kiếm và lọc trước khi phân trang.
+- `total` là tổng số chi nhánh phù hợp với điều kiện lọc trước khi phân trang.
+- Trang vượt phạm vi trả về danh sách rỗng và giữ nguyên `total`.
+- Tham số truy vấn không hợp lệ trả về HTTP `422`.
+
+#### Ví dụ request
+
+Lấy danh sách mặc định:
+
+```http
+GET /api/v1/branches
+Authorization: Bearer <access_token>
+```
+
+Tìm kiếm theo mã chi nhánh:
+
+```http
+GET /api/v1/branches?search=HN
+Authorization: Bearer <access_token>
+```
+
+Lọc chi nhánh đang hoạt động:
+
+```http
+GET /api/v1/branches?is_active=true
+Authorization: Bearer <access_token>
+```
+
+Kết hợp tìm kiếm, trạng thái và phân trang:
+
+```http
+GET /api/v1/branches?page=1&page_size=20&search=HN&is_active=true
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "items": [
+    {
+      "branch_id": 3,
+      "branch_code": "HN03",
+      "branch_name": "Chi nhánh Thanh Xuân",
+      "address": "123 Nguyễn Trãi, Thanh Xuân, Hà Nội",
+      "phone": "0901234567",
+      "manager_user_id": 11,
+      "manager_name": "Nguyễn Văn An",
+      "is_active": true,
+      "created_at": "2026-12-25T08:00:00+07:00",
+      "updated_at": "2026-12-25T10:00:00+07:00"
+    },
+    {
+      "branch_id": 2,
+      "branch_code": "HN02",
+      "branch_name": "Chi nhánh Cầu Giấy",
+      "address": "456 Xuân Thủy, Cầu Giấy, Hà Nội",
+      "phone": null,
+      "manager_user_id": null,
+      "manager_name": null,
+      "is_active": true,
+      "created_at": "2026-12-24T08:00:00+07:00",
+      "updated_at": "2026-12-24T08:00:00+07:00"
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 2
+}
+```
+
+#### Response khi không có kết quả (`200 OK`)
+
+```json
+{
+  "items": [],
+  "page": 1,
+  "page_size": 20,
+  "total": 0
+}
+```
+
+#### Response khi trang vượt phạm vi (`200 OK`)
+
+Ví dụ có tổng cộng 2 chi nhánh phù hợp và Frontend yêu cầu trang 3
+với kích thước trang bằng 20.
+
+```json
+{
+  "items": [],
+  "page": 3,
+  "page_size": 20,
+  "total": 2
+}
+```
+
+### 11.4. Lấy thông tin chi tiết chi nhánh
+
+`GET /api/v1/branches/{branch_id}`
+
+#### Tham số đường dẫn
+
+| Tham số | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `branch_id` | integer | Có | Từ 1 đến 2147483647 |
+
+#### Ví dụ request
+
+```http
+GET /api/v1/branches/3
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "branch_id": 3,
+  "branch_code": "HN03",
+  "branch_name": "Chi nhánh Thanh Xuân",
+  "address": "123 Nguyễn Trãi, Thanh Xuân, Hà Nội",
+  "phone": "0901234567",
+  "manager_user_id": 11,
+  "manager_name": "Nguyễn Văn An",
+  "is_active": true,
+  "created_at": "2026-12-25T08:00:00+07:00",
+  "updated_at": "2026-12-25T10:00:00+07:00"
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- Admin được xem cả chi nhánh đang hoạt động và đã ngừng hoạt động.
+- Chi nhánh chưa được gán người quản lý trả về `manager_user_id` và `manager_name` bằng `null`.
+- ID chi nhánh không hợp lệ trả về HTTP `422 VALIDATION_ERROR`.
+- Chi nhánh không tồn tại trả về HTTP `404 BRANCH_NOT_FOUND`.
+
+### 11.5. Tạo chi nhánh
+
+`POST /api/v1/branches`
+
+#### Request body
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `branch_code` | string | Có | Từ 1 đến 50 ký tự, duy nhất trong hệ thống |
+| `branch_name` | string | Có | Từ 1 đến 255 ký tự |
+| `address` | string | Có | Không được rỗng |
+| `phone` | string hoặc null | Không | Tối đa 20 ký tự, mặc định `null` |
+| `is_active` | boolean | Không | Mặc định `true` |
+
+#### Ví dụ request đầy đủ
+
+```http
+POST /api/v1/branches
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "branch_code": "HN04",
+  "branch_name": "Chi nhánh Hà Đông",
+  "address": "100 Quang Trung, Hà Đông, Hà Nội",
+  "phone": "0987654321",
+  "is_active": true
+}
+```
+
+#### Ví dụ request tối thiểu
+
+```json
+{
+  "branch_code": "HN05",
+  "branch_name": "Chi nhánh Hoàng Mai",
+  "address": "200 Giải Phóng, Hoàng Mai, Hà Nội"
+}
+```
+
+#### Response thành công (`201 Created`)
+
+Ví dụ response tương ứng với request đầy đủ.
+
+```json
+{
+  "branch_id": 4,
+  "branch_code": "HN04",
+  "branch_name": "Chi nhánh Hà Đông",
+  "address": "100 Quang Trung, Hà Đông, Hà Nội",
+  "phone": "0987654321",
+  "manager_user_id": null,
+  "manager_name": null,
+  "is_active": true,
+  "created_at": "2026-12-25T11:00:00+07:00",
+  "updated_at": "2026-12-25T11:00:00+07:00"
+}
+```
+
+#### Quy tắc chuẩn hóa dữ liệu
+
+- Loại bỏ khoảng trắng đầu và cuối các chuỗi dữ liệu.
+- Mã chi nhánh được chuyển thành chữ hoa trước khi lưu.
+- Mã chi nhánh chỉ chấp nhận chữ cái ASCII, chữ số, dấu gạch ngang và dấu gạch dưới.
+- Mã chi nhánh phải phù hợp với biểu thức `^[A-Za-z0-9_-]+$`.
+- Tên và địa chỉ không được rỗng hoặc chỉ chứa khoảng trắng.
+- Số điện thoại chỉ chấp nhận chữ số và một dấu `+` tùy chọn ở đầu.
+- Số điện thoại phải phù hợp với biểu thức `^\+?[0-9]+$`.
+- `is_active` phải là giá trị boolean JSON.
+- Không chấp nhận chuỗi `"true"`, `"false"` hoặc số `0`, `1` cho trường `is_active` trong request body.
+
+#### Ví dụ chuẩn hóa mã chi nhánh
+
+| Dữ liệu gửi lên | Kết quả |
+|---|---|
+| `hn01` | `HN01` |
+| ` Hn01 ` | `HN01` |
+| `hcm_02` | `HCM_02` |
+| `dn-03` | `DN-03` |
+| `HN 01` | Không hợp lệ |
+| `HN@01` | Không hợp lệ |
+
+#### Quy tắc nghiệp vụ
+
+- Không cho phép trùng mã chi nhánh, kể cả mã thuộc chi nhánh đã ngừng hoạt động.
+- Mã chi nhánh trùng trả về HTTP `409 BRANCH_CODE_ALREADY_EXISTS`.
+- Cho phép tạo chi nhánh với trạng thái hoạt động hoặc ngừng hoạt động.
+- Chi nhánh mới chưa có người quản lý.
+- Không được truyền `manager_user_id` khi tạo chi nhánh.
+- Không được truyền `branch_id`, `manager_name`, `created_at`, `updated_at` hoặc các trường ngoài request body.
+- Muốn gán người quản lý, Admin sử dụng API cập nhật chi nhánh sau khi đã phân công nhân viên phù hợp.
+- Nếu tạo chi nhánh thất bại, Backend rollback toàn bộ thay đổi của transaction.
+
+### 11.6. Cập nhật thông tin chi nhánh
+
+`PATCH /api/v1/branches/{branch_id}`
+
+#### Tham số đường dẫn
+
+| Tham số | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `branch_id` | integer | Có | Từ 1 đến 2147483647 |
+
+#### Các trường được phép cập nhật
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Cho phép null |
+|---|---|---|---|
+| `branch_code` | string | Không | Không |
+| `branch_name` | string | Không | Không |
+| `address` | string | Không | Không |
+| `phone` | string | Không | Có |
+| `manager_user_id` | integer | Không | Có |
+| `is_active` | boolean | Không | Không |
+
+Các trường chuỗi áp dụng cùng quy tắc chuẩn hóa và giới hạn
+độ dài như API tạo chi nhánh.
+
+#### Ví dụ cập nhật thông tin
+
+```http
+PATCH /api/v1/branches/4
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "branch_name": "Chi nhánh Hà Đông Central",
+  "address": "101 Quang Trung, Hà Đông, Hà Nội",
+  "phone": "0912345678"
+}
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "branch_id": 4,
+  "branch_code": "HN04",
+  "branch_name": "Chi nhánh Hà Đông Central",
+  "address": "101 Quang Trung, Hà Đông, Hà Nội",
+  "phone": "0912345678",
+  "manager_user_id": null,
+  "manager_name": null,
+  "is_active": true,
+  "created_at": "2026-12-25T11:00:00+07:00",
+  "updated_at": "2026-12-25T11:30:00+07:00"
+}
+```
+
+#### Ví dụ thay đổi mã chi nhánh
+
+```json
+{
+  "branch_code": "HN-HD-04"
+}
+```
+
+#### Ví dụ xóa số điện thoại
+
+```json
+{
+  "phone": null
+}
+```
+
+#### Quy tắc cập nhật
+
+- PATCH phải chứa ít nhất một trường được phép cập nhật.
+- Các trường không gửi lên giữ nguyên giá trị.
+- Chỉ `phone` và `manager_user_id` được phép nhận `null`.
+- Gửi `phone = null` để xóa số điện thoại.
+- Gửi `manager_user_id = null` để gỡ người quản lý.
+- Cho phép giữ nguyên mã của chính chi nhánh đang cập nhật.
+- Không được sử dụng mã đã thuộc về chi nhánh khác.
+- Không cho phép cập nhật `branch_id`, `manager_name`, `created_at` hoặc `updated_at`.
+- Request body rỗng hoặc chứa trường không được phép trả về HTTP `422 VALIDATION_ERROR`.
+- Nếu cập nhật thất bại, toàn bộ dữ liệu trước đó được giữ nguyên.
+
+### 11.7. Gán và gỡ người quản lý chi nhánh
+
+Sử dụng API `PATCH /api/v1/branches/{branch_id}`.
+
+#### Điều kiện gán người quản lý
+
+- `manager_user_id` phải là số nguyên từ 1 đến 2147483647.
+- Tài khoản người quản lý phải tồn tại và đang hoạt động.
+- Tài khoản phải có đúng một vai trò là `BRANCH_MANAGER`.
+- Tài khoản phải được phân công đúng một chi nhánh.
+- Chi nhánh được phân công phải trùng với chi nhánh đang cập nhật.
+- Một nhân viên không được đồng thời quản lý nhiều chi nhánh.
+
+#### Ví dụ gán người quản lý
+
+```http
+PATCH /api/v1/branches/4
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "manager_user_id": 12
+}
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "branch_id": 4,
+  "branch_code": "HN04",
+  "branch_name": "Chi nhánh Hà Đông Central",
+  "address": "101 Quang Trung, Hà Đông, Hà Nội",
+  "phone": "0912345678",
+  "manager_user_id": 12,
+  "manager_name": "Trần Văn Bình",
+  "is_active": true,
+  "created_at": "2026-12-25T11:00:00+07:00",
+  "updated_at": "2026-12-25T12:00:00+07:00"
+}
+```
+
+#### Ví dụ gỡ người quản lý
+
+```json
+{
+  "manager_user_id": null
+}
+```
+
+Sau khi gỡ thành công, response trả về `manager_user_id`
+và `manager_name` bằng `null`.
+
+#### Quy tắc nghiệp vụ
+
+- Cho phép gán lại chính người quản lý hiện tại nếu tài khoản vẫn đáp ứng các điều kiện.
+- Cho phép thay thế người quản lý bằng một nhân viên hợp lệ khác.
+- Gỡ người quản lý không xóa tài khoản nhân viên.
+- Gỡ người quản lý không tự động thay đổi vai trò hoặc phạm vi chi nhánh của nhân viên.
+- Thông tin người quản lý không hợp lệ trả về HTTP `422 INVALID_BRANCH_MANAGER`.
+- Người quản lý đã quản lý chi nhánh khác trả về HTTP `409 MANAGER_ALREADY_ASSIGNED`.
+- Phân công chi nhánh không phù hợp trả về HTTP `422 MANAGER_BRANCH_MISMATCH`.
+
+### 11.8. Kích hoạt và ngừng hoạt động chi nhánh
+
+Sử dụng API `PATCH /api/v1/branches/{branch_id}`.
+
+#### Ngừng hoạt động chi nhánh
+
+```http
+PATCH /api/v1/branches/4
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "is_active": false
+}
+```
+
+#### Kích hoạt lại chi nhánh
+
+```json
+{
+  "is_active": true
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- Thay đổi trạng thái hoạt động không xóa bản ghi chi nhánh.
+- Khi chỉ cập nhật trạng thái, thông tin chi nhánh và người quản lý được giữ nguyên.
+- Admin vẫn có thể xem, chỉnh sửa và kích hoạt lại chi nhánh đã ngừng hoạt động.
+- Mã chi nhánh đã ngừng hoạt động vẫn được giữ lại và không được sử dụng để tạo chi nhánh khác.
+- Không tự động khóa tài khoản nhân viên khi chi nhánh ngừng hoạt động.
+- Không tự động xóa phân công nhân viên tại chi nhánh.
+- Không cho phép phân công nhân viên mới vào chi nhánh đã ngừng hoạt động.
+- Các API nghiệp vụ sử dụng cơ chế `require_active_branch_access` từ chối thao tác tại chi nhánh đã ngừng hoạt động.
+- Khi kích hoạt lại, nhân viên có phân công và vai trò hợp lệ có thể tiếp tục thực hiện các nghiệp vụ được phép.
+
+#### Bảo toàn lịch sử giao dịch
+
+Việc ngừng hoạt động hoặc kích hoạt lại chi nhánh giữ nguyên
+dữ liệu giao dịch đã phát sinh, bao gồm các nhóm dữ liệu sau:
+
+| Nhóm dữ liệu | Bảng liên quan |
+|---|---|
+| Đơn nhập hàng | `purchase_orders`, `purchase_order_items` |
+| Phiếu nhập kho | `purchase_receipts`, `purchase_receipt_items` |
+| Tồn kho | `inventory_levels` |
+| Biến động kho | `stock_movements` |
+| Đơn hàng | `orders`, `order_items` |
+| Lịch sử trạng thái đơn hàng | `order_status_history` |
+| Thanh toán | `payments` |
+| Phân công nhân viên | `user_branch_access` |
+
+Không cung cấp API DELETE chi nhánh trong phạm vi UC26.
+Frontend sử dụng PATCH với trường `is_active` để thay đổi trạng thái.
+
+### 11.9. Tích hợp quản lý nhân viên và chi nhánh
+
+#### Quy trình tạo chi nhánh và gán người quản lý
+
+1. Admin tạo chi nhánh đang hoạt động bằng `POST /api/v1/branches`.
+2. Lấy `branch_id` từ response.
+3. Tạo nhân viên bằng `POST /api/v1/staff` hoặc cập nhật phân quyền nhân viên hiện có bằng `PUT /api/v1/staff/{user_id}/access`.
+4. Gán đúng vai trò `BRANCH_MANAGER` và chi nhánh vừa tạo cho nhân viên.
+5. Lấy `user_id` của nhân viên.
+6. Gán người quản lý bằng `PATCH /api/v1/branches/{branch_id}`.
+7. Đọc lại chi tiết chi nhánh để đồng bộ dữ liệu hiển thị.
+
+#### Ví dụ phân công nhân viên
+
+```http
+PUT /api/v1/staff/12/access
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "roles": ["BRANCH_MANAGER"],
+  "branch_ids": [4]
+}
+```
+
+#### Ví dụ gán người quản lý sau khi phân công
+
+```http
+PATCH /api/v1/branches/4
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "manager_user_id": 12
+}
+```
+
+#### Quy trình thay đổi vai trò hoặc khóa tài khoản người quản lý
+
+1. Kiểm tra chi nhánh nhân viên đang quản lý.
+2. Gỡ người quản lý hiện tại hoặc thay thế bằng một nhân viên hợp lệ khác.
+3. Xác nhận cập nhật chi nhánh thành công.
+4. Thực hiện khóa tài khoản hoặc thay đổi vai trò và phạm vi chi nhánh.
+5. Tải lại dữ liệu nhân viên và chi nhánh.
+
+Nếu chưa gỡ hoặc thay đổi người quản lý, yêu cầu làm mất
+tính hợp lệ của người quản lý trả về HTTP `409 STAFF_IS_BRANCH_MANAGER`.
+
+Mỗi request là một transaction riêng. Nếu quy trình gồm nhiều
+request và một bước thất bại, các bước đã hoàn thành trước đó
+vẫn có thể đã được lưu. Frontend cần tải lại dữ liệu trước khi
+cho phép Admin tiếp tục.
+
+### 11.10. Ví dụ response lỗi
+
+#### Trùng mã chi nhánh (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "BRANCH_CODE_ALREADY_EXISTS",
+    "message": "Mã chi nhánh đã tồn tại",
+    "details": null
+  }
+}
+```
+
+#### Không tìm thấy chi nhánh (`404 Not Found`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "BRANCH_NOT_FOUND",
+    "message": "Không tìm thấy chi nhánh",
+    "details": null
+  }
+}
+```
+
+#### Người quản lý không tồn tại (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_BRANCH_MANAGER",
+    "message": "Người quản lý không tồn tại",
+    "details": null
+  }
+}
+```
+
+#### Tài khoản người quản lý bị vô hiệu hóa (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_BRANCH_MANAGER",
+    "message": "Tài khoản người quản lý đã bị vô hiệu hóa",
+    "details": null
+  }
+}
+```
+
+#### Vai trò người quản lý không hợp lệ (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_BRANCH_MANAGER",
+    "message": "Người quản lý phải có đúng vai trò BRANCH_MANAGER",
+    "details": null
+  }
+}
+```
+
+#### Người quản lý đã quản lý chi nhánh khác (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "MANAGER_ALREADY_ASSIGNED",
+    "message": "Người quản lý đã được gán cho chi nhánh khác",
+    "details": null
+  }
+}
+```
+
+#### Người quản lý không thuộc đúng chi nhánh (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "MANAGER_BRANCH_MISMATCH",
+    "message": "Người quản lý phải được phân công đúng chi nhánh này",
+    "details": null
+  }
+}
+```
+
+### 11.11. Quy định tích hợp Frontend
+
+#### Danh sách chi nhánh
+
+- Chỉ hiển thị chức năng quản lý chi nhánh cho tài khoản `ADMIN`.
+- Sử dụng `branch_id` làm định danh khi xem chi tiết hoặc cập nhật chi nhánh.
+- Khi thay đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái, đưa `page` về 1.
+- Sử dụng `total` và `page_size` để tính tổng số trang.
+- Không gửi tham số `is_active` khi cần lấy cả hai trạng thái.
+- Khi chọn chi nhánh để phân công nhân viên, chỉ lấy chi nhánh đang hoạt động bằng `GET /api/v1/branches?is_active=true`.
+
+#### Form tạo và cập nhật
+
+- Không gửi `manager_user_id` trong request tạo chi nhánh.
+- Không gửi lại toàn bộ object response khi thực hiện PATCH.
+- Chỉ gửi các trường người dùng thực sự thay đổi.
+- Không gửi chuỗi rỗng để xóa số điện thoại. Sử dụng `null`.
+- Không gửi `null` cho các trường bắt buộc.
+- Gửi `is_active` dưới dạng boolean JSON.
+- Gửi `manager_user_id` dưới dạng số nguyên hoặc `null`.
+- Sử dụng dữ liệu response thành công để cập nhật giao diện, bao gồm mã chi nhánh đã được Backend chuẩn hóa.
+
+#### Lựa chọn người quản lý
+
+- Sử dụng `GET /api/v1/staff` để lấy danh sách nhân viên.
+- Có thể kết hợp `branch_id` và `is_active=true` để lấy danh sách tài khoản nhân viên đang hoạt động và được phân công tại chi nhánh tương ứng.
+- Tham số `is_active` của API Staff thể hiện trạng thái tài khoản nhân viên.
+- Khi cần xác định trạng thái hoạt động của chi nhánh, sử dụng trường `is_active` từ API Branch Management.
+- Chỉ hiển thị ứng viên có đúng vai trò `BRANCH_MANAGER` và được phân công đúng chi nhánh.
+- Lưu ý API Staff có phân trang khi xây dựng danh sách lựa chọn.
+- Backend kiểm tra lại toàn bộ điều kiện gán người quản lý khi lưu.
+- Hiển thị trạng thái chưa phân công khi `manager_user_id` và `manager_name` bằng `null`.
+
+#### Thay đổi trạng thái
+
+- Hiển thị xác nhận trước khi ngừng hoạt động chi nhánh.
+- Thông báo cho Admin về ảnh hưởng đến nghiệp vụ và phân công nhân viên.
+- Cho phép kích hoạt lại chi nhánh đã ngừng hoạt động.
+- Giữ chức năng xem chi tiết đối với chi nhánh đã ngừng hoạt động.
+
+#### Xử lý lỗi
+
+- Sử dụng `error.code` để xác định cách xử lý.
+- Với `BRANCH_CODE_ALREADY_EXISTS`, hiển thị lỗi tại trường mã chi nhánh.
+- Với `INVALID_BRANCH_MANAGER`, yêu cầu Admin kiểm tra lại tài khoản người quản lý.
+- Với `MANAGER_ALREADY_ASSIGNED`, thông báo người quản lý đã được gán cho chi nhánh khác.
+- Với `MANAGER_BRANCH_MISMATCH`, yêu cầu kiểm tra lại phân công chi nhánh của nhân viên.
+- Với `STAFF_IS_BRANCH_MANAGER`, hướng dẫn Admin gỡ hoặc thay đổi người quản lý trước khi cập nhật tài khoản nhân viên.
+- Với `VALIDATION_ERROR`, đọc `error.details` và hiển thị lỗi theo từng trường nếu có.
+- Các giá trị `field` có thể gồm `body`, `body.branch_code`, `body.branch_name`, `body.phone`, `body.manager_user_id`, `query.page`, `query.page_size`, `query.search` hoặc `path.branch_id`.
+- Với lỗi có `field = body`, hiển thị thông báo ở cấp biểu mẫu.
+- Giữ nguyên dữ liệu người dùng đã nhập khi request thất bại để người dùng có thể chỉnh sửa.

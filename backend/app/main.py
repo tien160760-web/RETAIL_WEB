@@ -7,6 +7,7 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
 from app.api.v1.endpoints.staff import router as staff_router
 from app.api.v1.endpoints import catalog
+from app.api.v1.endpoints.branches import router as branch_router
 from app.core.exceptions import AppException
 from app.core.exception_handlers import (
     app_exception_handler,
@@ -71,6 +72,12 @@ app.include_router(
 # Đăng ký Staff Management Router
 app.include_router(
     staff_router,
+    prefix="/api/v1"
+)
+
+# Đăng ký Branch Management Router
+app.include_router(
+    branch_router,
     prefix="/api/v1"
 )
 

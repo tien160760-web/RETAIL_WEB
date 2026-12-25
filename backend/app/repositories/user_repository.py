@@ -65,13 +65,29 @@ class UserRepository:
     def get_active_branch_ids(
         self,
         branch_ids: list[int],
+        *,
+        for_share: bool = False,
     ) -> set[int]:
-        """Lấy ID các chi nhánh đang hoạt động."""
+        """Lấy ID các chi nhánh đang hoạt động.
 
-        stmt = select(Branch.branch_id).where(
-            Branch.branch_id.in_(branch_ids),
-            Branch.is_active.is_(True),
+        Khi phân công nhân viên, khóa chia sẻ bản ghi
+        để ngăn thay đổi trạng thái trước khi commit.
+        """
+
+        stmt = (
+            select(Branch.branch_id)
+            .where(
+                Branch.branch_id.in_(branch_ids),
+                Branch.is_active.is_(True),
+            )
+            .order_by(Branch.branch_id.asc())
         )
+
+        if for_share:
+            stmt = stmt.with_for_update(
+                read=True,
+                of=Branch,
+            )
 
         return set(self.db.scalars(stmt))
 
