@@ -24,10 +24,13 @@ Request và response sử dụng JSON, ngoại trừ response `204 No Content`.
 
 | Quyền | Method | Đường dẫn | Chức năng |
 |---|---|---|---|
-| Công khai | GET | `/categories` | Lấy danh mục đang hoạt động |
+| Công khai | GET | `/categories` | Lấy danh sách danh mục đang hoạt động và có toàn bộ danh mục cấp trên đang hoạt động |
 | Công khai | GET | `/products` | Lấy danh sách sản phẩm công khai |
 | Công khai | GET | `/products/{product_id}` | Xem chi tiết sản phẩm và các biến thể đang hoạt động |
-| ADMIN | GET | `/admin/categories` | Lấy danh mục cho form quản trị, gồm cả danh mục ẩn |
+| ADMIN | GET | `/admin/categories` | Lấy toàn bộ danh mục, bao gồm danh mục đã ẩn và số lượng sản phẩm trực thuộc |
+| ADMIN | GET | `/admin/categories/{category_id}` | Lấy thông tin chi tiết danh mục |
+| ADMIN | POST | `/admin/categories` | Tạo danh mục gốc hoặc danh mục con |
+| ADMIN | PATCH | `/admin/categories/{category_id}` | Cập nhật thông tin, thay đổi danh mục cha, ẩn hoặc kích hoạt lại danh mục |
 | ADMIN | GET | `/admin/products` | Lấy danh sách sản phẩm, gồm cả sản phẩm ẩn |
 | ADMIN | GET | `/admin/products/{product_id}` | Lấy chi tiết sản phẩm, ảnh và biến thể để chỉnh sửa |
 | ADMIN | POST | `/admin/products` | Tạo sản phẩm cùng các biến thể |
@@ -83,7 +86,13 @@ Các giá trị hợp lệ của `sort`:
 - Khi không có biến thể đang hoạt động, API Customer trả `display_price: null`.
 - Sắp xếp theo giá sử dụng `display_price`. Sản phẩm có giá trị null được xếp cuối ở cả hai chiều sắp xếp.
 - Khi bằng giá, sản phẩm có ID lớn hơn hiển thị trước.
-- API công khai chỉ trả sản phẩm đang hoạt động thuộc danh mục đang hoạt động và các biến thể đang hoạt động.
+- API công khai chỉ hiển thị sản phẩm đang hoạt động, thuộc danh mục đang hoạt động và có toàn bộ danh mục cấp trên đang hoạt động.
+- API công khai chỉ trả các biến thể đang hoạt động.
+- Khi một danh mục bị ẩn, toàn bộ sản phẩm trực thuộc danh mục đó và các danh mục cấp dưới đều bị ẩn khỏi API công khai.
+- Việc ẩn danh mục không làm thay đổi trạng thái `is_active` của sản phẩm hoặc biến thể.
+- Điều kiện hiển thị sản phẩm được áp dụng thống nhất cho danh sách, tìm kiếm, lọc danh mục, chi tiết sản phẩm và trường `total`.
+- Lọc theo `category_id` chỉ lấy các sản phẩm trực tiếp thuộc danh mục được chọn.
+- API quản trị vẫn cho phép truy cập sản phẩm thuộc danh mục bị ẩn hoặc có danh mục cấp trên bị ẩn.
 - API Admin trả cả sản phẩm và biến thể đã ẩn.
 - Khi tìm kiếm theo SKU, API công khai chỉ xét SKU của biến thể đang hoạt động.
 - Khi không có kết quả, API trả `200` với `items: []` và `total: 0`.
@@ -91,7 +100,6 @@ Các giá trị hợp lệ của `sort`:
 - API Admin hỗ trợ lọc theo trạng thái sản phẩm bằng `is_active`.
 - Có thể kết hợp `is_active` với `category_id`, `q`, `sort` và phân trang.
 - Trường `total` trả về tổng số sản phẩm thỏa mãn toàn bộ điều kiện lọc trước khi phân trang.
-- API Customer vẫn chỉ trả về sản phẩm công khai thuộc danh mục đang hoạt động.
 
 ### 2.3. Ví dụ request
 
@@ -217,7 +225,7 @@ Cả hai giao diện:
 - Khi tìm kiếm khớp một SKU, sản phẩm được trả về cùng toàn bộ biến thể mà người dùng có quyền xem.
 ## 3. Tạo, sửa và ẩn sản phẩm
 
-Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID có thật từ `/admin/categories`.
+Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID của danh mục đang hoạt động và có toàn bộ danh mục cấp trên đang hoạt động.
 
 ```json
 {
@@ -249,6 +257,43 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 - Với trường `images`, bỏ trường hoặc gửi `null` để giữ ảnh hiện tại. Gửi `[]` để xóa hết ảnh, hoặc gửi danh sách URL để thay thế.
 - Để ẩn sản phẩm, gửi payload cập nhật với `is_active: false`. Sau khi lưu, sản phẩm biến mất khỏi danh sách công khai và `GET /products/{product_id}` trả `404`. Admin vẫn đọc được sản phẩm qua endpoint quản trị.
 
+### 3.1. Quy tắc tích hợp danh mục và sản phẩm
+
+#### Khi tạo sản phẩm
+
+- `category_id` phải tồn tại trong hệ thống.
+- Danh mục được chọn phải đang hoạt động.
+- Toàn bộ danh mục cấp trên phải đang hoạt động.
+- Danh mục không tồn tại trả `404 CATEGORY_NOT_FOUND`.
+- Danh mục hoặc danh mục cấp trên bị ẩn trả `409 CATEGORY_INACTIVE`.
+
+#### Khi cập nhật sản phẩm
+
+- Cho phép giữ nguyên danh mục hiện tại và cập nhật thông tin sản phẩm ngay cả khi danh mục hoặc danh mục cấp trên đã bị ẩn.
+- Khi chuyển sản phẩm sang danh mục khác, danh mục mới và toàn bộ danh mục cấp trên phải đang hoạt động.
+- Cho phép chuyển sản phẩm từ danh mục bị ẩn sang danh mục đang hoạt động hợp lệ.
+- Khi cập nhật thất bại, dữ liệu sản phẩm và các biến thể được giữ nguyên.
+
+#### Khi ẩn danh mục
+
+- Sản phẩm thuộc danh mục bị ẩn hoặc các danh mục cấp dưới không xuất hiện trên API công khai.
+- API chi tiết sản phẩm công khai trả `404 PRODUCT_NOT_FOUND` đối với sản phẩm không còn được phép hiển thị.
+- ADMIN vẫn có thể xem và cập nhật sản phẩm theo các quy tắc trên.
+- Giữ nguyên trạng thái hoạt động, giá, SKU và thông tin biến thể.
+
+#### Khi kích hoạt lại danh mục
+
+- Sản phẩm được hiển thị trở lại nếu sản phẩm, danh mục trực thuộc và toàn bộ danh mục cấp trên đều đang hoạt động.
+- Sản phẩm đã bị ẩn độc lập vẫn giữ trạng thái đã ẩn.
+- Danh mục cấp dưới đã bị ẩn độc lập vẫn giữ trạng thái đã ẩn.
+
+#### Quy định tích hợp Frontend Admin
+
+- Sử dụng `GET /api/v1/admin/categories` để lấy danh sách danh mục khi quản trị sản phẩm.
+- Khi tạo hoặc chuyển danh mục sản phẩm, chỉ cho phép chọn danh mục có toàn bộ cây tổ tiên đang hoạt động.
+- Khi chỉnh sửa sản phẩm thuộc danh mục bị ẩn, vẫn hiển thị danh mục hiện tại và cho phép giữ nguyên lựa chọn.
+- Sau khi chuyển danh mục thành công, tải lại dữ liệu liên quan để cập nhật số lượng sản phẩm trực thuộc.
+
 ## 4. Các lỗi frontend cần xử lý
 
 | HTTP | Mã lỗi | Trường hợp |
@@ -256,7 +301,14 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 | 401 | `HTTP_401` | Sai tên đăng nhập hoặc mật khẩu, thiếu token, token hết hạn hoặc không hợp lệ |
 | 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc người dùng không có quyền truy cập API quản trị |
 | 404 | `PRODUCT_NOT_FOUND` | ID không tồn tại hoặc khách mở sản phẩm đã ẩn |
-| 404 | `CATEGORY_NOT_FOUND` | Gửi `category_id` không tồn tại khi lưu |
+| 404 | `CATEGORY_NOT_FOUND` | Danh mục không tồn tại khi xem chi tiết, cập nhật danh mục hoặc lưu sản phẩm |
+| 404 | `PARENT_CATEGORY_NOT_FOUND` | Danh mục cha không tồn tại |
+| 409 | `CATEGORY_NAME_ALREADY_EXISTS` | Tên danh mục đã tồn tại sau khi chuẩn hóa |
+| 409 | `CATEGORY_SLUG_ALREADY_EXISTS` | Slug danh mục đã tồn tại sau khi chuẩn hóa |
+| 409 | `PARENT_CATEGORY_INACTIVE` | Danh mục cha hoặc danh mục cấp trên đã bị ẩn |
+| 409 | `CATEGORY_INACTIVE` | Tạo hoặc chuyển sản phẩm vào danh mục bị ẩn hoặc có danh mục cấp trên bị ẩn |
+| 422 | `INVALID_CATEGORY_PARENT` | Danh mục không thể là danh mục cha của chính nó |
+| 422 | `CATEGORY_HIERARCHY_CYCLE` | Quan hệ cha con tạo thành vòng lặp trong cây danh mục |
 | 409 | `SKU_ALREADY_EXISTS` | SKU xung đột với dữ liệu đã lưu |
 | 409 | `SLUG_ALREADY_EXISTS` | Slug xung đột với sản phẩm đã lưu |
 | 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, hoặc ID không thuộc sản phẩm đang sửa |
@@ -276,26 +328,726 @@ Ví dụ response khi trùng SKU:
 ```
 
 Nếu lưu sản phẩm hoặc bất kỳ biến thể nào thất bại, backend rollback toàn bộ thay đổi của lần lưu đó. Frontend giữ nguyên dữ liệu trên form và hiển thị lỗi để người dùng sửa rồi gửi lại.
-## 5. Response mẫu cho API danh mục
+## 5. Quản lý danh mục sản phẩm (UC05–UC06)
 
-`GET /api/v1/categories` trả về mảng các danh mục đang hoạt động. `parent_id` bằng `null` với danh mục gốc.
+### 5.1. Tổng quan và phân quyền
+
+Module danh mục hỗ trợ xem danh sách danh mục công khai, quản lý thông tin danh mục, tổ chức danh mục theo quan hệ cha con nhiều cấp và quản lý trạng thái hiển thị.
+
+#### Danh sách API
+
+| Method | Endpoint | Quyền truy cập | Thành công |
+|---|---|---|---|
+| GET | `/api/v1/categories` | Công khai | 200 |
+| GET | `/api/v1/admin/categories` | ADMIN | 200 |
+| GET | `/api/v1/admin/categories/{category_id}` | ADMIN | 200 |
+| POST | `/api/v1/admin/categories` | ADMIN | 201 |
+| PATCH | `/api/v1/admin/categories/{category_id}` | ADMIN | 200 |
+
+#### Header xác thực
+
+Các API quản trị yêu cầu access token hợp lệ.
+
+```http
+Authorization: Bearer <access_token>
+```
+
+#### Ma trận phân quyền
+
+| Người dùng | Public list | Admin list | Detail | Create | Update |
+|---|---|---|---|---|---|
+| Chưa đăng nhập | 200 | 401 | 401 | 401 | 401 |
+| Token không hợp lệ | 200 | 401 | 401 | 401 | 401 |
+| Token hết hạn | 200 | 401 | 401 | 401 | 401 |
+| Tài khoản bị vô hiệu hóa | 200 | 403 | 403 | 403 | 403 |
+| CUSTOMER | 200 | 403 | 403 | 403 | 403 |
+| BRANCH_MANAGER | 200 | 403 | 403 | 403 | 403 |
+| SALES_STAFF | 200 | 403 | 403 | 403 | 403 |
+| WAREHOUSE_STAFF | 200 | 403 | 403 | 403 | 403 |
+| ADMIN | 200 | 200 | 200 | 201 | 200 |
+
+Mã thành công trong bảng áp dụng với request hợp lệ và dữ liệu đáp ứng đầy đủ điều kiện nghiệp vụ.
+
+### 5.2. Cấu trúc dữ liệu danh mục
+
+| Trường | Kiểu dữ liệu | Cho phép null | Mô tả |
+|---|---|---|---|
+| `category_id` | integer | Không | ID do hệ thống cấp |
+| `category_name` | string | Không | Tên danh mục, tối đa 150 ký tự |
+| `slug` | string | Không | Slug duy nhất, tối đa 180 ký tự |
+| `parent_id` | integer | Có | ID danh mục cha. `null` đối với danh mục gốc |
+| `description` | string | Có | Mô tả danh mục |
+| `is_active` | boolean | Không | Trạng thái hoạt động trực tiếp của danh mục |
+| `product_count` | integer | Không | Tổng số sản phẩm trực tiếp thuộc danh mục |
+| `created_at` | datetime | Không | Thời điểm tạo danh mục |
+
+Các trường `description`, `product_count` và `created_at` chỉ xuất hiện trong response quản trị.
+
+#### Quy tắc dữ liệu
+
+- `category_id` và `parent_id` hợp lệ trong khoảng từ 1 đến 2147483647 khi có giá trị.
+- `category_name` được loại bỏ khoảng trắng hai đầu.
+- Tên danh mục có độ dài từ 1 đến 150 ký tự sau khi chuẩn hóa.
+- Tên danh mục là duy nhất trên toàn hệ thống, không phân biệt chữ hoa và chữ thường.
+- `slug` được loại bỏ khoảng trắng hai đầu và chuyển thành chữ thường.
+- Slug có độ dài từ 1 đến 180 ký tự.
+- Slug là duy nhất trên toàn hệ thống.
+- Slug chỉ chứa chữ cái ASCII, chữ số và dấu gạch ngang phân cách các nhóm ký tự.
+- Không cho phép dấu gạch ngang ở đầu, cuối hoặc hai dấu gạch ngang liên tiếp.
+- `description` được loại bỏ khoảng trắng hai đầu.
+- Mô tả rỗng hoặc chỉ gồm khoảng trắng được chuẩn hóa thành `null`.
+- `is_active` chỉ chấp nhận giá trị boolean `true` hoặc `false`.
+- Tên và slug của danh mục đã ẩn vẫn phải được giữ duy nhất.
+- Request không được chứa trường ngoài schema.
+
+Biểu thức chính quy của slug đầu vào:
+
+```text
+^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$
+```
+
+#### Quy tắc tính số lượng sản phẩm
+
+- `product_count` chỉ tính sản phẩm trực tiếp thuộc danh mục.
+- Bao gồm cả sản phẩm đang hoạt động và sản phẩm đã ẩn.
+- Không cộng dồn sản phẩm của danh mục cấp dưới.
+- Không tính số lượng biến thể thay cho số lượng sản phẩm.
+- Danh mục chưa có sản phẩm trả `product_count: 0`.
+
+### 5.3. Danh sách danh mục công khai
+
+`GET /api/v1/categories`
+
+Không yêu cầu đăng nhập.
+
+#### Quy tắc xử lý
+
+- Chỉ trả danh mục có `is_active: true`.
+- Toàn bộ danh mục cấp trên cũng phải đang hoạt động.
+- Danh mục gốc có `parent_id: null`.
+- Trả về danh sách phẳng để Frontend xây dựng cây danh mục.
+- Không phân trang.
+- Không trả các trường quản trị.
+- Danh sách rỗng trả `200 OK` với `[]`.
+
+#### Quy tắc sắp xếp
+
+- Sắp xếp tăng dần theo `category_name`.
+- Thứ tự so sánh chuỗi tuân theo Collation mặc định của PostgreSQL trên môi trường triển khai.
+- Khi có cùng thứ tự so sánh tên, sắp xếp tăng dần theo `category_id`.
+- Frontend giữ nguyên thứ tự danh mục do API trả về.
+- Thứ tự tên có thể khác nhau giữa các môi trường database sử dụng Collation khác nhau.
+
+#### Ví dụ request
+
+```http
+GET /api/v1/categories
+```
+
+#### Response thành công (`200 OK`)
 
 ```json
 [
-  {"category_id": 1, "parent_id": null, "category_name": "Điện thoại", "slug": "dien-thoai", "is_active": true}
+  {
+    "category_id": 3,
+    "parent_id": 1,
+    "category_name": "Android",
+    "slug": "android",
+    "is_active": true
+  },
+  {
+    "category_id": 1,
+    "parent_id": null,
+    "category_name": "Điện thoại",
+    "slug": "dien-thoai",
+    "is_active": true
+  }
 ]
 ```
 
-`GET /api/v1/admin/categories` yêu cầu token ADMIN và trả về cả danh mục đang hoạt động lẫn danh mục đã ẩn. Ví dụ, với cùng bộ dữ liệu, Admin thấy thêm danh mục có `is_active: false`.
+Thứ tự trong ví dụ mang tính minh họa theo môi trường sử dụng.
+
+#### Response khi không có danh mục phù hợp
+
+```json
+[]
+```
+
+### 5.4. Danh sách danh mục quản trị
+
+`GET /api/v1/admin/categories`
+
+Yêu cầu quyền ADMIN.
+
+#### Quy tắc xử lý
+
+- Trả toàn bộ danh mục đang hoạt động và đã ẩn.
+- Bao gồm danh mục có tổ tiên bị ẩn.
+- Trả đầy đủ thông tin quản trị và số lượng sản phẩm trực thuộc.
+- Sử dụng cùng quy tắc sắp xếp với danh sách công khai.
+- Không phân trang.
+- Danh sách rỗng trả `200 OK` với `[]`.
+
+#### Ví dụ request
+
+```http
+GET /api/v1/admin/categories
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`200 OK`)
 
 ```json
 [
-  {"category_id": 1, "parent_id": null, "category_name": "Điện thoại", "slug": "dien-thoai", "is_active": true},
-  {"category_id": 2, "parent_id": 1, "category_name": "Phụ kiện cũ", "slug": "phu-kien-cu", "is_active": false}
+  {
+    "category_id": 3,
+    "parent_id": 1,
+    "category_name": "Android",
+    "slug": "android",
+    "description": "Điện thoại Android",
+    "is_active": true,
+    "product_count": 5,
+    "created_at": "2026-12-26T08:30:00+07:00"
+  },
+  {
+    "category_id": 1,
+    "parent_id": null,
+    "category_name": "Điện thoại",
+    "slug": "dien-thoai",
+    "description": "Các dòng điện thoại",
+    "is_active": true,
+    "product_count": 2,
+    "created_at": "2026-12-26T08:00:00+07:00"
+  },
+  {
+    "category_id": 2,
+    "parent_id": 1,
+    "category_name": "Phụ kiện cũ",
+    "slug": "phu-kien-cu",
+    "description": null,
+    "is_active": false,
+    "product_count": 0,
+    "created_at": "2026-12-26T08:15:00+07:00"
+  }
 ]
 ```
 
-Cả hai endpoint trả `200` với mảng `[]` khi không có danh mục phù hợp.
+### 5.5. Chi tiết danh mục
+
+`GET /api/v1/admin/categories/{category_id}`
+
+Yêu cầu quyền ADMIN.
+
+#### Tham số đường dẫn
+
+| Tham số | Kiểu dữ liệu | Bắt buộc | Điều kiện |
+|---|---|---|---|
+| `category_id` | integer | Có | Từ 1 đến 2147483647 |
+
+#### Ví dụ request
+
+```http
+GET /api/v1/admin/categories/1
+Authorization: Bearer <access_token>
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "category_id": 1,
+  "parent_id": null,
+  "category_name": "Điện thoại",
+  "slug": "dien-thoai",
+  "description": "Các dòng điện thoại",
+  "is_active": true,
+  "product_count": 2,
+  "created_at": "2026-12-26T08:00:00+07:00"
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- ADMIN được xem cả danh mục đang hoạt động và đã ẩn.
+- ID không hợp lệ trả `422 VALIDATION_ERROR`.
+- Danh mục không tồn tại trả `404 CATEGORY_NOT_FOUND`.
+
+### 5.6. Tạo danh mục
+
+`POST /api/v1/admin/categories`
+
+Yêu cầu quyền ADMIN.
+
+#### Request body
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Mặc định |
+|---|---|---|---|
+| `category_name` | string | Có | Không có |
+| `slug` | string | Có | Không có |
+| `parent_id` | integer hoặc null | Không | `null` |
+| `description` | string hoặc null | Không | `null` |
+| `is_active` | boolean | Không | `true` |
+
+#### Ví dụ tạo danh mục gốc
+
+```json
+{
+  "category_name": "Máy tính",
+  "slug": "may-tinh"
+}
+```
+
+#### Ví dụ tạo danh mục con
+
+```json
+{
+  "category_name": "Điện thoại thông minh",
+  "slug": "dien-thoai-thong-minh",
+  "parent_id": 1,
+  "description": "Các dòng điện thoại thông minh",
+  "is_active": true
+}
+```
+
+#### Response thành công (`201 Created`)
+
+```json
+{
+  "category_id": 4,
+  "parent_id": 1,
+  "category_name": "Điện thoại thông minh",
+  "slug": "dien-thoai-thong-minh",
+  "description": "Các dòng điện thoại thông minh",
+  "is_active": true,
+  "product_count": 0,
+  "created_at": "2026-12-26T09:00:00+07:00"
+}
+```
+
+#### Ví dụ chuẩn hóa dữ liệu
+
+Request:
+
+```json
+{
+  "category_name": "  Máy tính bảng  ",
+  "slug": "  MAY-TINH-BANG  ",
+  "description": "    "
+}
+```
+
+Response:
+
+```json
+{
+  "category_id": 5,
+  "parent_id": null,
+  "category_name": "Máy tính bảng",
+  "slug": "may-tinh-bang",
+  "description": null,
+  "is_active": true,
+  "product_count": 0,
+  "created_at": "2026-12-26T09:15:00+07:00"
+}
+```
+
+#### Quy tắc nghiệp vụ
+
+- Danh mục gốc không yêu cầu `parent_id`.
+- Danh mục con phải tham chiếu đến danh mục cha tồn tại.
+- Danh mục cha và toàn bộ tổ tiên phải đang hoạt động.
+- Cho phép tạo danh mục ở trạng thái đã ẩn.
+- Backend kiểm tra tính duy nhất của tên và slug trước khi lưu.
+- Backend cấp `category_id` và `created_at`.
+- Không gửi `category_id`, `product_count` hoặc `created_at` trong request.
+- Không tạo bản ghi nếu request thất bại.
+
+### 5.7. Cập nhật danh mục
+
+`PATCH /api/v1/admin/categories/{category_id}`
+
+Yêu cầu quyền ADMIN.
+
+#### Các trường được phép cập nhật
+
+| Trường | Kiểu dữ liệu | Cho phép null |
+|---|---|---|
+| `category_name` | string | Không |
+| `slug` | string | Không |
+| `parent_id` | integer hoặc null | Có |
+| `description` | string hoặc null | Có |
+| `is_active` | boolean | Không |
+
+#### Ví dụ cập nhật thông tin
+
+```http
+PATCH /api/v1/admin/categories/4
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "category_name": "Smartphone",
+  "slug": "smartphone",
+  "description": "Điện thoại thông minh chính hãng"
+}
+```
+
+#### Response thành công (`200 OK`)
+
+```json
+{
+  "category_id": 4,
+  "parent_id": 1,
+  "category_name": "Smartphone",
+  "slug": "smartphone",
+  "description": "Điện thoại thông minh chính hãng",
+  "is_active": true,
+  "product_count": 0,
+  "created_at": "2026-12-26T09:00:00+07:00"
+}
+```
+
+#### Ví dụ xóa mô tả
+
+```json
+{
+  "description": null
+}
+```
+
+#### Ví dụ thay đổi danh mục cha
+
+```json
+{
+  "parent_id": 5
+}
+```
+
+#### Ví dụ chuyển thành danh mục gốc
+
+```json
+{
+  "parent_id": null
+}
+```
+
+#### Quy tắc cập nhật
+
+- Request phải chứa ít nhất một trường hợp lệ.
+- Chỉ cập nhật các trường được gửi trong request.
+- Các trường không được gửi giữ nguyên giá trị hiện tại.
+- Cho phép gửi lại tên và slug hiện tại của chính danh mục.
+- Không cho phép sử dụng tên hoặc slug đã thuộc danh mục khác.
+- Không cho phép cập nhật `category_id`, `product_count` hoặc `created_at`.
+- Cho phép cập nhật thông tin của danh mục đã ẩn.
+- Cho phép cập nhật tên, slug và mô tả của danh mục có tổ tiên bị ẩn.
+- Khi thay đổi danh mục cha hoặc kích hoạt lại danh mục, Backend kiểm tra quan hệ cha con và trạng thái của toàn bộ tổ tiên.
+- Khi cập nhật thất bại, toàn bộ thay đổi trong request được rollback.
+
+### 5.8. Quy tắc quan hệ cha con
+
+Danh mục hỗ trợ cấu trúc cây nhiều cấp.
+
+Ví dụ:
+
+```text
+Điện tử
+├── Điện thoại
+│   ├── Smartphone
+│   │   └── Android
+│   └── Điện thoại phổ thông
+└── Laptop
+```
+
+#### Quan hệ hợp lệ
+
+- Tạo danh mục gốc.
+- Tạo danh mục con dưới danh mục đang hoạt động hợp lệ.
+- Chuyển danh mục sang danh mục cha khác hợp lệ.
+- Chuyển danh mục con thành danh mục gốc.
+- Chuyển danh mục có nhiều cấp con sang danh mục cha mới.
+- Giữ nguyên quan hệ giữa danh mục được chuyển và các danh mục con trực thuộc.
+
+#### Quan hệ không hợp lệ
+
+- Danh mục tự làm cha của chính nó.
+- Chuyển danh mục xuống dưới danh mục con trực tiếp của nó.
+- Chuyển danh mục xuống dưới bất kỳ danh mục hậu duệ nào.
+- Sử dụng danh mục cha không tồn tại.
+- Sử dụng danh mục cha đã bị ẩn.
+- Sử dụng danh mục cha đang hoạt động nhưng có tổ tiên bị ẩn.
+
+Backend kiểm tra toàn bộ chuỗi tổ tiên để ngăn vòng lặp trực tiếp và gián tiếp.
+
+### 5.9. Ẩn và kích hoạt lại danh mục
+
+Sử dụng endpoint:
+
+`PATCH /api/v1/admin/categories/{category_id}`
+
+#### Ẩn danh mục
+
+```json
+{
+  "is_active": false
+}
+```
+
+#### Kích hoạt lại danh mục
+
+```json
+{
+  "is_active": true
+}
+```
+
+#### Chuyển danh mục và kích hoạt lại trong cùng request
+
+```json
+{
+  "parent_id": 5,
+  "is_active": true
+}
+```
+
+#### Chuyển về danh mục gốc và kích hoạt lại
+
+```json
+{
+  "parent_id": null,
+  "is_active": true
+}
+```
+
+#### Quy tắc hiển thị
+
+Một danh mục được hiển thị công khai khi đồng thời đáp ứng hai điều kiện:
+
+- Danh mục có `is_active: true`.
+- Toàn bộ danh mục cấp trên có `is_active: true`.
+
+Ví dụ trạng thái hiển thị:
+
+| Danh mục | Trạng thái trực tiếp | Trạng thái tổ tiên | Hiển thị công khai |
+|---|---|---|---|
+| Danh mục gốc | Active | Không có | Có |
+| Danh mục gốc | Inactive | Không có | Không |
+| Danh mục con | Active | Tất cả active | Có |
+| Danh mục con | Active | Có tổ tiên inactive | Không |
+| Danh mục con | Inactive | Tất cả active | Không |
+| Danh mục con | Inactive | Có tổ tiên inactive | Không |
+
+#### Khi ẩn danh mục
+
+- Danh mục và toàn bộ danh mục cấp dưới biến mất khỏi danh sách công khai.
+- Giữ nguyên `is_active` của các danh mục cấp dưới.
+- Giữ nguyên quan hệ cha con.
+- Giữ nguyên dữ liệu sản phẩm và biến thể.
+- ADMIN vẫn xem được toàn bộ cây danh mục.
+- Không cho phép tạo mới hoặc chuyển sản phẩm vào danh mục bị ảnh hưởng.
+
+#### Khi kích hoạt lại danh mục
+
+- Backend kiểm tra trạng thái của toàn bộ danh mục cấp trên.
+- Nếu có tổ tiên bị ẩn, trả `409 PARENT_CATEGORY_INACTIVE`.
+- Danh mục cấp dưới đang hoạt động được hiển thị lại khi toàn bộ tổ tiên đều đang hoạt động.
+- Danh mục cấp dưới đã bị ẩn độc lập vẫn giữ nguyên trạng thái.
+- Sản phẩm đã bị ẩn độc lập vẫn giữ nguyên trạng thái.
+- Có thể thay đổi danh mục cha và kích hoạt lại trong cùng request nếu quan hệ cuối cùng hợp lệ.
+
+#### Bảo toàn dữ liệu
+
+Thao tác quản lý danh mục không thực hiện xóa vật lý danh mục.
+
+Việc đổi tên, thay đổi slug, thay đổi danh mục cha, ẩn hoặc kích hoạt lại danh mục không làm thay đổi:
+
+- ID sản phẩm.
+- ID biến thể.
+- SKU.
+- Giá sản phẩm và biến thể.
+- Hình ảnh sản phẩm.
+- Trạng thái trực tiếp của sản phẩm và biến thể.
+- Dữ liệu nhập hàng.
+- Dữ liệu tồn kho.
+- Lịch sử biến động kho.
+- Đơn hàng và chi tiết đơn hàng.
+- Lịch sử trạng thái đơn hàng.
+- Dữ liệu thanh toán.
+
+### 5.10. Mã lỗi nghiệp vụ
+
+| HTTP | Mã lỗi | Trường hợp |
+|---|---|---|
+| 401 | `HTTP_401` | Thiếu token, token không hợp lệ hoặc đã hết hạn |
+| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc không có quyền ADMIN |
+| 404 | `CATEGORY_NOT_FOUND` | Danh mục không tồn tại |
+| 404 | `PARENT_CATEGORY_NOT_FOUND` | Danh mục cha không tồn tại |
+| 409 | `CATEGORY_NAME_ALREADY_EXISTS` | Tên danh mục đã tồn tại |
+| 409 | `CATEGORY_SLUG_ALREADY_EXISTS` | Slug danh mục đã tồn tại |
+| 409 | `PARENT_CATEGORY_INACTIVE` | Danh mục cha hoặc tổ tiên bị ẩn |
+| 409 | `CATEGORY_INACTIVE` | Danh mục sản phẩm hoặc tổ tiên bị ẩn |
+| 422 | `INVALID_CATEGORY_PARENT` | Danh mục tự làm cha |
+| 422 | `CATEGORY_HIERARCHY_CYCLE` | Quan hệ danh mục tạo vòng lặp |
+| 422 | `VALIDATION_ERROR` | Dữ liệu đầu vào không hợp lệ |
+
+### 5.11. Ví dụ response lỗi
+
+#### Trùng tên danh mục (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CATEGORY_NAME_ALREADY_EXISTS",
+    "message": "Tên danh mục đã tồn tại",
+    "details": null
+  }
+}
+```
+
+#### Trùng slug danh mục (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CATEGORY_SLUG_ALREADY_EXISTS",
+    "message": "Slug danh mục đã tồn tại",
+    "details": null
+  }
+}
+```
+
+#### Không tìm thấy danh mục (`404 Not Found`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CATEGORY_NOT_FOUND",
+    "message": "Danh mục không tồn tại",
+    "details": null
+  }
+}
+```
+
+#### Không tìm thấy danh mục cha (`404 Not Found`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "PARENT_CATEGORY_NOT_FOUND",
+    "message": "Không tìm thấy danh mục cha",
+    "details": null
+  }
+}
+```
+
+#### Danh mục cha bị ẩn (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "PARENT_CATEGORY_INACTIVE",
+    "message": "Danh mục cha hoặc danh mục cấp trên đã bị ẩn",
+    "details": null
+  }
+}
+```
+
+#### Danh mục tự làm cha (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_CATEGORY_PARENT",
+    "message": "Danh mục không thể là danh mục cha của chính nó",
+    "details": null
+  }
+}
+```
+
+#### Quan hệ danh mục tạo vòng lặp (`422 Unprocessable Content`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CATEGORY_HIERARCHY_CYCLE",
+    "message": "Không thể thiết lập quan hệ danh mục tạo thành vòng lặp",
+    "details": null
+  }
+}
+```
+
+#### Danh mục sản phẩm bị ẩn (`409 Conflict`)
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CATEGORY_INACTIVE",
+    "message": "Danh mục hoặc danh mục cấp trên đã bị ẩn",
+    "details": null
+  }
+}
+```
+
+### 5.12. Quy định tích hợp Frontend
+
+#### Frontend Customer
+
+- Sử dụng `GET /api/v1/categories` để lấy danh sách danh mục công khai.
+- Xây dựng cây danh mục dựa trên `category_id` và `parent_id`.
+- Sử dụng `parent_id: null` để xác định danh mục gốc.
+- Xử lý danh sách phẳng mà không giả định danh mục cha luôn xuất hiện trước danh mục con.
+- Giữ nguyên thứ tự tương đối do API trả về khi xây dựng các nhóm danh mục cùng cấp.
+- Sử dụng `category_id` khi lọc sản phẩm.
+- Hiển thị trạng thái danh sách rỗng khi API trả `[]`.
+- Xử lý `404 PRODUCT_NOT_FOUND` khi sản phẩm không còn được phép hiển thị.
+
+#### Frontend Admin
+
+- Sử dụng `GET /api/v1/admin/categories` để hiển thị toàn bộ danh mục.
+- Hiển thị tên danh mục, slug, danh mục cha, trạng thái và số sản phẩm trực thuộc.
+- Phân biệt danh mục bị ẩn trực tiếp với danh mục không hiển thị do tổ tiên bị ẩn.
+- Sử dụng `GET /api/v1/admin/categories/{category_id}` để tải dữ liệu trước khi chỉnh sửa.
+- Chỉ gửi những trường thay đổi khi sử dụng PATCH.
+- Gửi `parent_id: null` khi chuyển danh mục về cấp gốc.
+- Gửi `description: null` khi người dùng chủ động xóa mô tả.
+- Không gửi các trường chỉ đọc như `category_id`, `product_count` và `created_at`.
+
+#### Lựa chọn danh mục cha
+
+- Loại trừ chính danh mục đang chỉnh sửa.
+- Loại trừ toàn bộ danh mục hậu duệ của danh mục đang chỉnh sửa.
+- Không cho phép chọn mới danh mục đã bị ẩn.
+- Không cho phép chọn mới danh mục có tổ tiên bị ẩn.
+- Cho phép giữ nguyên quan hệ cha hiện tại khi chỉ chỉnh sửa thông tin được phép.
+
+#### Thay đổi trạng thái
+
+- Hiển thị cảnh báo trước khi ẩn danh mục có danh mục con hoặc sản phẩm liên quan.
+- Thông báo cho ADMIN về ảnh hưởng đến khả năng hiển thị công khai.
+- Không tự động cập nhật trạng thái của danh mục con từ Frontend.
+- Không tự động cập nhật trạng thái của sản phẩm từ Frontend.
+- Sau khi thay đổi trạng thái thành công, tải lại danh sách danh mục và dữ liệu sản phẩm liên quan.
+
+#### Xử lý lỗi
+
+- Dựa vào `error.code` để xác định loại lỗi.
+- Hiển thị lỗi trùng tên tại trường `category_name`.
+- Hiển thị lỗi trùng slug tại trường `slug`.
+- Hiển thị lỗi quan hệ cha con tại trường `parent_id`.
+- Giữ nguyên dữ liệu trên form khi request thất bại.
+- Tải lại danh sách lựa chọn nếu danh mục cha không còn tồn tại hoặc đã bị ẩn.
+- Không tự động gửi lại request tạo mới khi chưa xác định kết quả của request trước đó.
+
 
 ## 6. Dữ liệu ảnh sản phẩm và biến thể
 

@@ -1,15 +1,31 @@
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.repositories.category_repository import (
+    ACTIVE_CATEGORIES_CTE,
+    CategoryRepository,
+)
+
 
 # Dùng cùng điều kiện cho public list, public detail và public total.
 PRODUCT_FROM = """
-    FROM products p
-    JOIN categories c ON c.category_id = p.category_id
+FROM products p
+JOIN categories c ON c.category_id = p.category_id
 """
 
-PRODUCT_VISIBLE = """
-    (:admin OR (p.is_active AND c.is_active))
+
+PRODUCT_VISIBLE = f"""
+(
+    :admin
+    OR (
+        p.is_active IS TRUE
+        AND c.category_id IN (
+            {ACTIVE_CATEGORIES_CTE}
+            SELECT category_id
+            FROM active_categories
+        )
+    )
+)
 """
 
 PRODUCT_FIELDS = """
@@ -41,14 +57,15 @@ class CatalogRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def categories(self, admin):
-        sql = text("""
-            SELECT category_id, parent_id, category_name, slug, is_active
-            FROM categories
-            WHERE :admin OR is_active
-            ORDER BY category_name, category_id
-        """)
-        return self.db.execute(sql, {"admin": admin}).mappings().all()
+    def categories(self, admin: bool):
+        """Lấy danh sách danh mục theo quyền truy cập."""
+
+        repository = CategoryRepository(self.db)
+
+        if admin:
+            return repository.list_admin_categories()
+
+        return repository.list_public_categories()
 
     def products(
         self,
@@ -211,6 +228,30 @@ class CatalogRepository:
             SELECT category_id FROM categories
             WHERE category_id = :id FOR KEY SHARE
         """), {"id": category_id}) is not None
+
+    # ========================================================
+    # Lock product and get current category
+    # ========================================================
+
+    def get_product_category_id_for_update(
+        self,
+        product_id: int,
+    ) -> int | None:
+        """Khóa sản phẩm và lấy ID danh mục hiện tại."""
+
+        stmt = text(
+            """
+            SELECT category_id
+            FROM products
+            WHERE product_id = :product_id
+            FOR UPDATE
+            """
+        )
+
+        return self.db.scalar(
+            stmt,
+            {"product_id": product_id},
+        )
 
     def insert_product(self, fields):
         return self.db.scalar(text("""
