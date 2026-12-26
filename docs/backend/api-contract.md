@@ -368,6 +368,8 @@ Ví dụ cách tính độ dài mật khẩu:
 
 Tiền tố /api/v1. Dùng Bearer, JSON snake_case, ngày YYYY-MM-DD, thời điểm có múi giờ, tiền dạng chuỗi thập phân. GET danh sách nhận q, page từ 1, page_size 1–100 (mặc định 20), trả {"items":[],"page":1,"page_size":20,"total":0}. Chi tiết và thao tác ghi trả đối tượng trực tiếp. POST tạo NCC và PO trả 201, nhận hàng kể cả retry trả 200.
 
+Bảng đồng bộ với Admin #41. Tạm xếp chi tiết phiếu vào phần mở rộng để giữ 12 API chính và 3 API kho. Cần reviewer đối chiếu danh mục thiết kế gốc.
+
 | Method | Path | Quyền và tham số |
 |---|---|---|
 | GET | /suppliers | SUPPLIER_MANAGE hoặc PO_CREATE hoặc PO_RECEIVE, is_active, q theo mã/tên/điện thoại |
@@ -383,6 +385,9 @@ Tiền tố /api/v1. Dùng Bearer, JSON snake_case, ngày YYYY-MM-DD, thời đi
 | POST | /purchase-orders/{po_id}/receipts | PO_RECEIVE, Idempotency-Key UUID, items và note |
 | GET | /purchase-receipts | PO_CREATE hoặc PO_RECEIVE, branch_id, po_id, q |
 | GET | /purchase-receipts/{receipt_id} | Quyền đọc phiếu, mở rộng cho Admin |
+| GET | /inventory | INVENTORY_VIEW, branch_id, product_id, variant_id, stock_status (out_of_stock ≤ 0, low_stock dương đến reorder_level, in_stock trên ngưỡng) |
+| GET | /inventory/variants/{variant_id} | INVENTORY_VIEW, tổng và branches trong phạm vi được cấp |
+| GET | /inventory/movements | INVENTORY_VIEW, branch_id, variant_id, movement_type, date_from và date_to bao gồm cả ngày theo giờ Việt Nam |
 
 ADMIN có quyền tương ứng xem mọi chi nhánh hoạt động. Người khác cần user_branch_access kể cả khi không lọc. Backend lấy nhân viên từ phiên xác thực. 401 chưa xác thực, 403 thiếu quyền, 404 không tìm thấy, 409 trùng mã, trạng thái hoặc lượng xung đột, 422 dữ liệu sai, 400 lỗi quy tắc nghiệp vụ.
 
