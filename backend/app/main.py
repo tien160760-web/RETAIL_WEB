@@ -3,6 +3,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.v1.endpoints import suppliers
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
 from app.api.v1.endpoints.staff import router as staff_router
@@ -76,6 +77,12 @@ app.include_router(
 
 app.include_router(catalog.router, prefix="/api/v1")
 app.include_router(catalog.admin_router, prefix="/api/v1")
+
+for router in (
+    suppliers.router,
+):
+    app.include_router(router, prefix="/api/v1")
+
 
 @app.get("/health", tags=["Health"])
 def health_check():

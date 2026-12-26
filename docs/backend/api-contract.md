@@ -364,6 +364,19 @@ Ví dụ cách tính độ dài mật khẩu:
 - Khi nhận `422 VALIDATION_ERROR`, đọc thông tin lỗi trong `error.details` để hiển thị thông báo phù hợp với từng trường dữ liệu.
 - Phân biệt lỗi `401` khi đăng nhập sai thông tin với lỗi `401` do token hết hạn khi gọi API cần xác thực.
 
+## V2 · UC07–UC10
+
+Tiền tố /api/v1. Dùng Bearer, JSON snake_case, ngày YYYY-MM-DD, thời điểm có múi giờ, tiền dạng chuỗi thập phân. GET danh sách nhận q, page từ 1, page_size 1–100 (mặc định 20), trả {"items":[],"page":1,"page_size":20,"total":0}. Chi tiết và thao tác ghi trả đối tượng trực tiếp. POST tạo NCC và PO trả 201, nhận hàng kể cả retry trả 200.
+
+| Method | Path | Quyền và tham số |
+|---|---|---|
+| GET | /suppliers | SUPPLIER_MANAGE hoặc PO_CREATE hoặc PO_RECEIVE, is_active, q theo mã/tên/điện thoại |
+| GET | /suppliers/{supplier_id} | Như danh sách, NCC dùng chung |
+| POST | /suppliers | SUPPLIER_MANAGE, supplier_code, supplier_name, phone, tùy chọn email, contact_name, address, is_active |
+| PATCH | /suppliers/{supplier_id} | SUPPLIER_MANAGE, cập nhật từng trường kể cả is_active, giữ lịch sử |
+
+ADMIN có quyền tương ứng xem mọi chi nhánh hoạt động. Người khác cần user_branch_access kể cả khi không lọc. Backend lấy nhân viên từ phiên xác thực. 401 chưa xác thực, 403 thiếu quyền, 404 không tìm thấy, 409 trùng mã, trạng thái hoặc lượng xung đột, 422 dữ liệu sai, 400 lỗi quy tắc nghiệp vụ.
+
 ## 8. Quản lý địa chỉ nhận hàng của khách hàng (UC03)
 
 Yêu cầu đăng nhập với vai trò `CUSTOMER`.
