@@ -38,3 +38,28 @@ class RetailSchemaTests(ApiCase):
         with self.engine.begin() as db:
             db.exec_driver_sql("UPDATE inventory_levels SET on_hand_qty=9 WHERE branch_id=1")
         self.assertEqual(self.rows(queries[6]), [(1, 1, 9, 4)])
+
+
+class FashionSeedTests(ApiCase):
+    def setUp(self):
+        # The large seed needs the empty migrated schema instead of the PO fixture.
+        pass
+
+    def test_large_seed_preserves_inventory_and_order_totals(self):
+        from scripts.seed_large_data import SEED, apply_fashion_catalog
+
+        checks = Path(__file__).resolve().parents[1] / "scripts/check_benchmark.sql"
+        with self.engine.begin() as db:
+            db.execution_options(no_parameters=True).exec_driver_sql(SEED)
+            apply_fashion_catalog(db)
+            db.exec_driver_sql(checks.read_text(encoding="utf-8"))
+            with self.assertRaises(RuntimeError):
+                apply_fashion_catalog(db)
+        self.assertEqual(self.rows("""
+            SELECT count(DISTINCT p.product_id), count(DISTINCT i.image_url),
+                   count(v.variant_id), count(*) FILTER (WHERE v.is_active),
+                   count(*) FILTER (WHERE v.price <> p.base_price)
+            FROM products p JOIN product_variants v USING(product_id)
+            JOIN product_images i ON i.product_id = p.product_id AND i.is_primary
+        """), [(500, 500, 1000, 500, 0)])
+        self.assertEqual(self.rows("SELECT sum(on_hand_qty) FROM inventory_levels"), [(100000,)])

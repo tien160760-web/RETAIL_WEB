@@ -1,7 +1,11 @@
 """Run only against a disposable database ending in _benchmark at revision 013+."""
+import argparse
+import csv
+import json
 import os
+from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 SEED = """
 INSERT INTO branches(branch_id,branch_code,branch_name,address)
@@ -61,7 +65,90 @@ END $$;
 """
 
 
+# Stable IDs match the category column in fashion.csv.
+CATEGORIES = [
+    ("Đầm", "dam", "Phối cùng giày bệt và túi nhỏ cho buổi hẹn cuối tuần."),
+    ("Áo sơ mi", "ao-so-mi", "Kết hợp với quần tây để đi làm hoặc xắn tay áo và phối cùng jeans."),
+    ("Giày", "giay", "Phối với quần dài trên mắt cá để làm nổi bật dáng giày."),
+    ("Áo thun", "ao-thun", "Mặc riêng với quần jeans hoặc làm lớp trong cho áo khoác nhẹ."),
+    ("Quần jeans", "quan-jeans", "Kết hợp với áo thun sáng màu và giày thể thao khi xuống phố."),
+    ("Túi xách", "tui-xach", "Phối cùng trang phục đơn sắc để tạo điểm nhấn cho tổng thể."),
+    ("Áo khoác", "ao-khoac", "Mặc ngoài áo thun trơn, phối với jeans và giày thấp cổ."),
+    ("Chân váy", "chan-vay", "Sơ vin áo kiểu hoặc sơ mi để tạo điểm nhấn ở eo."),
+    ("Áo kiểu", "ao-kieu", "Phối cùng chân váy hoặc quần suông cho ngày đi làm."),
+    ("Quần dài", "quan-dai", "Kết hợp với sơ mi và giày cùng tông cho diện mạo gọn gàng."),
+]
+
+
+def fashion_catalog():
+    with Path(__file__).with_name("fashion.csv").open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source))
+    if len(rows) != 500:
+        raise ValueError("Expected exactly 500 benchmark products")
+    for product_id, row in enumerate(rows, start=1):
+        row["id"] = product_id
+        row["price"] = int(row["price"])
+        row["category"] = int(row["category"])
+        _, slug, tip = CATEGORIES[row["category"] - 1]
+        row["slug"] = f"{slug}-{product_id}"
+        row["description"] = f"{row['name']}. {tip}"
+    return rows
+
+
+def apply_fashion_catalog(db):
+    """Enrich only a fresh large seed inside its transaction."""
+    if not db.exec_driver_sql("""
+        SELECT (SELECT count(*) FROM categories) = 1
+           AND EXISTS (SELECT FROM categories WHERE category_id = 1 AND slug = 'benchmark')
+           AND (SELECT count(*) FROM products) = 500
+           AND (SELECT count(*) FROM products WHERE product_id BETWEEN 1 AND 500
+                AND slug = 'p-' || product_id AND product_name = 'Product ' || product_id
+                AND base_price = 100 AND description IS NULL AND category_id = 1) = 500
+           AND (SELECT count(*) FROM product_variants) = 1000
+           AND (SELECT count(*) FROM product_variants WHERE variant_id BETWEEN 1 AND 1000
+                AND product_id = (variant_id+1)/2 AND sku = 'SKU-' || variant_id
+                AND color IS NULL AND size IS NULL AND cost_price = 60
+                AND price = 100 + 10 * mod(variant_id, 2)) = 1000
+           AND NOT EXISTS (SELECT FROM product_images)
+    """).scalar_one():
+        raise RuntimeError("Expected an unmodified benchmark catalog")
+
+    rows = fashion_catalog()
+    db.execute(text("""
+        INSERT INTO categories(category_id, category_name, slug) VALUES (:id, :name, :slug)
+        ON CONFLICT (category_id) DO UPDATE
+        SET category_name = excluded.category_name, slug = excluded.slug
+    """), [{"id": i, "name": name, "slug": slug}
+           for i, (name, slug, _) in enumerate(CATEGORIES, 1)])
+    db.execute(text("""
+        WITH catalog AS (
+            SELECT * FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS r(
+                id int, category int, name text, slug text, description text,
+                color text, size text, second_size text, price int, image text)
+        ), products_updated AS (
+            UPDATE products p SET product_name = c.name, category_id = c.category,
+                slug = c.slug, description = c.description, base_price = c.price
+            FROM catalog c WHERE p.product_id = c.id
+        ), variants_updated AS (
+            UPDATE product_variants v SET color = c.color,
+                size = CASE WHEN mod(v.variant_id,2) = 1 THEN c.size
+                            ELSE nullif(c.second_size, '') END,
+                price = c.price, cost_price = c.price * 0.6
+            FROM catalog c WHERE v.product_id = c.id
+        )
+        INSERT INTO product_images(product_id, image_url, is_primary, display_order)
+        SELECT id, image, true, 0 FROM catalog
+    """), {"rows": json.dumps(rows)})
+    db.exec_driver_sql("""
+        SELECT setval(pg_get_serial_sequence('categories','category_id'), max(category_id))
+        FROM categories
+    """)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fashion", action="store_true", help="Use the fashion demo catalog")
+    args = parser.parse_args()
     engine = create_engine(os.environ["DATABASE_URL"])
     with engine.begin() as db:
         if not db.exec_driver_sql("SELECT current_database()").scalar_one().endswith("_benchmark"):
@@ -71,3 +158,5 @@ if __name__ == "__main__":
             if db.exec_driver_sql(f"SELECT EXISTS(SELECT FROM {table})").scalar_one():
                 raise RuntimeError(f"Expected an empty table: {table}")
         db.execution_options(no_parameters=True).exec_driver_sql(SEED)
+        if args.fashion:
+            apply_fashion_catalog(db)
