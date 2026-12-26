@@ -1,0 +1,12 @@
+-- Run once as administrator on a new dedicated database before migrations.
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE ROLE retail_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE retail_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"DBNAME" TO retail_migrator,retail_app;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE,CREATE ON SCHEMA public TO retail_migrator;
+GRANT USAGE ON SCHEMA public TO retail_app;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+COMMIT;
