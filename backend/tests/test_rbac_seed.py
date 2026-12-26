@@ -158,6 +158,14 @@ class RbacSeedPostgresTests(unittest.TestCase):
             ).all()
 
         self._seed("different-test-password")
+        with self.engine.connect() as db:
+            self.assertEqual(db.exec_driver_sql("SELECT count(*) FROM purchase_orders").scalar(), 4)
+            self.assertEqual(db.exec_driver_sql("SELECT count(*) FROM purchase_receipts").scalar(), 1)
+            self.assertEqual(db.exec_driver_sql("""
+                SELECT l.inventory_id FROM inventory_levels l
+                LEFT JOIN stock_movements m USING(branch_id,variant_id)
+                GROUP BY l.inventory_id HAVING l.on_hand_qty IS DISTINCT FROM sum(m.qty_change)
+            """).all(), [])
         self._assert_base_prices()
         with self.engine.connect() as connection:
             counts_after = [
