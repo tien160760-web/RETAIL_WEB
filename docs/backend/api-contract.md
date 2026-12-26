@@ -380,6 +380,9 @@ Tiền tố /api/v1. Dùng Bearer, JSON snake_case, ngày YYYY-MM-DD, thời đi
 | PATCH | /purchase-orders/{po_id} | PO_CREATE, chỉ DRAFT. items thay toàn bộ nếu truyền |
 | POST | /purchase-orders/{po_id}/confirm | PO_CREATE, DRAFT → PENDING_RECEIPT |
 | POST | /purchase-orders/{po_id}/cancel | PO_CREATE, DRAFT hoặc PENDING_RECEIPT chưa nhận → CANCELLED, reason tùy chọn |
+| POST | /purchase-orders/{po_id}/receipts | PO_RECEIVE, Idempotency-Key UUID, items và note |
+| GET | /purchase-receipts | PO_CREATE hoặc PO_RECEIVE, branch_id, po_id, q |
+| GET | /purchase-receipts/{receipt_id} | Quyền đọc phiếu, mở rộng cho Admin |
 
 ADMIN có quyền tương ứng xem mọi chi nhánh hoạt động. Người khác cần user_branch_access kể cả khi không lọc. Backend lấy nhân viên từ phiên xác thực. 401 chưa xác thực, 403 thiếu quyền, 404 không tìm thấy, 409 trùng mã, trạng thái hoặc lượng xung đột, 422 dữ liệu sai, 400 lỗi quy tắc nghiệp vụ.
 
@@ -392,9 +395,17 @@ Ví dụ tạo PO và các trường chính trả về
 {"po_id":7,"status":"DRAFT","total_amount":"31.50","items":[{"po_item_id":12,"variant_id":1,"ordered_qty":3,"received_qty":0,"unit_cost":"10.50","line_total":"31.50"}]}
 ~~~
 
+Sau confirm, gửi POST /purchase-orders/7/receipts với Idempotency-Key do client tạo một lần mỗi đợt. Giữ nguyên UUID khi mất phản hồi. Cùng PO, người nhận, dòng, số lượng và ghi chú trả lại cùng receipt_id kể cả khi đã hoàn tất. Đổi nội dung cùng khóa trả 409. Đợt thực nhận mới dùng UUID mới. Nhận thiếu chuyển PARTIALLY_RECEIVED, đủ mọi dòng chuyển COMPLETED.
+
+~~~json
+{"note":"Đợt 1","items":[{"po_item_id":12,"variant_id":1,"received_qty":2}]}
+~~~
+
 ### Tra cứu chi nhánh dùng chung cho Admin
 
 GET /api/v1/procurement/branches trả Page với branch_id, branch_code, branch_name và is_active. Chỉ trả chi nhánh hoạt động thuộc phạm vi PO_CREATE, PO_RECEIVE hoặc INVENTORY_VIEW. Nhận q, page và page_size. Đây là tra cứu phụ trợ cho bộ chọn chi nhánh của #41, nằm ngoài bảng 16 thao tác bên trên. GET /api/v1/branches dành riêng cho quản lý chi nhánh (#38).
+
+Bên gọi cần giữ Idempotency-Key theo người dùng và PO khi thử lại. Sau lỗi mạng gửi lại trong cùng tab với cùng nội dung. Sau khi nhận kết quả thành công, client bỏ khóa. Khi xung đột, đối chiếu lịch sử và số lượng còn lại trước khi lập đợt mới. Nếu đã đóng tab hoặc đổi thiết bị cũng phải kiểm tra lịch sử trước khi nhập lại.
 
 ## 8. Quản lý địa chỉ nhận hàng của khách hàng (UC03)
 

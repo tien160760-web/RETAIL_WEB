@@ -16,6 +16,7 @@ from app.models import (
     Branch,
     Category,
     InventoryLevel,
+    StockMovement,
     Permission,
     Product,
     ProductImage,
@@ -26,6 +27,7 @@ from app.models import (
     UserBranchAccess,
     UserRole,
 )
+from scripts.seed_procurement import seed_procurement
 from app.services.catalog import create_product_variant, recalculate_product_base_price
 
 
@@ -548,16 +550,27 @@ def seed_development_data(database_url: str, passwords: dict[str, str]) -> None:
                         )
                     )
                     if level is None:
-                        session.add(
-                            InventoryLevel(
-                                branch_id=branch.branch_id,
-                                variant_id=variant.variant_id,
-                                on_hand_qty=quantity,
-                                reserved_qty=0,
-                                reorder_level=5,
-                            )
+                        level = InventoryLevel(
+                            branch_id=branch.branch_id, variant_id=variant.variant_id,
+                            on_hand_qty=quantity, reserved_qty=0, reorder_level=5,
                         )
+                        session.add(level)
+                        session.flush()
+                    # Backfill only unchanged demo balances with no ledger at all.
+                    if level.on_hand_qty == quantity and not session.scalar(
+                        select(StockMovement.movement_id).where(
+                            StockMovement.branch_id == branch.branch_id,
+                            StockMovement.variant_id == variant.variant_id,
+                        ).limit(1)
+                    ):
+                        session.add(StockMovement(
+                            branch_id=branch.branch_id, variant_id=variant.variant_id,
+                            movement_type="OPENING_BALANCE", reference_type="inventory_levels",
+                            reference_id=level.inventory_id, qty_change=quantity, balance_after=quantity,
+                        ))
 
+            session.flush()
+            seed_procurement(session, branches, users, variants)
             session.flush()
             output = {
                 "users": {key: value.user_id for key, value in users.items()},
