@@ -50,101 +50,289 @@ Request và response sử dụng JSON, ngoại trừ response `204 No Content`.
 
 ## 2. Danh sách, tìm kiếm, sắp xếp và phân trang sản phẩm
 
-Áp dụng cho hai endpoint:
+### 2.1. Tổng quan và phân quyền
 
-- `GET /api/v1/products` – Danh sách sản phẩm công khai.
-- `GET /api/v1/admin/products` – Danh sách sản phẩm quản trị, yêu cầu quyền ADMIN.
+Module sản phẩm hỗ trợ xem thông tin sản phẩm, tìm kiếm, lọc danh mục, sắp xếp, phân trang và quản lý sản phẩm cùng các biến thể.
 
-### 2.1. Tham số truy vấn
+#### Danh sách API
 
-| Tham số | Kiểu dữ liệu | Mặc định | Mô tả |
+| Method | Endpoint | Quyền truy cập | Thành công |
 |---|---|---|---|
-| `page` | integer | `1` | Trang hiện tại, bắt đầu từ 1 |
-| `page_size` | integer | `20` | Số sản phẩm mỗi trang, từ 1 đến 100 |
-| `category_id` | integer | null | Lọc theo ID danh mục |
-| `q` | string | null | Tìm kiếm theo tên sản phẩm, mô tả hoặc SKU, tối đa 255 ký tự |
-| `sort` | string | `newest` | Thứ tự sắp xếp sản phẩm |
-| `is_active` | boolean | null | Chỉ dành cho Admin. `true` lấy sản phẩm đang bán, `false` lấy sản phẩm tạm ẩn, bỏ qua tham số để lấy tất cả |
+| GET | `/api/v1/products` | Công khai | 200 |
+| GET | `/api/v1/products/{product_id}` | Công khai | 200 |
+| GET | `/api/v1/admin/products` | ADMIN | 200 |
+| GET | `/api/v1/admin/products/{product_id}` | ADMIN | 200 |
+| POST | `/api/v1/admin/products` | ADMIN | 201 |
+| PUT | `/api/v1/admin/products/{product_id}` | ADMIN | 200 |
 
-Các giá trị hợp lệ của `sort`:
+#### Header xác thực
+
+Các API quản trị yêu cầu access token hợp lệ.
+
+```http
+Authorization: Bearer <access_token>
+```
+
+Các API công khai không yêu cầu đăng nhập.
+
+#### Ma trận phân quyền
+
+| Người dùng | Public List | Public Detail | Admin List | Admin Detail | Create | Update |
+|---|---|---|---|---|---|---|
+| Chưa đăng nhập | 200 | 200 | 401 | 401 | 401 | 401 |
+| Token không hợp lệ hoặc hết hạn | 200 | 200 | 401 | 401 | 401 | 401 |
+| CUSTOMER | 200 | 200 | 403 | 403 | 403 | 403 |
+| BRANCH_MANAGER | 200 | 200 | 403 | 403 | 403 | 403 |
+| SALES_STAFF | 200 | 200 | 403 | 403 | 403 | 403 |
+| WAREHOUSE_STAFF | 200 | 200 | 403 | 403 | 403 | 403 |
+| ADMIN | 200 | 200 | 200 | 200 | 201 | 200 |
+
+Ma trận trên áp dụng với request hợp lệ và sản phẩm có thể truy cập theo từng API.
+
+- Tài khoản bị vô hiệu hóa không được sử dụng API quản trị.
+- Danh mục và sản phẩm được quản lý chung trong hệ thống.
+- API công khai luôn áp dụng quy tắc hiển thị dành cho khách hàng, kể cả khi người gọi đang đăng nhập bằng tài khoản ADMIN.
+- Thông tin tồn kho theo chi nhánh được xử lý trong nghiệp vụ quản lý tồn kho riêng.
+
+### 2.2. Tham số truy vấn
+
+Áp dụng cho `GET /api/v1/products` và `GET /api/v1/admin/products`.
+
+| Tham số | Kiểu dữ liệu | Mặc định | Quy định |
+|---|---|---|---|
+| `page` | integer | `1` | Từ 1 đến 2147483647 |
+| `page_size` | integer | `20` | Từ 1 đến 100 |
+| `category_id` | integer | null | ID danh mục từ 1 đến 2147483647 |
+| `q` | string | null | Tìm theo tên sản phẩm, mô tả hoặc SKU, tối đa 255 ký tự |
+| `sort` | string | `newest` | Thứ tự sắp xếp |
+| `is_active` | boolean | null | Chỉ dành cho API Admin |
+
+#### Giá trị hợp lệ của sort
 
 | Giá trị | Chức năng |
 |---|---|
-| `newest` | Sản phẩm có ID lớn hơn hiển thị trước |
-| `price_asc` | Giá hiển thị (`display_price`) tăng dần |
-| `price_desc` | Giá hiển thị (`display_price`) giảm dần |
+| `newest` | Sắp xếp `product_id` giảm dần |
+| `price_asc` | Sắp xếp `display_price` tăng dần |
+| `price_desc` | Sắp xếp `display_price` giảm dần |
 
-### 2.2. Quy tắc xử lý
+#### Giá trị của is_active trên API Admin
 
-- Tìm kiếm theo một phần từ khóa, không phân biệt chữ hoa và chữ thường.
-- Từ khóa rỗng hoặc chỉ chứa khoảng trắng được bỏ qua.
-- Có thể kết hợp tìm kiếm, lọc danh mục, sắp xếp và phân trang.
-- Backend thực hiện lọc và sắp xếp trên toàn bộ tập kết quả trước khi phân trang.
-- `base_price` là giá thấp nhất của tất cả biến thể, bao gồm cả biến thể đã ẩn.
-- API Customer trả `display_price` bằng giá thấp nhất của các biến thể đang hoạt động.
-- API Admin trả `display_price` bằng `base_price`.
-- Khi không có biến thể đang hoạt động, API Customer trả `display_price: null`.
-- Sắp xếp theo giá sử dụng `display_price`. Sản phẩm có giá trị null được xếp cuối ở cả hai chiều sắp xếp.
-- Khi bằng giá, sản phẩm có ID lớn hơn hiển thị trước.
-- API công khai chỉ hiển thị sản phẩm đang hoạt động, thuộc danh mục đang hoạt động và có toàn bộ danh mục cấp trên đang hoạt động.
-- API công khai chỉ trả các biến thể đang hoạt động.
-- Khi một danh mục bị ẩn, toàn bộ sản phẩm trực thuộc danh mục đó và các danh mục cấp dưới đều bị ẩn khỏi API công khai.
-- Việc ẩn danh mục không làm thay đổi trạng thái `is_active` của sản phẩm hoặc biến thể.
-- Điều kiện hiển thị sản phẩm được áp dụng thống nhất cho danh sách, tìm kiếm, lọc danh mục, chi tiết sản phẩm và trường `total`.
-- Lọc theo `category_id` chỉ lấy các sản phẩm trực tiếp thuộc danh mục được chọn.
-- API quản trị vẫn cho phép truy cập sản phẩm thuộc danh mục bị ẩn hoặc có danh mục cấp trên bị ẩn.
-- API Admin trả cả sản phẩm và biến thể đã ẩn.
-- Khi tìm kiếm theo SKU, API công khai chỉ xét SKU của biến thể đang hoạt động.
-- Khi không có kết quả, API trả `200` với `items: []` và `total: 0`.
+| Giá trị | Kết quả |
+|---|---|
+| `true` | Chỉ lấy sản phẩm đang hoạt động |
+| `false` | Chỉ lấy sản phẩm đã ẩn |
+| Không truyền | Lấy cả sản phẩm đang hoạt động và đã ẩn |
+
+Tham số `is_active` lọc theo trạng thái của sản phẩm và không thay đổi danh sách biến thể mà ADMIN được phép xem.
+
+### 2.3. Quy tắc tìm kiếm và lọc dữ liệu
+
+#### Tìm kiếm
+
+- Tìm kiếm theo một phần tên sản phẩm, mô tả hoặc SKU.
+- Không phân biệt chữ hoa và chữ thường.
+- Loại bỏ khoảng trắng hai đầu từ khóa trước khi tìm kiếm.
+- Bỏ qua từ khóa rỗng hoặc chỉ chứa khoảng trắng.
+- Ký tự `%` và `_` được xử lý như ký tự tìm kiếm thông thường.
+- API công khai chỉ tìm kiếm theo SKU của biến thể đang hoạt động.
+- API Admin hỗ trợ tìm kiếm cả SKU của biến thể đã ẩn.
+- Một sản phẩm chỉ xuất hiện một lần dù có nhiều biến thể cùng khớp từ khóa.
+- Khi tìm kiếm khớp một SKU, response vẫn trả toàn bộ biến thể mà người dùng được phép xem.
+- Từ khóa vượt quá 255 ký tự trả `422 VALIDATION_ERROR`.
+
+#### Lọc theo danh mục
+
+- `category_id` chỉ lấy sản phẩm trực tiếp thuộc danh mục được chọn.
+- Không tự động lấy sản phẩm thuộc danh mục con.
+- Cho phép kết hợp `category_id` với `q`, `sort` và phân trang.
+- API Admin cho phép kết hợp thêm `is_active`.
+- Với ID danh mục hợp lệ về định dạng nhưng không có sản phẩm phù hợp, API trả danh sách rỗng.
+
+#### Điều kiện hiển thị công khai
+
+Sản phẩm được hiển thị trên API công khai khi đồng thời thỏa mãn các điều kiện sau.
+
+- Sản phẩm có `is_active = true`.
+- Danh mục trực thuộc đang hoạt động.
+- Toàn bộ danh mục cấp trên đang hoạt động.
+
+API công khai chỉ trả các biến thể đang hoạt động.
+
+Khi một danh mục bị ẩn, sản phẩm trực thuộc danh mục đó và các danh mục cấp dưới đều bị ẩn khỏi API công khai.
+
+Việc ẩn danh mục không làm thay đổi trạng thái `is_active` của sản phẩm hoặc biến thể.
+
+Sản phẩm đang hoạt động nhưng không còn biến thể đang hoạt động vẫn có thể xuất hiện trên API công khai nếu đáp ứng điều kiện về danh mục.
+
+API Admin vẫn xem được sản phẩm đã ẩn, biến thể đã ẩn và sản phẩm thuộc danh mục bị ẩn.
+
+### 2.4. Quy tắc giá sản phẩm
+
+Giá sản phẩm được xác định dựa trên giá bán của các biến thể.
+
+| Trường | API Public | API Admin |
+|---|---|---|
+| `base_price` | Giá thấp nhất của các biến thể đang hoạt động | Giá thấp nhất của toàn bộ biến thể |
+| `display_price` | Giá thấp nhất của các biến thể đang hoạt động | Bằng `base_price` của Admin |
+| `variant_count` | Số biến thể đang hoạt động | Tổng số biến thể |
+| `variants` | Chỉ biến thể đang hoạt động | Toàn bộ biến thể |
+| `cost_price` | Không trả về | Không trả về |
+
+#### Ví dụ tính giá
+
+Một sản phẩm có ba biến thể.
+
+| SKU | Giá bán | Trạng thái |
+|---|---:|---|
+| `AO-COTTON-DEN-M` | 150000 | Hoạt động |
+| `AO-COTTON-TRANG-L` | 160000 | Hoạt động |
+| `AO-COTTON-DO-XL` | 100000 | Đã ẩn |
+
+Kết quả trả về theo từng API.
+
+| Trường | Public | Admin |
+|---|---:|---:|
+| `base_price` | 150000 | 100000 |
+| `display_price` | 150000 | 100000 |
+| `variant_count` | 2 | 3 |
+
+Giá lưu tại trường `products.base_price` trong database được tính từ toàn bộ biến thể, bao gồm biến thể đã ẩn.
+
+API công khai chỉ sử dụng giá của biến thể đang hoạt động khi trả dữ liệu cho khách hàng.
+
+#### Trường hợp không có biến thể đang hoạt động
+
+Nếu sản phẩm và danh mục vẫn đủ điều kiện hiển thị, API công khai trả sản phẩm với các trường giá bằng `null`.
+
+Ví dụ một phần dữ liệu của sản phẩm trong danh sách.
+
+```json
+{
+  "product_id": 15,
+  "category_id": 2,
+  "product_name": "Áo thun thể thao",
+  "slug": "ao-thun-the-thao",
+  "description": null,
+  "base_price": null,
+  "display_price": null,
+  "is_active": true,
+  "thumbnail_url": null,
+  "variant_count": 0,
+  "variants": []
+}
+```
+
+Frontend Customer hiển thị trạng thái "Tạm ngừng bán" và không cho phép lựa chọn biến thể khi danh sách biến thể rỗng.
+
+Không chuyển giá trị `null` thành giá bán bằng 0.
+
+Giá bán được trả về dưới dạng chuỗi số thập phân khi có giá trị.
+
+### 2.5. Quy tắc sắp xếp và phân trang
+
+- Backend thực hiện tìm kiếm, lọc và sắp xếp trước khi phân trang.
+- `newest` sử dụng `product_id` giảm dần.
+- `price_asc` và `price_desc` sử dụng `display_price` tương ứng với quyền truy cập.
+- Sản phẩm có giá trị `display_price` bằng `null` luôn được xếp cuối khi sắp xếp theo giá.
+- Khi hai sản phẩm có cùng giá, sản phẩm có `product_id` lớn hơn đứng trước.
+- `total` là tổng số sản phẩm phù hợp với toàn bộ điều kiện lọc trước khi phân trang.
+- Trang vượt quá số trang thực tế trả `200` với `items: []` và giữ nguyên `total`.
+- Khi không có kết quả phù hợp, API trả `200` với `items: []` và `total: 0`.
 - Tham số không hợp lệ trả `422 VALIDATION_ERROR`.
-- API Admin hỗ trợ lọc theo trạng thái sản phẩm bằng `is_active`.
-- Có thể kết hợp `is_active` với `category_id`, `q`, `sort` và phân trang.
-- Trường `total` trả về tổng số sản phẩm thỏa mãn toàn bộ điều kiện lọc trước khi phân trang.
 
-### 2.3. Ví dụ request
+Frontend tính tổng số trang theo công thức `ceil(total / page_size)`.
 
-Tìm kiếm theo SKU:
+Khi thay đổi từ khóa, danh mục, trạng thái hoặc thứ tự sắp xếp, Frontend đưa `page` về 1.
+
+### 2.6. Ví dụ request danh sách sản phẩm
+
+#### Lấy danh sách sản phẩm công khai
+
+```http
+GET /api/v1/products
+```
+
+#### Tìm kiếm theo SKU
 
 ```http
 GET /api/v1/products?q=AO-COTTON-DEN-M
 ```
 
-Lọc danh mục và sắp xếp giá tăng dần:
+#### Lọc danh mục và sắp xếp giá tăng dần
 
 ```http
 GET /api/v1/products?category_id=2&sort=price_asc&page=1&page_size=20
 ```
 
-Tìm kiếm sản phẩm trong trang quản trị:
+#### Tìm kiếm sản phẩm trên trang quản trị
 
 ```http
 GET /api/v1/admin/products?q=cotton&sort=newest&page=1&page_size=20
 Authorization: Bearer <access_token>
 ```
-Lọc sản phẩm đang bán trong trang quản trị:
+
+#### Lọc sản phẩm đang hoạt động
 
 ```http
 GET /api/v1/admin/products?is_active=true&page=1&page_size=20
 Authorization: Bearer <access_token>
 ```
 
-Lọc sản phẩm tạm ẩn trong trang quản trị:
+#### Lọc sản phẩm đã ẩn
 
 ```http
 GET /api/v1/admin/products?is_active=false&page=1&page_size=20
 Authorization: Bearer <access_token>
 ```
 
-Kết hợp lọc trạng thái, tìm kiếm và danh mục:
+#### Kết hợp nhiều điều kiện
 
 ```http
-GET /api/v1/admin/products?is_active=true&q=cotton&category_id=2
+GET /api/v1/admin/products?is_active=true&q=cotton&category_id=2&sort=price_desc&page=1&page_size=10
 Authorization: Bearer <access_token>
 ```
 
-### 2.4. Cấu trúc response
+### 2.7. Response danh sách sản phẩm
 
-Ví dụ response `200`:
+#### Cấu trúc phân trang
+
+| Trường | Kiểu dữ liệu | Ý nghĩa |
+|---|---|---|
+| `items` | array | Danh sách sản phẩm trên trang hiện tại |
+| `total` | integer | Tổng số sản phẩm phù hợp |
+| `page` | integer | Trang hiện tại |
+| `page_size` | integer | Số sản phẩm tối đa trên mỗi trang |
+
+#### Cấu trúc sản phẩm
+
+| Trường | Kiểu dữ liệu | Ý nghĩa |
+|---|---|---|
+| `product_id` | integer | ID sản phẩm |
+| `category_id` | integer | ID danh mục trực thuộc |
+| `product_name` | string | Tên sản phẩm |
+| `slug` | string | Slug duy nhất của sản phẩm |
+| `description` | string hoặc null | Mô tả sản phẩm |
+| `base_price` | string hoặc null | Giá cơ sở theo quyền truy cập, chỉ Public có thể trả null |
+| `display_price` | string hoặc null | Giá hiển thị |
+| `is_active` | boolean | Trạng thái sản phẩm |
+| `thumbnail_url` | string hoặc null | URL ảnh đại diện |
+| `variant_count` | integer | Số biến thể được trả về |
+| `variants` | array | Danh sách biến thể theo quyền truy cập |
+
+#### Cấu trúc biến thể trong danh sách
+
+| Trường | Kiểu dữ liệu | Ý nghĩa |
+|---|---|---|
+| `variant_id` | integer | ID biến thể |
+| `sku` | string | Mã định danh biến thể |
+| `color` | string hoặc null | Màu sắc |
+| `size` | string hoặc null | Kích thước hoặc quy cách |
+| `price` | string | Giá bán biến thể |
+| `is_active` | boolean | Trạng thái biến thể |
+
+#### Ví dụ response Public List
+
+`GET /api/v1/products?q=AO-COTTON-DEN-M` trả `200 OK`.
 
 ```json
 {
@@ -158,7 +346,7 @@ Ví dụ response `200`:
       "base_price": "150000.00",
       "display_price": "150000.00",
       "is_active": true,
-      "thumbnail_url": null,
+      "thumbnail_url": "https://example.com/ao-cotton.jpg",
       "variant_count": 2,
       "variants": [
         {
@@ -186,46 +374,441 @@ Ví dụ response `200`:
 }
 ```
 
-### 2.5. Quy định tích hợp Frontend
+#### Ví dụ response Admin List
 
-| Trường | Ý nghĩa |
+`GET /api/v1/admin/products?q=AO-COTTON-DEN-M` trả `200 OK`.
+
+```json
+{
+  "items": [
+    {
+      "product_id": 12,
+      "category_id": 2,
+      "product_name": "Áo thun cơ bản",
+      "slug": "ao-thun-co-ban",
+      "description": "Áo cotton",
+      "base_price": "100000.00",
+      "display_price": "100000.00",
+      "is_active": true,
+      "thumbnail_url": "https://example.com/ao-cotton.jpg",
+      "variant_count": 3,
+      "variants": [
+        {
+          "variant_id": 31,
+          "sku": "AO-COTTON-DEN-M",
+          "color": "Đen",
+          "size": "M",
+          "price": "150000.00",
+          "is_active": true
+        },
+        {
+          "variant_id": 32,
+          "sku": "AO-COTTON-TRANG-L",
+          "color": "Trắng",
+          "size": "L",
+          "price": "160000.00",
+          "is_active": true
+        },
+        {
+          "variant_id": 33,
+          "sku": "AO-COTTON-DO-XL",
+          "color": "Đỏ",
+          "size": "XL",
+          "price": "100000.00",
+          "is_active": false
+        }
+      ]
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+#### Ví dụ danh sách không có kết quả
+
+```json
+{
+  "items": [],
+  "total": 0,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+### 2.8. Lấy chi tiết sản phẩm
+
+#### Tham số đường dẫn
+
+| Tham số | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `product_id` | integer | Có | Từ 1 đến 2147483647 |
+
+#### Chi tiết sản phẩm công khai
+
+```http
+GET /api/v1/products/12
+```
+
+Response `200 OK`.
+
+```json
+{
+  "product_id": 12,
+  "category_id": 2,
+  "product_name": "Áo thun cơ bản",
+  "slug": "ao-thun-co-ban",
+  "description": "Áo cotton",
+  "base_price": "150000.00",
+  "display_price": "150000.00",
+  "is_active": true,
+  "thumbnail_url": "https://example.com/ao-cotton.jpg",
+  "variants": [
+    {
+      "variant_id": 31,
+      "sku": "AO-COTTON-DEN-M",
+      "color": "Đen",
+      "size": "M",
+      "price": "150000.00",
+      "is_active": true,
+      "images": [
+        {
+          "image_id": 42,
+          "image_url": "https://example.com/ao-den.jpg",
+          "is_primary": true,
+          "display_order": 0
+        }
+      ]
+    },
+    {
+      "variant_id": 32,
+      "sku": "AO-COTTON-TRANG-L",
+      "color": "Trắng",
+      "size": "L",
+      "price": "160000.00",
+      "is_active": true,
+      "images": []
+    }
+  ],
+  "images": [
+    {
+      "image_id": 41,
+      "image_url": "https://example.com/ao-cotton.jpg",
+      "is_primary": true,
+      "display_order": 0
+    }
+  ]
+}
+```
+
+#### Chi tiết sản phẩm quản trị
+
+```http
+GET /api/v1/admin/products/12
+Authorization: Bearer <access_token>
+```
+
+Response `200 OK`.
+
+```json
+{
+  "product_id": 12,
+  "category_id": 2,
+  "product_name": "Áo thun cơ bản",
+  "slug": "ao-thun-co-ban",
+  "description": "Áo cotton",
+  "base_price": "100000.00",
+  "display_price": "100000.00",
+  "is_active": true,
+  "thumbnail_url": "https://example.com/ao-cotton.jpg",
+  "variants": [
+    {
+      "variant_id": 31,
+      "sku": "AO-COTTON-DEN-M",
+      "color": "Đen",
+      "size": "M",
+      "price": "150000.00",
+      "is_active": true,
+      "images": [
+        {
+          "image_id": 42,
+          "image_url": "https://example.com/ao-den.jpg",
+          "is_primary": true,
+          "display_order": 0
+        }
+      ]
+    },
+    {
+      "variant_id": 32,
+      "sku": "AO-COTTON-TRANG-L",
+      "color": "Trắng",
+      "size": "L",
+      "price": "160000.00",
+      "is_active": true,
+      "images": []
+    },
+    {
+      "variant_id": 33,
+      "sku": "AO-COTTON-DO-XL",
+      "color": "Đỏ",
+      "size": "XL",
+      "price": "100000.00",
+      "is_active": false,
+      "images": [
+        {
+          "image_id": 43,
+          "image_url": "https://example.com/ao-do.jpg",
+          "is_primary": true,
+          "display_order": 0
+        }
+      ]
+    }
+  ],
+  "images": [
+    {
+      "image_id": 41,
+      "image_url": "https://example.com/ao-cotton.jpg",
+      "is_primary": true,
+      "display_order": 0
+    }
+  ]
+}
+```
+
+#### Quy định response chi tiết
+
+- API chi tiết trả thêm danh sách `images` của sản phẩm và từng biến thể.
+- Trường `variant_count` chỉ xuất hiện trong API danh sách.
+- Frontend có thể sử dụng độ dài mảng `variants` trong response chi tiết để xác định số biến thể được trả về.
+- API Public không trả biến thể đã ẩn và hình ảnh thuộc các biến thể đó.
+- API Admin trả đầy đủ biến thể và hình ảnh tương ứng.
+- Sản phẩm không tồn tại trả `404 PRODUCT_NOT_FOUND`.
+- Sản phẩm không còn đủ điều kiện hiển thị cũng trả `404 PRODUCT_NOT_FOUND` trên API Public.
+- `product_id` không hợp lệ trả `422 VALIDATION_ERROR`.
+
+## 3. Quản lý sản phẩm và biến thể (UC05–UC06)
+
+### 3.1. Tổng quan
+
+ADMIN sử dụng hai API để tạo và cập nhật sản phẩm cùng danh sách biến thể.
+
+| Method | Endpoint | Chức năng |
+|---|---|---|
+| POST | `/api/v1/admin/products` | Tạo sản phẩm, biến thể và hình ảnh |
+| PUT | `/api/v1/admin/products/{product_id}` | Cập nhật sản phẩm, biến thể, hình ảnh và trạng thái |
+
+Hai API sử dụng chung cấu trúc request `ProductWrite`.
+
+Sản phẩm, biến thể và hình ảnh được lưu trong cùng một transaction.
+
+Backend sử dụng trạng thái `is_active` để quản lý việc ẩn và kích hoạt lại sản phẩm hoặc biến thể.
+
+### 3.2. Cấu trúc request sản phẩm
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `category_id` | integer | Có | ID danh mục trực thuộc |
+| `product_name` | string | Có | Tên sản phẩm từ 1 đến 255 ký tự |
+| `slug` | string | Có | Slug duy nhất từ 1 đến 255 ký tự |
+| `description` | string hoặc null | Không | Mô tả sản phẩm |
+| `base_price` | number hoặc string | Có | Giá hợp lệ lớn hơn 0, backend tính lại khi lưu |
+| `is_active` | boolean | Có | Trạng thái hoạt động của sản phẩm |
+| `images` | array hoặc null | Không | Danh sách URL ảnh chung |
+| `variants` | array | Có | Danh sách tối thiểu một biến thể |
+
+#### Quy định category_id
+
+- Phải là số nguyên từ 1 đến 2147483647.
+- Không chấp nhận chuỗi số hoặc boolean trong JSON.
+- Danh mục phải tồn tại.
+- Khi tạo hoặc chuyển danh mục, danh mục mới và toàn bộ danh mục cấp trên phải đang hoạt động.
+
+#### Quy định product_name
+
+- Loại bỏ khoảng trắng hai đầu.
+- Không chấp nhận `null`, chuỗi rỗng hoặc chuỗi chỉ chứa khoảng trắng.
+- Cho phép tên tiếng Việt có dấu.
+- Cho phép nhiều sản phẩm có cùng tên nếu có slug khác nhau.
+
+#### Quy định slug
+
+- Loại bỏ khoảng trắng hai đầu.
+- Chuẩn hóa thành chữ thường.
+- Chỉ chấp nhận chữ cái ASCII, chữ số và dấu gạch ngang.
+- Không bắt đầu hoặc kết thúc bằng dấu gạch ngang.
+- Không chứa hai dấu gạch ngang liên tiếp.
+- Không chứa khoảng trắng hoặc dấu gạch dưới.
+- Phải duy nhất trên toàn bộ sản phẩm, bao gồm sản phẩm đã ẩn.
+
+Biểu thức kiểm tra slug là `^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`.
+
+| Giá trị nhập | Kết quả |
 |---|---|
-| `base_price` | Giá cơ bản của sản phẩm, tính trên tất cả biến thể |
-| `display_price` | Giá hiển thị theo quyền truy cập, dạng chuỗi thập phân hoặc null |
-| `variant_count` | Số biến thể được trả về theo quyền truy cập |
-| `variants` | Danh sách biến thể của sản phẩm |
-| `sku` | Mã định danh biến thể |
-| `color` | Màu sắc, có thể null |
-| `size` | Kích cỡ hoặc quy cách, có thể null |
-| `price` | Giá bán của biến thể, trả về dạng chuỗi thập phân |
-| `is_active` | Trạng thái hoạt động |
-| `total` | Tổng số sản phẩm sau khi lọc, trước khi phân trang |
+| `AO-THUN-NAM` | `ao-thun-nam` |
+| `  Ao-Thun-01  ` | `ao-thun-01` |
+| `ao_thun` | Không hợp lệ |
+| `ao thun` | Không hợp lệ |
+| `áo-thun` | Không hợp lệ |
+| `ao--thun` | Không hợp lệ |
+| `-ao-thun` | Không hợp lệ |
 
-Frontend Admin:
+#### Quy định description
 
-- Sử dụng `variant_count` để hiển thị số lượng biến thể.
-- Sử dụng `variants` để hiển thị SKU, màu sắc, kích cỡ và giá bán.
-- Gửi tham số `q` đến Backend khi tìm kiếm theo tên hoặc SKU.
-- Gọi API chi tiết khi mở form chỉnh sửa để lấy đầy đủ thông tin và hình ảnh.
+- Cho phép `null`.
+- Loại bỏ khoảng trắng hai đầu.
+- Chuỗi rỗng hoặc chỉ chứa khoảng trắng được chuyển thành `null`.
+- Khi PUT, gửi lại mô tả hiện tại nếu muốn giữ nguyên.
+- Bỏ qua trường `description` khi PUT sẽ sử dụng giá trị mặc định `null`.
 
-Frontend Customer:
+#### Quy định trạng thái
 
-- Sử dụng `display_price` để hiển thị giá sản phẩm trên danh sách.
-- Khi `display_price` là null, hiển thị "Tạm ngừng bán" và không sử dụng `base_price` làm giá thay thế.
-- Khi khách hàng chọn biến thể trên trang chi tiết, hiển thị `price` của biến thể được chọn.
-- Gửi tham số `q` khi tìm kiếm sản phẩm.
-- Gửi tham số `sort` khi thay đổi thứ tự sắp xếp.
-- Gọi API chi tiết khi mở sản phẩm để lấy đầy đủ hình ảnh và thông tin biến thể.
+- `is_active` chỉ chấp nhận boolean JSON `true` hoặc `false`.
+- Không chấp nhận `0`, `1`, `"true"` hoặc `"false"`.
+- Trạng thái sản phẩm và trạng thái biến thể được quản lý độc lập.
 
-Cả hai giao diện:
+#### Quy định dữ liệu đầu vào
 
-- Sử dụng `total` và `page_size` để tính tổng số trang.
-- Đưa `page` về 1 khi thay đổi từ khóa, danh mục hoặc thứ tự sắp xếp.
-- Sử dụng kết quả tìm kiếm, sắp xếp và phân trang do Backend trả về.
-- Khi tìm kiếm khớp một SKU, sản phẩm được trả về cùng toàn bộ biến thể mà người dùng có quyền xem.
-## 3. Tạo, sửa và ẩn sản phẩm
+- Không chấp nhận trường nằm ngoài request schema.
+- Không chấp nhận ký tự NULL trong các trường văn bản.
+- Không gửi `product_id`, `display_price`, `thumbnail_url`, `variant_count`, `cost_price`, `created_at` hoặc `updated_at` trong request sản phẩm.
 
-Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID của danh mục đang hoạt động và có toàn bộ danh mục cấp trên đang hoạt động.
+### 3.3. Cấu trúc request biến thể
+
+Mỗi phần tử trong mảng `variants` sử dụng cấu trúc `VariantWrite`.
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Quy định |
+|---|---|---|---|
+| `variant_id` | integer hoặc null | Theo thao tác | ID biến thể hiện có khi cập nhật |
+| `sku` | string | Có | Mã định danh duy nhất từ 1 đến 100 ký tự |
+| `color` | string hoặc null | Không | Màu sắc, tối đa 50 ký tự |
+| `size` | string hoặc null | Không | Kích thước hoặc quy cách, tối đa 50 ký tự |
+| `price` | number hoặc string | Có | Giá bán lớn hơn 0 |
+| `is_active` | boolean | Có | Trạng thái hoạt động của biến thể |
+| `images` | array hoặc null | Không | Danh sách URL ảnh riêng của biến thể |
+
+#### Quy định variant_id
+
+- ID hợp lệ nằm trong khoảng từ 1 đến 2147483647.
+- Không chấp nhận chuỗi số hoặc boolean trong JSON.
+- Khi POST, bỏ trường `variant_id` của tất cả biến thể.
+- Khi PUT, giữ `variant_id` của biến thể đã tồn tại.
+- Khi thêm biến thể mới, bỏ trường `variant_id` hoặc gửi `null`.
+- `variant_id` phải thuộc đúng sản phẩm đang cập nhật.
+- Không được lặp cùng một `variant_id` trong request.
+
+#### Quy định SKU
+
+- SKU mới được loại bỏ khoảng trắng hai đầu và chuẩn hóa thành chữ hoa.
+- Chỉ chấp nhận chữ cái ASCII, chữ số, dấu gạch ngang và dấu gạch dưới đối với SKU mới hoặc SKU được thay đổi.
+- Không chấp nhận chuỗi rỗng hoặc khoảng trắng ở giữa.
+- SKU phải duy nhất trên toàn bộ hệ thống, bao gồm biến thể đã ẩn và biến thể thuộc sản phẩm đã ẩn.
+- Kiểm tra trùng SKU sau khi chuẩn hóa.
+- Không cho phép lặp SKU trong cùng request, kể cả giữa biến thể hoạt động và biến thể đã ẩn.
+- Cho phép giữ nguyên SKU của chính biến thể khi cập nhật.
+
+Biểu thức kiểm tra SKU mới là `^[A-Za-z0-9_-]+$`.
+
+| Giá trị nhập | Kết quả |
+|---|---|
+| `ao-den-m` | `AO-DEN-M` |
+| `  ao_den_01  ` | `AO_DEN_01` |
+| `AO-THUN_001` | Hợp lệ |
+| `AO DEN M` | Không hợp lệ |
+| `ÁO-ĐEN-M` | Không hợp lệ |
+| `AO@DEN` | Không hợp lệ |
+
+Đối với dữ liệu SKU cũ đã tồn tại trước khi áp dụng quy tắc chuẩn hóa, Frontend gửi lại chính xác SKU hiện tại cùng `variant_id` nếu không có nhu cầu thay đổi.
+
+Khi thay đổi SKU, giá trị mới phải đáp ứng quy tắc hiện hành.
+
+#### Quy định color và size
+
+- Cho phép `null`.
+- Loại bỏ khoảng trắng hai đầu.
+- Chuỗi rỗng hoặc chỉ chứa khoảng trắng được chuyển thành `null`.
+- Độ dài tối đa của mỗi trường là 50 ký tự.
+- Khi PUT, gửi lại giá trị hiện tại để giữ nguyên thông tin màu sắc và kích thước.
+
+### 3.4. Quy tắc tổ hợp biến thể
+
+Trong cùng một sản phẩm, các biến thể đang hoạt động phải có tổ hợp `color` và `size` khác nhau.
+
+Backend so sánh sau khi chuẩn hóa khoảng trắng và không phân biệt chữ hoa, chữ thường.
+
+| Biến thể thứ nhất | Biến thể thứ hai | Kết quả |
+|---|---|---|
+| Đen / M / Active | Đen / L / Active | Hợp lệ |
+| Đen / M / Active | Trắng / M / Active | Hợp lệ |
+| Đen / M / Active | Đen / M / Active | Không hợp lệ |
+| Black / M / Active | BLACK / m / Active | Không hợp lệ |
+| null / null / Active | null / null / Active | Không hợp lệ |
+| Đen / M / Active | Đen / M / Inactive | Hợp lệ |
+| Đen / M / Inactive | Đen / M / Inactive | Hợp lệ |
+
+Các sản phẩm khác nhau được phép có cùng tổ hợp màu sắc và kích thước.
+
+Mỗi sản phẩm có thể có tối đa một biến thể đang hoạt động với cả `color` và `size` bằng `null`.
+
+Khi kích hoạt lại biến thể đã ẩn, hệ thống kiểm tra tổ hợp với các biến thể đang hoạt động trong cùng sản phẩm.
+
+### 3.5. Quy tắc giá bán và giá vốn
+
+#### Giá bán
+
+Áp dụng cho `base_price` của sản phẩm và `price` của biến thể.
+
+- Giá phải lớn hơn 0.
+- Tối đa 15 chữ số, gồm tối đa 13 chữ số phần nguyên và 2 chữ số phần thập phân.
+- Chấp nhận số JSON hoặc chuỗi biểu diễn số hợp lệ.
+- Không chấp nhận boolean.
+- Không chấp nhận `null`, giá âm hoặc giá bằng 0.
+- Không chấp nhận giá vượt giới hạn lưu trữ.
+
+| Giá trị | Kết quả |
+|---|---|
+| `0.01` | Hợp lệ |
+| `150000` | Hợp lệ |
+| `"150000.50"` | Hợp lệ |
+| `"9999999999999.99"` | Hợp lệ |
+| `0` | Không hợp lệ |
+| `-1` | Không hợp lệ |
+| `true` | Không hợp lệ |
+| `"10.123"` | Không hợp lệ |
+| `"10000000000000"` | Không hợp lệ |
+
+Frontend nên sử dụng chuỗi số thập phân khi gửi giá trị tiền cần bảo toàn độ chính xác.
+
+#### Đồng bộ giá cơ sở
+
+`base_price` là trường bắt buộc trong request tạo và cập nhật sản phẩm.
+
+Sau khi lưu danh sách biến thể, Backend tính lại `base_price` theo giá bán nhỏ nhất của toàn bộ biến thể thuộc sản phẩm.
+
+Biến thể đã ẩn vẫn được tính vào giá cơ sở lưu trong database.
+
+Khi trả dữ liệu công khai, Backend áp dụng quy tắc giá tại mục 2.4.
+
+Frontend sử dụng dữ liệu Backend trả về sau khi lưu để cập nhật giao diện.
+
+#### Giá vốn
+
+- `cost_price` là dữ liệu nội bộ của hệ thống.
+- Frontend không gửi `cost_price` trong request sản phẩm hoặc biến thể.
+- API Product không trả `cost_price` trong response Public hoặc Admin.
+- Biến thể mới sử dụng giá vốn mặc định bằng 0 theo cấu hình database.
+- Cập nhật giá bán không làm thay đổi giá vốn hiện có.
+- Việc cập nhật giá vốn được xử lý theo nghiệp vụ nhập hàng riêng.
+
+### 3.6. Tạo sản phẩm và biến thể
+
+```http
+POST /api/v1/admin/products
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+#### Request mẫu
 
 ```json
 {
@@ -233,9 +816,11 @@ Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID c�
   "product_name": "Áo thun cơ bản",
   "slug": "ao-thun-co-ban",
   "description": "Áo cotton",
-  "base_price": 150000,
+  "base_price": 100000,
   "is_active": true,
-  "images": [],
+  "images": [
+    "https://example.com/ao-cotton.jpg"
+  ],
   "variants": [
     {
       "sku": "AO-COTTON-DEN-M",
@@ -243,21 +828,221 @@ Ví dụ request `POST /api/v1/admin/products`. Thay `category_id` bằng ID c�
       "size": "M",
       "price": 150000,
       "is_active": true,
+      "images": [
+        "https://example.com/ao-den.jpg"
+      ]
+    },
+    {
+      "sku": "AO-COTTON-TRANG-L",
+      "color": "Trắng",
+      "size": "L",
+      "price": 160000,
+      "is_active": true,
       "images": []
+    },
+    {
+      "sku": "AO-COTTON-DO-XL",
+      "color": "Đỏ",
+      "size": "XL",
+      "price": 100000,
+      "is_active": false,
+      "images": [
+        "https://example.com/ao-do.jpg"
+      ]
     }
   ]
 }
 ```
 
-Tạo thành công trả `201` cùng chi tiết sản phẩm, gồm `product_id` và `variant_id` do backend cấp. Backend tính lại `base_price` theo giá thấp nhất của các biến thể.
+#### Kết quả thành công
 
-Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hiện tại, sau đó gửi đầy đủ các trường bắt buộc bằng `PUT /admin/products/{product_id}`. Cập nhật thành công trả `200` cùng chi tiết mới.
+HTTP `201 Created`.
 
-- Giữ `variant_id` của biến thể đã có. Bỏ `variant_id` khi thêm biến thể mới. Biến thể cũ bị bỏ khỏi danh sách gửi lên sẽ chuyển sang trạng thái ẩn.
-- Với trường `images`, bỏ trường hoặc gửi `null` để giữ ảnh hiện tại. Gửi `[]` để xóa hết ảnh, hoặc gửi danh sách URL để thay thế.
-- Để ẩn sản phẩm, gửi payload cập nhật với `is_active: false`. Sau khi lưu, sản phẩm biến mất khỏi danh sách công khai và `GET /products/{product_id}` trả `404`. Admin vẫn đọc được sản phẩm qua endpoint quản trị.
+Response sử dụng cấu trúc `ProductDetail`, tương tự response Admin Detail tại mục 2.8.
 
-### 3.1. Quy tắc tích hợp danh mục và sản phẩm
+Backend trả đầy đủ các thông tin sau.
+
+- `product_id` do hệ thống cấp.
+- Thông tin sản phẩm sau chuẩn hóa.
+- Giá cơ sở đã được tính lại.
+- Danh sách biến thể cùng `variant_id`.
+- Hình ảnh và `image_id` tương ứng.
+- Trạng thái hoạt động của sản phẩm và từng biến thể.
+
+ID trong các ví dụ chỉ mang tính minh họa. Frontend sử dụng ID thực tế được Backend trả về.
+
+#### Điều kiện tạo sản phẩm
+
+- Tài khoản có quyền ADMIN.
+- Danh mục tồn tại và đủ điều kiện hoạt động.
+- Slug chưa được sử dụng.
+- Có tối thiểu một biến thể.
+- SKU của từng biến thể hợp lệ và duy nhất.
+- Không truyền ID biến thể đã tồn tại.
+- Các biến thể đang hoạt động không trùng tổ hợp màu sắc và kích thước.
+- Giá bán và hình ảnh hợp lệ.
+
+### 3.7. Cập nhật sản phẩm và biến thể
+
+```http
+PUT /api/v1/admin/products/{product_id}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+API PUT yêu cầu gửi đầy đủ các trường bắt buộc của `ProductWrite`.
+
+Frontend cần lấy dữ liệu hiện tại từ API Admin Detail trước khi xây dựng request cập nhật.
+
+#### Quy tắc xử lý danh sách biến thể
+
+| Dữ liệu gửi lên | Cách xử lý |
+|---|---|
+| Có `variant_id` thuộc sản phẩm hiện tại | Cập nhật biến thể đã có |
+| Bỏ `variant_id` hoặc gửi `null` | Tạo biến thể mới |
+| Bỏ một biến thể cũ khỏi mảng `variants` | Chuyển biến thể đó sang `is_active = false` |
+| Gửi biến thể cũ với `is_active = false` | Ẩn biến thể |
+| Gửi biến thể cũ với `is_active = true` | Kích hoạt hoặc duy trì hoạt động |
+| Gửi ID biến thể thuộc sản phẩm khác | Trả `422 INVALID_VARIANT_ID` |
+| Lặp `variant_id` trong request | Trả `422 VALIDATION_ERROR` |
+| Gửi `variants: []` | Trả `422 VALIDATION_ERROR` |
+
+Biến thể bị bỏ khỏi request vẫn được lưu trong hệ thống để bảo toàn dữ liệu liên quan.
+
+#### Request mẫu
+
+Ví dụ cập nhật sản phẩm ID 12.
+
+- Đổi tên sản phẩm.
+- Cập nhật giá biến thể ID 31.
+- Giữ biến thể ID 32.
+- Giữ biến thể ID 33 ở trạng thái ẩn.
+- Thêm biến thể màu xanh, kích thước L.
+- Giữ nguyên ảnh sản phẩm và ảnh của các biến thể hiện có.
+
+```http
+PUT /api/v1/admin/products/12
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+```json
+{
+  "category_id": 2,
+  "product_name": "Áo thun cotton cao cấp",
+  "slug": "ao-thun-co-ban",
+  "description": "Áo cotton cao cấp",
+  "base_price": 100000,
+  "is_active": true,
+  "variants": [
+    {
+      "variant_id": 31,
+      "sku": "AO-COTTON-DEN-M",
+      "color": "Đen",
+      "size": "M",
+      "price": 155000,
+      "is_active": true
+    },
+    {
+      "variant_id": 32,
+      "sku": "AO-COTTON-TRANG-L",
+      "color": "Trắng",
+      "size": "L",
+      "price": 160000,
+      "is_active": true
+    },
+    {
+      "variant_id": 33,
+      "sku": "AO-COTTON-DO-XL",
+      "color": "Đỏ",
+      "size": "XL",
+      "price": 100000,
+      "is_active": false
+    },
+    {
+      "sku": "AO-COTTON-XANH-L",
+      "color": "Xanh",
+      "size": "L",
+      "price": 170000,
+      "is_active": true,
+      "images": [
+        "https://example.com/ao-xanh.jpg"
+      ]
+    }
+  ]
+}
+```
+
+#### Kết quả thành công
+
+HTTP `200 OK`.
+
+Response sử dụng cấu trúc `ProductDetail` với dữ liệu sau cập nhật.
+
+| Nội dung | Kết quả theo ví dụ |
+|---|---|
+| Tên sản phẩm | Áo thun cotton cao cấp |
+| Biến thể ID 31 | Giá mới 155000 |
+| Biến thể ID 32 | Giữ nguyên |
+| Biến thể ID 33 | Tiếp tục bị ẩn |
+| Biến thể màu xanh | Được cấp ID mới |
+| Tổng số biến thể Admin | 4 |
+| Tổng số biến thể Public | 3 |
+| `base_price` Admin | 100000 |
+| `display_price` Public | 155000 |
+
+Frontend cần lưu lại ID của biến thể vừa tạo để sử dụng trong các lần cập nhật tiếp theo.
+
+Nếu tiếp tục gửi biến thể mới mà không có ID sau khi đã lưu thành công, Backend sẽ xử lý phần tử đó như yêu cầu tạo mới và có thể trả lỗi trùng SKU.
+
+### 3.8. Ẩn và kích hoạt lại sản phẩm
+
+Sử dụng `PUT /api/v1/admin/products/{product_id}` với đầy đủ dữ liệu bắt buộc.
+
+#### Ẩn sản phẩm
+
+Gửi `is_active = false` ở cấp sản phẩm.
+
+Sau khi cập nhật thành công:
+
+- Sản phẩm không xuất hiện trên API danh sách công khai.
+- API chi tiết công khai trả `404 PRODUCT_NOT_FOUND`.
+- API Admin vẫn truy cập được sản phẩm.
+- Dữ liệu sản phẩm, hình ảnh và lịch sử giao dịch được giữ lại.
+- Trạng thái từng biến thể được xác định theo danh sách biến thể gửi trong request.
+
+#### Kích hoạt lại sản phẩm
+
+Gửi `is_active = true` ở cấp sản phẩm.
+
+Sản phẩm xuất hiện lại trên API công khai nếu danh mục trực thuộc và toàn bộ danh mục cấp trên đang hoạt động.
+
+Các biến thể đã bị ẩn chỉ được kích hoạt lại khi gửi trạng thái hoạt động tương ứng.
+
+### 3.9. Ẩn và kích hoạt lại biến thể
+
+Sử dụng API PUT sản phẩm và giữ đúng `variant_id` của biến thể cần thao tác.
+
+#### Ẩn biến thể
+
+- Gửi `is_active = false` tại biến thể cần ẩn.
+- Biến thể biến mất khỏi response Public.
+- Hình ảnh riêng của biến thể không được trả về trên API Public.
+- Biến thể vẫn xuất hiện trên API Admin.
+- SKU vẫn được giữ và không thể sử dụng cho biến thể khác.
+- Giá hiển thị công khai được tính lại theo các biến thể còn hoạt động.
+
+#### Kích hoạt lại biến thể
+
+- Gửi `is_active = true` cùng `variant_id` hiện có.
+- Đảm bảo tổ hợp màu sắc và kích thước không trùng với biến thể đang hoạt động khác.
+- Backend tính lại dữ liệu giá sau khi lưu.
+
+Cho phép ẩn toàn bộ biến thể của sản phẩm bằng cách gửi ít nhất một biến thể hợp lệ và đặt tất cả biến thể ở trạng thái `is_active = false`.
+
+Không gửi danh sách biến thể rỗng để thực hiện thao tác này.
+
+### 3.10. Quy tắc tích hợp danh mục và sản phẩm
 
 #### Khi tạo sản phẩm
 
@@ -272,6 +1057,7 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 - Cho phép giữ nguyên danh mục hiện tại và cập nhật thông tin sản phẩm ngay cả khi danh mục hoặc danh mục cấp trên đã bị ẩn.
 - Khi chuyển sản phẩm sang danh mục khác, danh mục mới và toàn bộ danh mục cấp trên phải đang hoạt động.
 - Cho phép chuyển sản phẩm từ danh mục bị ẩn sang danh mục đang hoạt động hợp lệ.
+- Khi chuyển danh mục thành công, số lượng sản phẩm trực thuộc danh mục cũ và danh mục mới được cập nhật theo dữ liệu thực tế.
 - Khi cập nhật thất bại, dữ liệu sản phẩm và các biến thể được giữ nguyên.
 
 #### Khi ẩn danh mục
@@ -287,34 +1073,244 @@ Khi sửa, gọi `GET /admin/products/{product_id}` để lấy dữ liệu hi�
 - Sản phẩm đã bị ẩn độc lập vẫn giữ trạng thái đã ẩn.
 - Danh mục cấp dưới đã bị ẩn độc lập vẫn giữ trạng thái đã ẩn.
 
-#### Quy định tích hợp Frontend Admin
+### 3.11. Bảo vệ dữ liệu và lịch sử giao dịch
 
-- Sử dụng `GET /api/v1/admin/categories` để lấy danh sách danh mục khi quản trị sản phẩm.
+Backend kiểm tra dữ liệu nghiệp vụ liên quan trước khi cho phép thay đổi thông tin định danh của biến thể.
+
+Các dữ liệu liên quan bao gồm:
+
+- Chi tiết đơn đặt hàng nhập.
+- Chi tiết phiếu nhập hàng.
+- Dữ liệu tồn kho.
+- Lịch sử biến động kho.
+- Chi tiết điều chuyển kho.
+- Chi tiết điều chỉnh tồn kho.
+- Chi tiết đơn hàng.
+- Chi tiết trả hàng.
+
+#### Quy định đối với biến thể đã phát sinh dữ liệu nghiệp vụ
+
+| Thao tác | Cho phép | Kết quả khi bị từ chối |
+|---|---|---|
+| Thay đổi SKU | Không | `409 VARIANT_SKU_LOCKED` |
+| Thay đổi màu sắc | Không | `409 VARIANT_ATTRIBUTES_LOCKED` |
+| Thay đổi kích thước | Không | `409 VARIANT_ATTRIBUTES_LOCKED` |
+| Thay đổi giá bán | Có | — |
+| Thay đổi tên sản phẩm | Có | — |
+| Thay đổi mô tả | Có | — |
+| Thay đổi hình ảnh | Có | — |
+| Ẩn sản phẩm | Có | — |
+| Ẩn biến thể | Có | — |
+| Cập nhật giá vốn qua API Product | Không | `422 VALIDATION_ERROR` |
+
+Các thao tác được phép vẫn phải đáp ứng những quy tắc validation và nghiệp vụ liên quan.
+
+Nếu cần thay đổi thông tin nhận dạng của biến thể đã phát sinh giao dịch, ADMIN có thể tạo biến thể mới với SKU riêng và ẩn biến thể cũ.
+
+Frontend sử dụng `product_id` và `variant_id` để tham chiếu dữ liệu giữa các nghiệp vụ.
+
+### 3.12. Tính toàn vẹn dữ liệu và xử lý đồng thời
+
+- Việc tạo hoặc cập nhật sản phẩm, biến thể và hình ảnh được thực hiện trong cùng một transaction.
+- Backend kiểm tra tính hợp lệ của danh mục, slug, SKU và quyền sở hữu biến thể trước khi hoàn tất lưu.
+- Backend kiểm tra lại tổ hợp biến thể đang hoạt động trước khi commit.
+- Nếu một bước ghi dữ liệu thất bại, toàn bộ thay đổi của transaction được rollback.
+- Hai yêu cầu cập nhật cùng một sản phẩm được xử lý tuần tự thông qua cơ chế khóa dữ liệu.
+- Khi nhiều yêu cầu sử dụng cùng một slug hoặc SKU mới, chỉ yêu cầu lưu thành công được phép giữ giá trị đó.
+- Backend phối hợp khóa dữ liệu danh mục, sản phẩm và biến thể để hạn chế xung đột khi cập nhật đồng thời.
+
+Frontend cần vô hiệu hóa nút lưu trong thời gian request đang xử lý.
+
+Khi xảy ra timeout hoặc mất kết nối, Frontend cần kiểm tra lại dữ liệu hiện tại trước khi gửi lại yêu cầu tạo mới hoặc cập nhật.
+
+Khi nhiều quản trị viên cùng chỉnh sửa, request cập nhật được xử lý sau có thể ghi đè dữ liệu từ request trước nếu sử dụng thông tin cũ.
+
+### 3.13. Quy định tích hợp Frontend
+
+#### Frontend Customer
+
+- Sử dụng `GET /api/v1/products` để hiển thị danh sách sản phẩm.
+- Sử dụng `GET /api/v1/products/{product_id}` để hiển thị chi tiết.
+- Sử dụng `display_price` làm giá hiển thị ban đầu.
+- Khi khách hàng chọn biến thể, sử dụng `price` của biến thể được chọn.
+- Sử dụng `variant_id` để xác định biến thể trong các nghiệp vụ liên quan.
+- Khi `display_price` bằng `null` hoặc danh sách biến thể rỗng, hiển thị trạng thái "Tạm ngừng bán".
+- Không sử dụng giá của API Admin để hiển thị cho khách hàng.
+- Không suy luận số lượng tồn kho từ trường `is_active`.
+- Xử lý `404 PRODUCT_NOT_FOUND` khi sản phẩm không còn được phép hiển thị.
+- Sử dụng kết quả tìm kiếm, sắp xếp và phân trang do Backend trả về.
+
+#### Frontend Admin
+
+- Sử dụng `GET /api/v1/admin/products` để quản lý danh sách sản phẩm.
+- Sử dụng `GET /api/v1/admin/products/{product_id}` trước khi mở form chỉnh sửa.
+- Sử dụng `GET /api/v1/admin/categories` để lấy danh sách danh mục.
 - Khi tạo hoặc chuyển danh mục sản phẩm, chỉ cho phép chọn danh mục có toàn bộ cây tổ tiên đang hoạt động.
 - Khi chỉnh sửa sản phẩm thuộc danh mục bị ẩn, vẫn hiển thị danh mục hiện tại và cho phép giữ nguyên lựa chọn.
-- Sau khi chuyển danh mục thành công, tải lại dữ liệu liên quan để cập nhật số lượng sản phẩm trực thuộc.
+- Hiển thị riêng trạng thái sản phẩm và trạng thái từng biến thể.
+- Giữ `variant_id` của biến thể hiện có khi cập nhật.
+- Không đưa các trường chỉ có trong response vào request.
+- Chuyển danh sách đối tượng ảnh thành danh sách URL khi cần thay thế ảnh.
+- Không gửi hoặc cho phép chỉnh sửa `cost_price` qua form Product.
+- Sau khi lưu thành công, sử dụng dữ liệu mới do Backend trả về.
+- Sau khi chuyển danh mục thành công, tải lại số lượng sản phẩm của các danh mục liên quan.
+- Hiển thị thông báo phù hợp khi Backend từ chối thay đổi định danh biến thể đã phát sinh giao dịch.
+- Giữ nguyên thông tin trên form khi request thất bại để người dùng có thể chỉnh sửa.
 
-## 4. Các lỗi frontend cần xử lý
+#### Quy định dùng chung
+
+- Sử dụng ID do Backend trả về để tham chiếu dữ liệu.
+- Không sử dụng vị trí phần tử trong mảng làm ID biến thể.
+- Xử lý chính xác giá trị `null`, mảng rỗng và boolean.
+- Không sử dụng chuỗi thông báo lỗi để quyết định luồng xử lý.
+- Sử dụng HTTP status và `error.code` để phân loại lỗi.
+
+## 4. Các lỗi Frontend cần xử lý
+
+### 4.1. Cấu trúc response lỗi
+
+Các API Product và Variant sử dụng cấu trúc lỗi thống nhất với hệ thống.
+
+Schema lỗi trên OpenAPI của các API Product là `ProductErrorResponse`.
+
+| Trường | Kiểu dữ liệu | Ý nghĩa |
+|---|---|---|
+| `success` | boolean | Luôn bằng `false` khi xảy ra lỗi |
+| `error` | object | Thông tin lỗi |
+| `error.code` | string | Mã lỗi |
+| `error.message` | string | Nội dung thông báo |
+| `error.details` | array hoặc null | Danh sách lỗi chi tiết nếu có |
+| `error.details[].field` | string | Đường dẫn đến trường dữ liệu bị lỗi |
+| `error.details[].message` | string | Thông báo lỗi của trường tương ứng |
+
+Frontend đọc lỗi validation từ `error.details`.
+
+### 4.2. Danh sách mã lỗi
 
 | HTTP | Mã lỗi | Trường hợp |
 |---|---|---|
-| 401 | `HTTP_401` | Sai tên đăng nhập hoặc mật khẩu, thiếu token, token hết hạn hoặc không hợp lệ |
-| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc người dùng không có quyền truy cập API quản trị |
-| 404 | `PRODUCT_NOT_FOUND` | ID không tồn tại hoặc khách mở sản phẩm đã ẩn |
+| 401 | `HTTP_401` | Sai thông tin đăng nhập, thiếu token, token hết hạn hoặc không hợp lệ |
+| 403 | `HTTP_403` | Tài khoản bị vô hiệu hóa hoặc người dùng không có quyền truy cập |
+| 404 | `PRODUCT_NOT_FOUND` | Sản phẩm không tồn tại hoặc không đủ điều kiện hiển thị trên API Public |
 | 404 | `CATEGORY_NOT_FOUND` | Danh mục không tồn tại khi xem chi tiết, cập nhật danh mục hoặc lưu sản phẩm |
 | 404 | `PARENT_CATEGORY_NOT_FOUND` | Danh mục cha không tồn tại |
 | 409 | `CATEGORY_NAME_ALREADY_EXISTS` | Tên danh mục đã tồn tại sau khi chuẩn hóa |
 | 409 | `CATEGORY_SLUG_ALREADY_EXISTS` | Slug danh mục đã tồn tại sau khi chuẩn hóa |
 | 409 | `PARENT_CATEGORY_INACTIVE` | Danh mục cha hoặc danh mục cấp trên đã bị ẩn |
 | 409 | `CATEGORY_INACTIVE` | Tạo hoặc chuyển sản phẩm vào danh mục bị ẩn hoặc có danh mục cấp trên bị ẩn |
-| 422 | `INVALID_CATEGORY_PARENT` | Danh mục không thể là danh mục cha của chính nó |
-| 422 | `CATEGORY_HIERARCHY_CYCLE` | Quan hệ cha con tạo thành vòng lặp trong cây danh mục |
 | 409 | `SKU_ALREADY_EXISTS` | SKU xung đột với dữ liệu đã lưu |
 | 409 | `SLUG_ALREADY_EXISTS` | Slug xung đột với sản phẩm đã lưu |
-| 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, hoặc ID không thuộc sản phẩm đang sửa |
-| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, mật khẩu vượt quá 72 byte UTF-8, giá không hợp lệ, SKU lặp trong request, từ khóa vượt 255 ký tự, tham số phân trang hoặc sắp xếp không hợp lệ |
+| 409 | `VARIANT_SKU_LOCKED` | Thay đổi SKU của biến thể đã phát sinh dữ liệu nghiệp vụ |
+| 409 | `VARIANT_ATTRIBUTES_LOCKED` | Thay đổi màu sắc hoặc kích thước của biến thể đã phát sinh dữ liệu nghiệp vụ |
+| 409 | `VARIANT_COMBINATION_ALREADY_EXISTS` | Phát hiện tổ hợp biến thể đang hoạt động bị trùng ở bước kiểm tra cuối trước commit |
+| 422 | `INVALID_CATEGORY_PARENT` | Danh mục không thể là danh mục cha của chính nó |
+| 422 | `CATEGORY_HIERARCHY_CYCLE` | Quan hệ cha con tạo thành vòng lặp trong cây danh mục |
+| 422 | `INVALID_VARIANT_ID` | Gửi ID biến thể khi tạo mới, ID không tồn tại hoặc không thuộc sản phẩm đang sửa |
+| 422 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, thiếu trường bắt buộc, giá không hợp lệ, trùng dữ liệu trong request hoặc tham số truy vấn không hợp lệ |
+| 500 | `INTERNAL_SERVER_ERROR` | Lỗi xử lý nội bộ của hệ thống |
 
-Ví dụ response khi trùng SKU:
+#### Phân biệt lỗi dữ liệu trùng lặp
+
+| Trường hợp | HTTP | Mã lỗi |
+|---|---|---|
+| Hai SKU trùng trong cùng request | 422 | `VALIDATION_ERROR` |
+| SKU trùng với dữ liệu đã lưu | 409 | `SKU_ALREADY_EXISTS` |
+| Slug trùng với sản phẩm đã lưu | 409 | `SLUG_ALREADY_EXISTS` |
+| Hai biến thể active trùng tổ hợp trong request | 422 | `VALIDATION_ERROR` |
+| Trùng tổ hợp phát hiện ở bước kiểm tra dữ liệu cuối | 409 | `VARIANT_COMBINATION_ALREADY_EXISTS` |
+| Cùng một `variant_id` xuất hiện nhiều lần trong request | 422 | `VALIDATION_ERROR` |
+| ID biến thể thuộc sản phẩm khác | 422 | `INVALID_VARIANT_ID` |
+
+### 4.3. Ví dụ response lỗi
+
+#### Từ khóa tìm kiếm vượt giới hạn
+
+HTTP `422 Unprocessable Content`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Du lieu dau vao khong hop le",
+    "details": [
+      {
+        "field": "query.q",
+        "message": "String should have at most 255 characters"
+      }
+    ]
+  }
+}
+```
+
+#### Thiếu trường bắt buộc
+
+HTTP `422 Unprocessable Content`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Du lieu dau vao khong hop le",
+    "details": [
+      {
+        "field": "body.category_id",
+        "message": "Field required"
+      }
+    ]
+  }
+}
+```
+
+#### Biến thể không thuộc sản phẩm đang sửa
+
+HTTP `422 Unprocessable Content`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_VARIANT_ID",
+    "message": "Biến thể không tồn tại hoặc không thuộc sản phẩm đang sửa",
+    "details": null
+  }
+}
+```
+
+#### Không tìm thấy sản phẩm
+
+HTTP `404 Not Found`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "PRODUCT_NOT_FOUND",
+    "message": "Không tìm thấy sản phẩm",
+    "details": null
+  }
+}
+```
+
+#### Danh mục không hoạt động
+
+HTTP `409 Conflict`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CATEGORY_INACTIVE",
+    "message": "Danh mục hoặc danh mục cấp trên đã bị ẩn",
+    "details": null
+  }
+}
+```
+
+#### Trùng SKU
+
+HTTP `409 Conflict`.
 
 ```json
 {
@@ -327,7 +1323,109 @@ Ví dụ response khi trùng SKU:
 }
 ```
 
-Nếu lưu sản phẩm hoặc bất kỳ biến thể nào thất bại, backend rollback toàn bộ thay đổi của lần lưu đó. Frontend giữ nguyên dữ liệu trên form và hiển thị lỗi để người dùng sửa rồi gửi lại.
+#### Trùng slug sản phẩm
+
+HTTP `409 Conflict`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "SLUG_ALREADY_EXISTS",
+    "message": "Slug sản phẩm đã được sử dụng",
+    "details": null
+  }
+}
+```
+
+#### SKU đã phát sinh giao dịch
+
+HTTP `409 Conflict`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VARIANT_SKU_LOCKED",
+    "message": "Không thể thay đổi SKU của biến thể đã phát sinh giao dịch",
+    "details": null
+  }
+}
+```
+
+#### Thuộc tính biến thể đã phát sinh giao dịch
+
+HTTP `409 Conflict`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VARIANT_ATTRIBUTES_LOCKED",
+    "message": "Không thể thay đổi màu sắc hoặc kích thước của biến thể đã phát sinh giao dịch",
+    "details": null
+  }
+}
+```
+
+#### Xung đột tổ hợp biến thể
+
+HTTP `409 Conflict`.
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VARIANT_COMBINATION_ALREADY_EXISTS",
+    "message": "Tổ hợp màu sắc và kích thước của biến thể đã tồn tại",
+    "details": null
+  }
+}
+```
+
+### 4.4. Hướng dẫn xử lý lỗi phía Frontend
+
+| HTTP | Cách xử lý đề xuất |
+|---|---|
+| 401 | Kiểm tra phiên đăng nhập và yêu cầu đăng nhập lại khi cần |
+| 403 | Thông báo người dùng không có quyền thực hiện thao tác |
+| 404 | Thông báo dữ liệu không tồn tại hoặc không còn khả dụng |
+| 409 | Hiển thị lỗi xung đột nghiệp vụ và giữ dữ liệu trên form |
+| 422 | Hiển thị lỗi validation tại trường tương ứng nếu có thông tin chi tiết |
+| 500 | Thông báo lỗi hệ thống và tránh tự động gửi lại request ghi dữ liệu |
+
+#### Ánh xạ trường validation
+
+| Đường dẫn lỗi | Trường tương ứng |
+|---|---|
+| `query.q` | Từ khóa tìm kiếm |
+| `query.page` | Trang hiện tại |
+| `query.page_size` | Kích thước trang |
+| `query.sort` | Thứ tự sắp xếp |
+| `query.category_id` | Bộ lọc danh mục |
+| `path.product_id` | ID sản phẩm trên đường dẫn |
+| `body.product_name` | Tên sản phẩm |
+| `body.category_id` | Danh mục sản phẩm |
+| `body.slug` | Slug sản phẩm |
+| `body.base_price` | Giá cơ sở |
+| `body.variants` | Danh sách biến thể |
+| `body.variants.0.sku` | SKU của biến thể đầu tiên |
+| `body.variants.0.price` | Giá bán của biến thể đầu tiên |
+| `body.variants.0.color` | Màu sắc của biến thể đầu tiên |
+| `body.variants.0.size` | Kích thước của biến thể đầu tiên |
+| `body.images.0` | URL ảnh sản phẩm đầu tiên |
+| `body.variants.0.images.0` | URL ảnh đầu tiên của biến thể đầu tiên |
+
+Chỉ số phần tử trong đường dẫn validation bắt đầu từ 0.
+
+Đối với lỗi kiểm tra toàn bộ request, đường dẫn lỗi có thể là `body`. Frontend hiển thị thông báo chung trên form khi không thể ánh xạ vào một trường cụ thể.
+
+Trường `error.details` có thể bằng `null` đối với lỗi nghiệp vụ.
+
+Frontend sử dụng `error.code` để xác định cách xử lý và `error.message` để hỗ trợ hiển thị thông báo.
+
+Khi lưu sản phẩm thất bại, Frontend giữ dữ liệu đã nhập để người dùng chỉnh sửa và gửi lại.
+
 ## 5. Quản lý danh mục sản phẩm (UC05–UC06)
 
 ### 5.1. Tổng quan và phân quyền
@@ -1051,18 +2149,194 @@ Việc đổi tên, thay đổi slug, thay đổi danh mục cha, ẩn hoặc k�
 
 ## 6. Dữ liệu ảnh sản phẩm và biến thể
 
-Khi đọc chi tiết sản phẩm, `images` chứa ảnh chung của sản phẩm. Mỗi phần tử trong `variants` cũng có mảng `images` riêng. Hai mảng dùng cùng cấu trúc:
+### 6.1. Tổng quan
+
+Hệ thống hỗ trợ hai loại hình ảnh.
+
+| Loại ảnh | Vị trí trong dữ liệu | Mục đích |
+|---|---|---|
+| Ảnh sản phẩm | `images` | Hình ảnh chung của sản phẩm |
+| Ảnh biến thể | `variants[].images` | Hình ảnh riêng theo màu sắc, kích thước hoặc quy cách |
+
+Các API Product tiếp nhận URL hình ảnh và lưu thông tin tham chiếu.
+
+Việc tải tệp hình ảnh trực tiếp lên server không thuộc phạm vi các API này.
+
+### 6.2. Cấu trúc response hình ảnh
+
+Khi đọc chi tiết sản phẩm, Backend trả ảnh dưới dạng danh sách đối tượng.
+
+| Trường | Kiểu dữ liệu | Ý nghĩa |
+|---|---|---|
+| `image_id` | integer | ID hình ảnh do Backend cấp |
+| `image_url` | string | URL hình ảnh |
+| `is_primary` | boolean | Xác định ảnh chính |
+| `display_order` | integer | Thứ tự hiển thị, bắt đầu từ 0 |
+
+Ví dụ danh sách ảnh trong response.
 
 ```json
 [
-  {"image_id": 31, "image_url": "https://example.com/ao-den-truoc.jpg", "is_primary": true, "display_order": 0},
-  {"image_id": 32, "image_url": "https://example.com/ao-den-sau.jpg", "is_primary": false, "display_order": 1}
+  {
+    "image_id": 41,
+    "image_url": "https://example.com/ao-cotton.jpg",
+    "is_primary": true,
+    "display_order": 0
+  },
+  {
+    "image_id": 44,
+    "image_url": "https://example.com/ao-cotton-sau.jpg",
+    "is_primary": false,
+    "display_order": 1
+  }
 ]
 ```
 
-`image_id` là ID do backend cấp. `image_url` là địa chỉ dùng để hiển thị ảnh. Backend trả ảnh chính trước, sau đó sắp theo `display_order` tăng dần. Nếu thứ tự trùng nhau, ảnh có `image_id` nhỏ hơn đứng trước.
+Backend trả ảnh chính trước, sau đó sắp xếp theo `display_order` tăng dần.
 
-Khi tạo hoặc cập nhật sản phẩm, frontend gửi `images` dưới dạng mảng URL theo thứ tự muốn hiển thị, ví dụ `["https://example.com/ao-den-truoc.jpg", "https://example.com/ao-den-sau.jpg"]`. Backend đặt ảnh đầu tiên làm ảnh chính và gán `display_order` từ 0. Gửi `[]` để xóa hết ảnh trong mảng tương ứng. Khi cập nhật, bỏ trường `images` hoặc gửi `null` để giữ nguyên ảnh.
+Nếu thứ tự hiển thị trùng nhau, ảnh có `image_id` nhỏ hơn đứng trước.
+
+Sản phẩm hoặc biến thể chưa có ảnh trả `images: []` trong response chi tiết.
+
+### 6.3. Cấu trúc request hình ảnh
+
+Khi POST hoặc PUT sản phẩm, Frontend gửi danh sách URL theo thứ tự muốn hiển thị.
+
+Ví dụ trường ảnh chung trong request.
+
+```json
+{
+  "images": [
+    "https://example.com/ao-cotton.jpg",
+    "https://example.com/ao-cotton-sau.jpg"
+  ]
+}
+```
+
+Ví dụ một phần tử trong mảng `variants` khi cập nhật.
+
+```json
+{
+  "variant_id": 31,
+  "sku": "AO-COTTON-DEN-M",
+  "color": "Đen",
+  "size": "M",
+  "price": 150000,
+  "is_active": true,
+  "images": [
+    "https://example.com/ao-den-truoc.jpg",
+    "https://example.com/ao-den-sau.jpg"
+  ]
+}
+```
+
+Các ví dụ trên minh họa từng phần dữ liệu. Request hoàn chỉnh vẫn cần đáp ứng cấu trúc `ProductWrite` tại mục 3.
+
+Frontend không gửi `image_id`, `is_primary` hoặc `display_order` trong danh sách ảnh đầu vào.
+
+Backend tự động cấp ID và xác định ảnh chính theo thứ tự URL được gửi.
+
+### 6.4. Quy tắc validation hình ảnh
+
+- Chấp nhận URL HTTP hoặc HTTPS hợp lệ.
+- Không chấp nhận URL rỗng.
+- Không chấp nhận URL thiếu giao thức.
+- Không chấp nhận giao thức FTP.
+- Không chấp nhận số, boolean hoặc phần tử `null` trong danh sách URL.
+- Không chấp nhận URL trùng nhau sau chuẩn hóa trong cùng danh sách ảnh.
+- Danh sách ảnh chung và từng danh sách ảnh biến thể được kiểm tra độc lập.
+- Khi có URL không hợp lệ, request bị từ chối với `422 VALIDATION_ERROR`.
+
+| Giá trị | Kết quả |
+|---|---|
+| `https://example.com/product.jpg` | Hợp lệ |
+| `http://example.com/product.jpg` | Hợp lệ |
+| `example.com/product.jpg` | Không hợp lệ |
+| `ftp://example.com/product.jpg` | Không hợp lệ |
+| Chuỗi rỗng | Không hợp lệ |
+| Hai URL giống nhau trong cùng mảng | Không hợp lệ |
+
+Việc URL hợp lệ về định dạng không đảm bảo tài nguyên ảnh luôn tồn tại hoặc truy cập được.
+
+### 6.5. Quy tắc tạo và cập nhật hình ảnh
+
+#### Khi tạo mới
+
+| Giá trị `images` | Kết quả |
+|---|---|
+| Không gửi | Không tạo ảnh |
+| `null` | Không tạo ảnh |
+| `[]` | Không tạo ảnh |
+| Danh sách URL hợp lệ | Tạo ảnh theo thứ tự gửi lên |
+
+#### Khi cập nhật
+
+| Giá trị `images` | Kết quả |
+|---|---|
+| Không gửi | Giữ nguyên ảnh hiện tại |
+| `null` | Giữ nguyên ảnh hiện tại |
+| `[]` | Xóa toàn bộ ảnh thuộc danh sách tương ứng |
+| Danh sách URL hợp lệ | Thay thế danh sách ảnh hiện tại |
+
+Các quy tắc trên áp dụng độc lập cho ảnh sản phẩm và ảnh của từng biến thể.
+
+#### Thay thế danh sách ảnh
+
+Khi Frontend gửi danh sách URL mới:
+
+- Backend thay thế danh sách ảnh tương ứng.
+- Ảnh đầu tiên có `is_primary = true`.
+- Các ảnh còn lại có `is_primary = false`.
+- `display_order` bắt đầu từ 0 và tăng theo thứ tự gửi.
+- Các bản ghi ảnh mới được cấp ID mới.
+- Frontend sử dụng lại danh sách ảnh trong response sau khi lưu thành công.
+
+Xóa ảnh chung của sản phẩm không làm mất ảnh riêng của biến thể.
+
+Xóa ảnh của một biến thể không làm mất ảnh chung của sản phẩm hoặc ảnh của biến thể khác.
+
+### 6.6. Quy tắc chọn ảnh đại diện
+
+Trường `thumbnail_url` được sử dụng để hiển thị ảnh đại diện của sản phẩm.
+
+Backend lựa chọn ảnh theo thứ tự ưu tiên.
+
+1. Ảnh chung của sản phẩm.
+2. Ảnh của biến thể thuộc phạm vi được phép hiển thị.
+3. Trả `null` nếu không có ảnh phù hợp.
+
+Trong mỗi nhóm ảnh, ưu tiên ảnh chính, sau đó xét `display_order` tăng dần và `image_id` tăng dần.
+
+| Trường hợp | API Public | API Admin |
+|---|---|---|
+| Có ảnh chung và ảnh biến thể | Ưu tiên ảnh chung | Ưu tiên ảnh chung |
+| Chỉ có ảnh biến thể đang hoạt động | Sử dụng ảnh biến thể | Sử dụng ảnh biến thể |
+| Chỉ có ảnh biến thể đã ẩn | `null` | Có thể sử dụng ảnh biến thể đã ẩn |
+| Không có ảnh | `null` | `null` |
+
+API Public không trả hình ảnh thuộc biến thể đã ẩn.
+
+### 6.7. Quy định tích hợp Frontend
+
+#### Frontend Customer
+
+- Sử dụng `thumbnail_url` trên trang danh sách sản phẩm.
+- Sử dụng `images` trên trang chi tiết sản phẩm.
+- Khi khách hàng chọn biến thể, ưu tiên hiển thị ảnh riêng của biến thể nếu có.
+- Nếu biến thể chưa có ảnh, sử dụng ảnh chung của sản phẩm.
+- Nếu không có ảnh phù hợp, sử dụng ảnh mặc định của giao diện.
+- Không sử dụng dữ liệu ảnh từ API Admin trên giao diện khách hàng.
+
+#### Frontend Admin
+
+- Hiển thị riêng danh sách ảnh chung và ảnh từng biến thể.
+- Cho phép quản trị viên sắp xếp thứ tự URL trước khi lưu.
+- Đặt URL ảnh muốn sử dụng làm ảnh chính ở vị trí đầu tiên.
+- Khi không thay đổi ảnh, bỏ trường `images` hoặc gửi `null`.
+- Chỉ gửi `[]` khi người dùng chủ động yêu cầu xóa toàn bộ ảnh tương ứng.
+- Khi thay thế ảnh, chuyển danh sách đối tượng ảnh thành danh sách URL.
+- Sau khi cập nhật thành công, tải lại dữ liệu hình ảnh và ID từ response của Backend.
+- Khi request thất bại, giữ lại thông tin ảnh đang chỉnh sửa trên form.
 
 ## 7. Lấy token, gửi token và xử lý hết phiên
 

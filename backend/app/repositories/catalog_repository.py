@@ -30,7 +30,7 @@ PRODUCT_VISIBLE = f"""
 
 PRODUCT_FIELDS = """
     p.product_id, p.category_id, p.product_name, p.slug,
-    p.description, p.base_price, p.is_active,
+    p.description, p.is_active,
     CASE WHEN :admin THEN p.base_price
          ELSE (
              SELECT MIN(v.price)
@@ -140,7 +140,12 @@ class CatalogRepository:
 
         # Chuẩn bị danh sách sản phẩm và biến thể
         items = [
-            {**row, "variants": [], "variant_count": 0}
+            {
+                **row,
+                "base_price": row["display_price"],
+                "variants": [],
+                "variant_count": 0,
+            }
             for row in rows
         ]
 
@@ -219,6 +224,7 @@ class CatalogRepository:
 
         return {
             **product,
+            "base_price": product["display_price"],
             "variants": list(by_id.values()),
             "images": product_images,
         }
@@ -305,7 +311,7 @@ class CatalogRepository:
                 UPDATE product_variants SET is_active = false, updated_at = now()
                 WHERE product_id = :id AND variant_id = ANY(:ids) AND is_active
             """), {"id": product_id, "ids": sorted(ids)})
-            
+
     def recalculate_base_price(self, product_id: int) -> None:
         self.db.execute(text("""
             UPDATE products
@@ -316,7 +322,7 @@ class CatalogRepository:
             )
             WHERE product_id = :product_id
         """), {"product_id": product_id})
-        
+
     def replace_images(self, product_id, variant_id, urls):
         if urls is None:
             return
@@ -337,3 +343,214 @@ class CatalogRepository:
                 {**params, "url": str(url), "primary": i == 0, "position": i}
                 for i, url in enumerate(urls)
             ])
+
+    # ========================================================
+    # Check duplicate product slug
+    # ========================================================
+
+    def product_slug_exists(
+        self,
+        slug: str,
+        exclude_product_id: int | None = None,
+    ) -> bool:
+        """Kiểm tra slug sản phẩm sau khi chuẩn hóa."""
+
+        stmt = text(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM products
+                WHERE LOWER(TRIM(slug)) = :slug
+                  AND (
+                      CAST(:exclude_id AS integer) IS NULL
+                      OR product_id <> :exclude_id
+                  )
+            )
+            """
+        )
+
+        return bool(
+            self.db.scalar(
+                stmt,
+                {
+                    "slug": slug.strip().lower(),
+                    "exclude_id": exclude_product_id,
+                },
+            )
+        )
+
+    # ========================================================
+    # Lock existing variants
+    # ========================================================
+
+    def get_variants_for_update(
+        self,
+        product_id: int,
+    ) -> dict[int, dict]:
+        """Khóa và đọc các biến thể hiện có của sản phẩm."""
+
+        stmt = text(
+            """
+            SELECT
+                variant_id,
+                product_id,
+                sku,
+                color,
+                size,
+                price,
+                cost_price,
+                is_active
+            FROM product_variants
+            WHERE product_id = :product_id
+            ORDER BY variant_id
+            FOR UPDATE
+            """
+        )
+
+        rows = self.db.execute(
+            stmt,
+            {"product_id": product_id},
+        ).mappings().all()
+
+        return {
+            row["variant_id"]: dict(row)
+            for row in rows
+        }
+
+    # ========================================================
+    # Find existing SKUs
+    # ========================================================
+
+    def find_existing_skus(
+        self,
+        skus: list[str],
+    ) -> list[dict]:
+        """Tìm SKU đã tồn tại, bao gồm biến thể đã ẩn."""
+
+        if not skus:
+            return []
+
+        stmt = text(
+            """
+            SELECT
+                variant_id,
+                product_id,
+                sku,
+                UPPER(TRIM(sku) COLLATE "C") AS normalized_sku
+            FROM product_variants
+            WHERE UPPER(TRIM(sku) COLLATE "C")
+                = ANY(CAST(:skus AS text[]))
+            ORDER BY variant_id
+            """
+        )
+
+        rows = self.db.execute(
+            stmt,
+            {"skus": skus},
+        ).mappings().all()
+
+        return [dict(row) for row in rows]
+
+    # ========================================================
+    # Check variant transaction history
+    # ========================================================
+
+    def get_referenced_variant_ids(
+        self,
+        variant_ids: list[int],
+    ) -> set[int]:
+        """
+        Kiểm tra biến thể đã phát sinh dữ liệu nghiệp vụ.
+
+        Chỉ đọc dữ liệu giao dịch liên quan.
+        """
+
+        if not variant_ids:
+            return set()
+
+        stmt = text(
+            """
+            SELECT variant_id
+            FROM purchase_order_items
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM purchase_receipt_items
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM inventory_levels
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM stock_movements
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM stock_transfer_items
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM inventory_adjustment_items
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM order_items
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+
+            UNION
+
+            SELECT variant_id
+            FROM return_items
+            WHERE variant_id = ANY(CAST(:ids AS integer[]))
+            """
+        )
+
+        return set(
+            self.db.scalars(
+                stmt,
+                {"ids": sorted(variant_ids)},
+            )
+        )
+
+    # ========================================================
+    # Read active variant combinations
+    # ========================================================
+
+    def get_active_variant_options(
+        self,
+        product_id: int,
+    ) -> list[dict]:
+        """Đọc tổ hợp biến thể đang hoạt động sau khi lưu."""
+
+        stmt = text(
+            """
+            SELECT
+                variant_id,
+                color,
+                size
+            FROM product_variants
+            WHERE product_id = :product_id
+              AND is_active IS TRUE
+            ORDER BY variant_id
+            """
+        )
+
+        rows = self.db.execute(
+            stmt,
+            {"product_id": product_id},
+        ).mappings().all()
+
+        return [dict(row) for row in rows]

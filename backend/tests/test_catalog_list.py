@@ -13,7 +13,10 @@ from sqlalchemy.orm import Session
 
 from app.models import Category, Product, ProductImage, ProductVariant
 from app.repositories.catalog_repository import CatalogRepository
-from app.schemas.catalog_schema import ProductPage
+from app.schemas.catalog_schema import (
+    ProductPage,
+    PublicProductPage,
+)
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -175,7 +178,14 @@ class CatalogPostgresTests(unittest.TestCase):
         cls.repo = CatalogRepository(db)
         cls.repo.recalculate_base_price(2)
 
-    def products(self, *, admin=False, page=1, q=None, sort="newest"):
+    def products(
+        self,
+        *,
+        admin=False,
+        page=1,
+        q=None,
+        sort="newest",
+    ):
         result = self.repo.products(
             admin=admin,
             page=page,
@@ -184,7 +194,11 @@ class CatalogPostgresTests(unittest.TestCase):
             q=q,
             sort=sort,
         )
-        return ProductPage.model_validate(result)
+
+        if admin:
+            return ProductPage.model_validate(result)
+
+        return PublicProductPage.model_validate(result)
 
     def test_admin_product_status_filter(self):
         """Admin lọc trạng thái trước khi phân trang."""
@@ -348,24 +362,59 @@ class CatalogPostgresTests(unittest.TestCase):
                 )
 
     def test_hidden_price(self):
-        """Kiểm tra giá hiển thị khi biến thể rẻ nhất bị ẩn."""
-        public = self.products(q="SKU-2").items[0]
+        """Public không hiển thị giá của biến thể đã ẩn."""
 
-        self.assertEqual(public.base_price, 50)
+        public = self.products(
+            q="SKU-2"
+        ).items[0]
+
+        self.assertEqual(public.base_price, 300)
         self.assertEqual(public.display_price, 300)
 
+        public_detail = self.repo.detail(
+            2,
+            admin=False,
+        )
+
         self.assertEqual(
-            self.repo.detail(2, admin=False)["display_price"],
+            public_detail["base_price"],
             300,
         )
 
         self.assertEqual(
-            self.repo.detail(2, admin=True)["display_price"],
+            public_detail["display_price"],
+            300,
+        )
+
+        admin_detail = self.repo.detail(
+            2,
+            admin=True,
+        )
+
+        self.assertEqual(
+            admin_detail["base_price"],
             50,
         )
 
-        admin = self.products(admin=True, sort="price_asc")
-        self.assertEqual(admin.items[0].product_id, 2)
+        self.assertEqual(
+            admin_detail["display_price"],
+            50,
+        )
+
+        admin = self.products(
+            admin=True,
+            sort="price_asc",
+        )
+
+        self.assertEqual(
+            admin.items[0].product_id,
+            2,
+        )
+
+        self.assertEqual(
+            admin.items[0].base_price,
+            50,
+        )
 
     def test_no_active_price(self):
         """Kiểm tra sản phẩm không còn biến thể hoạt động."""
@@ -383,6 +432,7 @@ class CatalogPostgresTests(unittest.TestCase):
             self.assertEqual(result.total, 3)
             self.assertEqual(result.items[0].product_id, 2)
             self.assertIsNone(result.items[0].display_price)
+            self.assertIsNone(result.items[0].base_price)
 
 
 if __name__ == "__main__":
