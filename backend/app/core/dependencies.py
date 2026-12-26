@@ -85,21 +85,41 @@ def require_branch_access(
         )
     ),
 ) -> User:
-    """Kiểm tra quyền truy cập chi nhánh của quản trị viên hoặc nhân viên được phân công."""
+    """Kiểm tra quyền truy cập chi nhánh theo phân công."""
 
-    user_roles = {user_role.role.role_name for user_role in current_user.user_roles}
+    user_roles = {
+        assignment.role.role_name
+        for assignment in current_user.user_roles
+    }
 
-    # ADMIN được truy cập tất cả chi nhánh
+    # ADMIN được phép truy cập toàn bộ chi nhánh.
     if "ADMIN" in user_roles:
         return current_user
 
-    # Nhân viên chỉ được truy cập chi nhánh được phân công
-    allowed_branch_ids = {access.branch_id for access in current_user.branch_accesses}
+    # Nhân viên phải có đúng một vai trò.
+    if len(user_roles) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Phân quyền nhân viên không hợp lệ",
+        )
 
+    # Nhân viên phải được phân công đúng một chi nhánh.
+    allowed_branch_ids = {
+        access.branch_id
+        for access in current_user.branch_accesses
+    }
+
+    if len(allowed_branch_ids) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Phân công chi nhánh không hợp lệ",
+        )
+
+    # Chỉ cho phép truy cập chi nhánh được phân công.
     if branch_id not in allowed_branch_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Ban khong co quyen truy cap chi nhanh nay",
+            detail="Bạn không có quyền truy cập chi nhánh này",
         )
 
     return current_user
