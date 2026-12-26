@@ -1,0 +1,22 @@
+Seq Scan on stock_movements  (cost=0.00..2735.00 rows=1 width=66) (actual time=0.101..8.697 rows=1.00 loops=1)
+  Filter: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Rows Removed by Filter: 99999
+  Buffers: shared hit=1235
+Planning:
+  Buffers: shared hit=133
+Planning Time: 2.193 ms
+Execution Time: 8.764 ms
+Limit  (cost=442.36..442.44 rows=30 width=12) (actual time=1.888..1.891 rows=30.00 loops=1)
+  Buffers: shared hit=252
+  ->  Sort  (cost=442.36..443.11 rows=300 width=12) (actual time=1.885..1.887 rows=30.00 loops=1)
+        Sort Key: created_at, order_id
+        Sort Method: top-N heapsort  Memory: 26kB
+        Buffers: shared hit=252
+        ->  Seq Scan on orders  (cost=0.00..433.50 rows=300 width=12) (actual time=0.018..1.834 rows=300.00 loops=1)
+              Filter: ((order_status)::text <> ALL ('{COMPLETED,CANCELLED}'::text[]))
+              Rows Removed by Filter: 14700
+              Buffers: shared hit=246
+Planning:
+  Buffers: shared hit=148
+Planning Time: 3.341 ms
+Execution Time: 1.909 ms

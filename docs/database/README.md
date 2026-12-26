@@ -247,6 +247,10 @@ Các revision tạo thành một chuỗi duy nhất:
 | `011` | Sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` |
 | `012` | Khóa toàn vẹn dữ liệu bằng `CHECK`, chuẩn hóa `ON DELETE` và trigger `updated_at` |
 | `013` | Bổ sung partial unique index `uq_customer_addresses_one_default_per_user` (mỗi user tối đa 1 địa chỉ mặc định) |
+| `014` | Kiểm tra giá gốc theo biến thể khi commit |
+| `015` | Index tham chiếu biến động và đơn mở |
+| `016` | Đơn nhập nháp và công thức thành tiền |
+| `017` | Hợp nhất revision 015 và 016, không sửa dữ liệu |
 
 `customer_addresses` chỉ được tạo ở revision `002`; các revision `003` trở đi không tạo lại bảng này. Revision `004` là điểm bắt đầu phần catalog, phụ thuộc Auth/RBAC tại `003`.
 Revision `003` bỏ index `customer_addresses.user_id`; revision `010` khôi phục index phục vụ truy vấn theo khách hàng. Metadata dùng naming convention tương thích tên mặc định PostgreSQL cho PK, UNIQUE, CHECK (giữ tên constraint đã khai báo), FK và index, để autogenerate render thao tác drop/recreate có tên.
@@ -462,3 +466,20 @@ HAVING COUNT(*) > 1;
 
 ---
 
+
+## Procurement v2 (017)
+
+Revision 017 hợp nhất hai đường 013 → 014 → 015 và 013 → 016. Từ 015 hoặc 016, Alembic áp dụng các revision còn thiếu rồi ghi 017. Không stamp. ERD giữ nguyên quan hệ, DBML cập nhật CHECK. PO hiện hữu giữ nguyên trạng thái, API tạo DRAFT tường minh. line_total phải bằng ordered_qty nhân unit_cost. Downgrade sẽ bị chặn nếu còn nháp.
+
+Từ backend, chọn cùng DB cho libpq và Alembic. DB mới chạy python -m alembic upgrade head. Với DB từ 012 đến 016, dừng ghi, kiểm python -m alembic current, sao lưu pg_dump -Fc, thử restore vào DB trắng, chạy psql -X -v ON_ERROR_STOP=1 -f scripts/preflight_procurement.sql. Dừng nếu dữ liệu lệch. Nâng cấp trong cửa sổ bảo trì, chạy python -m alembic check và đối chiếu số PO, tổng tiền, số dòng, tổng tồn và sổ kho với bản sao.
+
+~~~mermaid
+stateDiagram-v2
+    [*] --> DRAFT
+    DRAFT --> PENDING_RECEIPT
+    DRAFT --> CANCELLED
+    PENDING_RECEIPT --> CANCELLED
+    PENDING_RECEIPT --> PARTIALLY_RECEIVED
+    PARTIALLY_RECEIVED --> COMPLETED
+    PENDING_RECEIPT --> COMPLETED
+~~~

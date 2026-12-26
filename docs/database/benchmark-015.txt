@@ -1,0 +1,18 @@
+Index Scan using ix_movement_reference on stock_movements  (cost=0.42..8.44 rows=1 width=66) (actual time=0.032..0.032 rows=1.00 loops=1)
+  Index Cond: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Index Searches: 1
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=159
+Planning Time: 3.755 ms
+Execution Time: 0.104 ms
+Limit  (cost=0.27..2.32 rows=30 width=12) (actual time=0.243..0.255 rows=30.00 loops=1)
+  Buffers: shared hit=3
+  ->  Index Only Scan using ix_open_orders_time on orders  (cost=0.27..20.77 rows=300 width=12) (actual time=0.241..0.247 rows=30.00 loops=1)
+        Heap Fetches: 0
+        Index Searches: 1
+        Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=164
+Planning Time: 3.261 ms
+Execution Time: 0.281 ms

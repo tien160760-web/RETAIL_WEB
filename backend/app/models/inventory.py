@@ -72,7 +72,7 @@ class PurchaseOrder(Base, TimestampMixin):
         Index("ix_purchase_orders_branch_id", "branch_id"),
         CheckConstraint("total_amount >= 0", name="chk_purchase_orders_total_non_negative"),
         CheckConstraint(
-            "status IN ('PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED')",
+            "status IN ('DRAFT', 'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED')",
             name="chk_purchase_orders_status_valid",
         ),
     )
@@ -114,7 +114,7 @@ class PurchaseOrderItem(Base):
             name="chk_po_items_qty_valid",
         ),
         CheckConstraint(
-            "unit_cost > 0 AND line_total >= 0", name="chk_po_items_cost_valid"
+            "unit_cost > 0 AND line_total = ordered_qty * unit_cost", name="chk_po_items_cost_valid"
         ),
     )
 
@@ -332,6 +332,7 @@ class StockMovement(Base):
             "variant_id",
             text("created_at DESC"),
         ),
+        Index("ix_movement_reference", "reference_type", "reference_id"),
         Index("ix_stock_movements_variant_id", "variant_id"),
         CheckConstraint(
             "qty_change <> 0 AND balance_after >= 0",

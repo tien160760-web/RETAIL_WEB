@@ -153,6 +153,8 @@ class Order(Base, TimestampMixin):
             "order_status",
             text("created_at DESC"),
         ),
+        Index("ix_open_orders_time", "created_at", "order_id",
+              postgresql_where=text("order_status NOT IN ('COMPLETED', 'CANCELLED')")),
         Index(
             "idx_orders_customer_created",
             "customer_user_id",

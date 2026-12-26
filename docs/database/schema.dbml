@@ -201,7 +201,7 @@ Table purchase_orders {
   created_by integer [ref: > users.user_id, not null, note: 'UC08: Quan ly chi nhanh lap don']
   expected_delivery_date date [note: 'UC08: Ngay du kien giao']
   total_amount decimal(15,2) [not null, default: 0]
-  status varchar(30) [not null, default: 'PENDING_RECEIPT', note: 'PENDING_RECEIPT, PARTIALLY_RECEIVED, COMPLETED, CANCELLED']
+  status varchar(30) [not null, default: 'PENDING_RECEIPT', note: 'DRAFT, PENDING_RECEIPT, PARTIALLY_RECEIVED, COMPLETED, CANCELLED']
   note text
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -213,7 +213,7 @@ Table purchase_orders {
 
   checks {
     `total_amount >= 0` [name: 'chk_purchase_orders_total_non_negative']
-    `status IN ('PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED')` [name: 'chk_purchase_orders_status_valid']
+    `status IN ('DRAFT', 'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED')` [name: 'chk_purchase_orders_status_valid']
   }
 }
 
@@ -232,7 +232,7 @@ Table purchase_order_items {
 
   checks {
     `ordered_qty > 0 AND received_qty >= 0 AND received_qty <= ordered_qty` [name: 'chk_po_items_qty_valid']
-    `unit_cost > 0 AND line_total >= 0` [name: 'chk_po_items_cost_valid']
+    `unit_cost > 0 AND line_total = ordered_qty * unit_cost` [name: 'chk_po_items_cost_valid']
   }
 }
 
