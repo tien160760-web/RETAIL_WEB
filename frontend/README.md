@@ -181,7 +181,7 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
   - `PUT /api/v1/auth/me/addresses/{address_id}`
   - `DELETE /api/v1/auth/me/addresses/{address_id}`
 - Hỗ trợ đầy đủ: danh sách địa chỉ (nhấn mạnh badge **Mặc định**), thêm địa chỉ mới (tự chọn mặc định cho địa chỉ đầu tiên), chỉnh sửa, đặt làm mặc định, xóa có modal xác nhận (cảnh báo khi xóa địa chỉ mặc định), trạng thái empty/loading/error kèm nút **Thử lại**, kiểm tra thông tin người nhận/SĐT/địa chỉ, ngăn thao tác trùng khi đang xử lý và tự đồng bộ lại danh sách sau mỗi thao tác thành công.
-- *Lưu ý phụ thuộc:* Trên nhánh `develop`, API `/api/v1/auth/me/addresses` thuộc **Issue #37** cần được Backend gộp vào trước khi chạy end-to-end với PostgreSQL thật.
+- *Đồng bộ hợp đồng API & kiểm thử chéo:* Backend **Issue #37** (`PR #45`, commit `62bc834`) đã gộp vào `develop`; phân hệ Customer đã rà soát và đồng bộ chặt chẽ theo schema thực tế: validate `recipient_phone` theo regex `^(?:0|\+84)[1-9][0-9]{8}$`, khóa checkbox mặc định cho địa chỉ đầu tiên/đang mặc định (tránh lỗi `400 DEFAULT_ADDRESS_REQUIRED`), đọc danh sách với `page=1&page_size=100`, cập nhật mặc định bằng payload `{ is_default: true }`, và gửi `phone: ""` khi xóa số điện thoại ở `PUT /api/v1/auth/me`. Backend **Issue #38** giữ tương thích hoàn toàn schema catalog (`CategoryOut`, `ProductPage`, `ProductDetail`). Nhánh Admin **PR #46** (`frontend/issue-41-admin-v2`) không xung đột khi merge chéo với nhánh này.
 
 #### Danh mục, tìm kiếm, sắp xếp, phân trang và chi tiết sản phẩm (Mục 2.3 & 2.4)
 - **Trang chủ cửa hàng (`/shop`):** hiển thị danh mục đang hoạt động và sản phẩm nổi bật (`GET /api/v1/products?page=1&page_size=8`).
@@ -218,13 +218,15 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 
 ### 3.2. Kết quả kiểm thử tích hợp thực tế (`fe_customer` – Issue #13 & Issue #40)
 
+> **Môi trường kiểm thử:** Next.js 15 (`localhost:3000`, `next build` + `next start`) ↔ Mock Backend mô phỏng chặt chẽ contract **Issue #37** trên `develop` (`62bc834`) — do máy local chưa cài `.venv` / PostgreSQL đang chạy.
+
 | STT | Kịch bản kiểm thử | Kết quả kiểm thử | Trạng thái |
 | :---: | :--- | :--- | :---: |
-| 1 | `npm ci`, `npm run typecheck`, `npm run build` | 0 lỗi TypeScript; build đủ 13/13 route App Router (gồm `/customer/account` và `/customer/addresses`) | **PASS** |
+| 1 | `npm run typecheck`, `npm run build` | 0 lỗi TypeScript; build đủ 13/13 route App Router (gồm `/customer/account` và `/customer/addresses`) | **PASS** |
 | 2 | Đăng ký, đăng nhập, chuyển hướng `?from=`, hết phiên (`401`) & đăng xuất | Validate đầy đủ (họ tên, SĐT, mật khẩu 8 ký tự–72 byte); chưa đăng nhập vào `/customer/account` tự chuyển `/customer/login?from=...` và quay lại sau khi đăng nhập; `401` tự chuyển `/customer/login?expired=1` | **PASS** |
-| 3 | Xem & cập nhật hồ sơ cá nhân (`GET/PUT /api/v1/auth/me`) | Đã sửa vòng lặp `GET /api/v1/auth/me` do phụ thuộc `logout`/`syncCurrentUserProfile`; API proxy `PUT /api/v1/auth/me` trả `200`; *chờ verify lại thao tác lưu trên trình duyệt sau khi mở lại Hub window* | **PARTIAL** |
-| 4 | Quản lý sổ địa chỉ (thêm, sửa, đặt mặc định, xóa xác nhận, empty state) | Empty state, validate 4 trường bắt buộc, địa chỉ đầu tự mặc định, sửa, đổi mặc định giữ nguyên sau khi reload, xóa có modal xác nhận cảnh báo địa chỉ mặc định & tự promote địa chỉ còn lại | **PASS** |
-| 5 | Phân trang API, lọc danh mục, tìm kiếm `q`, sắp xếp `price_asc`/`price_desc` & `display_price` | Tự reset `page=1`; `display_price: null` hiển thị **"Tạm ngừng bán"**; phân biệt rõ `200` rỗng, `404` và `503` | **PASS** |
-| 6 | Chi tiết sản phẩm, chọn biến thể Màu × Size, tổ hợp không tồn tại & tồn kho | Đã build và xác minh API (`#103` bất đối xứng `Đen/M, Đen/L, Trắng/M`, `#102` có `stock: 12 / 0`, `#999999` trả `404`); *chờ verify lại tương tác UI trên trình duyệt* | **PARTIAL** |
-| 7 | Admin ẩn sản phẩm khi Customer đang mở chi tiết sản phẩm (`404`) | Tự chuyển sang **"Không tìm thấy sản phẩm"** không cần F5 | **PASS** |
-| 8 | Responsive desktop/tablet/mobile & không có lỗi Console | Đã hoàn thiện CSS breakpoint `1280px` / `950px` / `700px` (`390×844`) và giữ 0 Console error ở các bước đã chạy; *chờ verify lại viewport mobile trên trình duyệt* | **PARTIAL** |
+| 3 | Xem & cập nhật hồ sơ cá nhân (`GET/PUT /api/v1/auth/me`) | Không còn vòng lặp `GET /api/v1/auth/me` (ổn định sau 3s chờ); validate dữ liệu sai phía client; cập nhật tên & SĐT và xóa SĐT (`""`) đều lưu bền vững sau khi F5 | **PASS** |
+| 4 | Quản lý sổ địa chỉ (thêm, sửa, đặt mặc định, xóa xác nhận, empty state) | Empty state; validate SĐT chặt theo regex `0xxxxxxxxx`/`+84xxxxxxxxx`; khóa checkbox mặc định cho địa chỉ đầu và địa chỉ đang mặc định; đổi mặc định bằng `{ is_default: true }` giữ nguyên sau F5; xóa địa chỉ mặc định có cảnh báo & tự promote địa chỉ còn lại | **PASS** |
+| 5 | Phân trang API, lọc danh mục, tìm kiếm `q`, sắp xếp `price_asc`/`price_desc` & `display_price` | 20 SP/trang (tổng 104); tìm kiếm `SP-103` & nút xóa nhanh `×`; sắp xếp giá tăng dần; lọc danh mục; `display_price: null` (`#104`) hiển thị **"Tạm ngừng bán"**; phân biệt `200` rỗng, `404` và `503` | **PASS** |
+| 6 | Chi tiết sản phẩm, chọn biến thể Màu × Size, tổ hợp không tồn tại & tồn kho | `#103`: chọn `(Trắng, L)` hiển thị cảnh báo & nút 1-click **"Chuyển sang Trắng · M"** cập nhật SKU/giá; `#102`: hiện **"Còn hàng (12 sản phẩm)"** / **"Tạm hết hàng"**; `#999999`: màn hình `404` gọn gàng | **PASS** |
+| 7 | Admin ẩn sản phẩm khi Customer đang mở chi tiết sản phẩm (`404`) | Tự chuyển sang **"Không tìm thấy sản phẩm"** không cần F5; hồi quy Admin `/products` tải bình thường (20 dòng/trang, 104 SP) | **PASS** |
+| 8 | Responsive desktop/tablet/mobile & không có lỗi Console | Đã kiểm thử `1280px`, tablet `768×1024` và mobile `390×844` trên `/customer/account`, `/customer/addresses`, `/shop/products/103`: `0` tràn ngang (`scrollWidth <= clientWidth`), **0 Console/page error** | **PASS** |

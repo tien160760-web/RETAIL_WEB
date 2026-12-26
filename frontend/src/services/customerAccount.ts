@@ -71,6 +71,19 @@ export function isUnauthorizedError(error: unknown): boolean {
   return error instanceof CustomerApiError && error.status === 401;
 }
 
+export const ADDRESS_PHONE_REGEX = /^(?:0|\+84)[1-9][0-9]{8}$/;
+
+export function validateAddressRecipientPhone(raw: string): string | null {
+  const clean = raw.trim();
+  if (!clean) {
+    return 'Vui lòng nhập số điện thoại người nhận.';
+  }
+  if (!ADDRESS_PHONE_REGEX.test(clean)) {
+    return 'Số điện thoại cần đúng định dạng 0xxxxxxxxx (10 số) hoặc +84xxxxxxxxx (VD: 0901234567).';
+  }
+  return null;
+}
+
 export function validateVietnamesePhone(
   raw: string,
   required: boolean
@@ -133,7 +146,7 @@ export function validateCustomerAddress(
     errors.recipientName = 'Tên người nhận tối đa 100 ký tự.';
   }
 
-  const phoneErr = validateVietnamesePhone(payload.recipientPhone, true);
+  const phoneErr = validateAddressRecipientPhone(payload.recipientPhone);
   if (phoneErr) {
     errors.recipientPhone = phoneErr;
   }
@@ -247,7 +260,7 @@ export async function updateCustomerProfile(payload: {
       cache: 'no-store',
       body: JSON.stringify({
         full_name: payload.fullName.trim(),
-        phone: payload.phone ? payload.phone.trim() : null,
+        phone: payload.phone ? payload.phone.trim() : '',
       }),
     },
     true
@@ -266,7 +279,7 @@ export async function updateCustomerProfile(payload: {
 
 export async function fetchCustomerAddresses(): Promise<CustomerAddress[]> {
   const response = await apiRequest<unknown>(
-    '/auth/me/addresses',
+    '/auth/me/addresses?page=1&page_size=100',
     { cache: 'no-store' },
     true
   );
@@ -346,6 +359,38 @@ export async function updateCustomerAddress(
       500,
       'INVALID_ADDRESS_RESPONSE',
       'Phản hồi cập nhật địa chỉ từ Backend không hợp lệ.'
+    );
+  }
+  return updated;
+}
+
+export async function setDefaultCustomerAddress(
+  addressId: string
+): Promise<CustomerAddress> {
+  const response = await apiRequest<unknown>(
+    `/auth/me/addresses/${encodeURIComponent(addressId)}`,
+    {
+      method: 'PUT',
+      cache: 'no-store',
+      body: JSON.stringify({ is_default: true }),
+    },
+    true
+  );
+
+  if (!response.ok) {
+    throw new CustomerApiError(
+      response.status,
+      response.error.code,
+      response.error.message
+    );
+  }
+
+  const updated = normalizeCustomerAddress(response.data);
+  if (!updated) {
+    throw new CustomerApiError(
+      500,
+      'INVALID_ADDRESS_RESPONSE',
+      'Phản hồi đặt địa chỉ mặc định từ Backend không hợp lệ.'
     );
   }
   return updated;

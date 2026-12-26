@@ -22,6 +22,7 @@ import {
   fetchCustomerAddresses,
   formatFullAddress,
   isUnauthorizedError,
+  setDefaultCustomerAddress,
   updateCustomerAddress,
   validateCustomerAddress,
 } from '../../services/customerAccount';
@@ -161,15 +162,7 @@ function AddressesContent({
     setBannerError('');
     setSettingDefaultId(address.id);
     try {
-      await updateCustomerAddress(address.id, {
-        recipientName: address.recipientName,
-        recipientPhone: address.recipientPhone,
-        addressLine: address.addressLine,
-        ward: address.ward,
-        district: address.district,
-        city: address.city,
-        isDefault: true,
-      });
+      await setDefaultCustomerAddress(address.id);
       await loadAddresses();
       setBannerSuccess(`Đã đặt địa chỉ của "${address.recipientName}" làm mặc định.`);
     } catch (err: unknown) {
@@ -206,6 +199,10 @@ function AddressesContent({
       setIsDeleting(false);
     }
   }
+
+  const isDefaultLocked =
+    Boolean(editingAddress?.isDefault) ||
+    (!editingAddress && addresses.length === 0);
 
   return (
     <div className="customer-account-card">
@@ -405,13 +402,13 @@ function AddressesContent({
                     <input
                       id="addr-recipient-phone"
                       type="tel"
-                      maxLength={20}
+                      maxLength={12}
                       value={form.recipientPhone}
                       onChange={(event) => {
                         setForm((prev) => ({ ...prev, recipientPhone: event.target.value }));
                         setFieldErrors((prev) => ({ ...prev, recipientPhone: '' }));
                       }}
-                      placeholder="09xxxxxxxx"
+                      placeholder="0901234567 hoặc +84901234567"
                     />
                   </div>
                   {fieldErrors.recipientPhone && (
@@ -505,16 +502,29 @@ function AddressesContent({
                 )}
               </div>
 
-              <label className="customer-checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={form.isDefault}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, isDefault: event.target.checked }))
-                  }
-                />
-                <span>Đặt làm địa chỉ nhận hàng mặc định</span>
-              </label>
+              <div className="customer-field">
+                <label className="customer-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={form.isDefault || isDefaultLocked}
+                    disabled={isDefaultLocked}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, isDefault: event.target.checked }))
+                    }
+                  />
+                  <span>Đặt làm địa chỉ nhận hàng mặc định</span>
+                </label>
+                {editingAddress?.isDefault && (
+                  <small className="customer-field-hint">
+                    Đây đang là địa chỉ mặc định. Để đổi mặc định, hãy chọn &quot;Đặt làm mặc định&quot; ở một địa chỉ khác.
+                  </small>
+                )}
+                {!editingAddress && addresses.length === 0 && (
+                  <small className="customer-field-hint">
+                    Địa chỉ đầu tiên sẽ tự động được đặt làm mặc định.
+                  </small>
+                )}
+              </div>
 
               <div className="customer-modal-actions">
                 <button
