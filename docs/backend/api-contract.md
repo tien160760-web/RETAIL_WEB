@@ -364,6 +364,54 @@ Ví dụ cách tính độ dài mật khẩu:
 - Khi nhận `422 VALIDATION_ERROR`, đọc thông tin lỗi trong `error.details` để hiển thị thông báo phù hợp với từng trường dữ liệu.
 - Phân biệt lỗi `401` khi đăng nhập sai thông tin với lỗi `401` do token hết hạn khi gọi API cần xác thực.
 
+## V2 · UC07–UC10
+
+Tiền tố /api/v1. Dùng Bearer, JSON snake_case, ngày YYYY-MM-DD, thời điểm có múi giờ, tiền dạng chuỗi thập phân. GET danh sách nhận q, page từ 1, page_size 1–100 (mặc định 20), trả {"items":[],"page":1,"page_size":20,"total":0}. Chi tiết và thao tác ghi trả đối tượng trực tiếp. POST tạo NCC và PO trả 201, nhận hàng kể cả retry trả 200.
+
+UC07 có 4 thao tác, UC08 có 6, UC09 có 2 và tra cứu kho có 3. Admin có thể xem thêm chi tiết phiếu theo receipt_id.
+
+| Method | Path | Quyền và tham số |
+|---|---|---|
+| GET | /suppliers | SUPPLIER_MANAGE hoặc PO_CREATE hoặc PO_RECEIVE, is_active, q theo mã/tên/điện thoại |
+| GET | /suppliers/{supplier_id} | Như danh sách, NCC dùng chung |
+| POST | /suppliers | SUPPLIER_MANAGE, supplier_code, supplier_name, phone, tùy chọn email, contact_name, address, is_active |
+| PATCH | /suppliers/{supplier_id} | SUPPLIER_MANAGE, cập nhật từng trường kể cả is_active, giữ lịch sử |
+| GET | /purchase-orders | PO_CREATE hoặc PO_RECEIVE, branch_id, supplier_id, status, q |
+| GET | /purchase-orders/{po_id} | Như danh sách, kèm items |
+| POST | /purchase-orders | PO_CREATE, supplier_id, branch_id, items, tùy chọn expected_delivery_date, note |
+| PATCH | /purchase-orders/{po_id} | PO_CREATE, chỉ DRAFT. items thay toàn bộ nếu truyền |
+| POST | /purchase-orders/{po_id}/confirm | PO_CREATE, DRAFT → PENDING_RECEIPT |
+| POST | /purchase-orders/{po_id}/cancel | PO_CREATE, DRAFT hoặc PENDING_RECEIPT chưa nhận → CANCELLED, reason tùy chọn |
+| POST | /purchase-orders/{po_id}/receipts | PO_RECEIVE, Idempotency-Key UUID, items và note |
+| GET | /purchase-receipts | PO_CREATE hoặc PO_RECEIVE, branch_id, po_id, q |
+| GET | /purchase-receipts/{receipt_id} | Quyền đọc phiếu, mở rộng cho Admin |
+| GET | /inventory | INVENTORY_VIEW, branch_id, product_id, variant_id, stock_status (out_of_stock ≤ 0, low_stock dương đến reorder_level, in_stock trên ngưỡng) |
+| GET | /inventory/variants/{variant_id} | INVENTORY_VIEW, tổng và branches trong phạm vi được cấp |
+| GET | /inventory/movements | INVENTORY_VIEW, branch_id, variant_id, movement_type, date_from và date_to bao gồm cả ngày theo giờ Việt Nam |
+
+ADMIN có quyền tương ứng xem mọi chi nhánh hoạt động. Người khác cần user_branch_access kể cả khi không lọc. Backend lấy nhân viên từ phiên xác thực. 401 chưa xác thực, 403 thiếu quyền, 404 không tìm thấy, 409 trùng mã, trạng thái hoặc lượng xung đột, 422 dữ liệu sai, 400 lỗi quy tắc nghiệp vụ.
+
+Ví dụ tạo PO và các trường chính trả về
+
+~~~json
+{"branch_id":2,"supplier_id":1,"items":[{"variant_id":1,"ordered_qty":3,"unit_cost":"10.50"}]}
+~~~
+~~~json
+{"po_id":7,"status":"DRAFT","total_amount":"31.50","items":[{"po_item_id":12,"variant_id":1,"ordered_qty":3,"received_qty":0,"unit_cost":"10.50","line_total":"31.50"}]}
+~~~
+
+Sau confirm, gửi POST /purchase-orders/7/receipts với Idempotency-Key do client tạo một lần mỗi đợt. Giữ nguyên UUID khi mất phản hồi. Cùng PO, người nhận, dòng, số lượng và ghi chú trả lại cùng receipt_id kể cả khi đã hoàn tất. Đổi nội dung cùng khóa trả 409. Đợt thực nhận mới dùng UUID mới. Nhận thiếu chuyển PARTIALLY_RECEIVED, đủ mọi dòng chuyển COMPLETED.
+
+~~~json
+{"note":"Đợt 1","items":[{"po_item_id":12,"variant_id":1,"received_qty":2}]}
+~~~
+
+### Tra cứu chi nhánh dùng chung cho Admin
+
+GET /api/v1/procurement/branches trả Page với branch_id, branch_code, branch_name và is_active. Chỉ trả chi nhánh hoạt động thuộc phạm vi PO_CREATE, PO_RECEIVE hoặc INVENTORY_VIEW. Nhận q, page và page_size. Đây là tra cứu phụ trợ cho bộ chọn chi nhánh của #41, nằm ngoài bảng 16 thao tác bên trên. GET /api/v1/branches dành riêng cho quản lý chi nhánh (#38).
+
+Bên gọi cần giữ Idempotency-Key theo người dùng và PO khi thử lại. Sau lỗi mạng gửi lại trong cùng tab với cùng nội dung. Sau khi nhận kết quả thành công, client bỏ khóa. Khi xung đột, đối chiếu lịch sử và số lượng còn lại trước khi lập đợt mới. Nếu đã đóng tab hoặc đổi thiết bị cũng phải kiểm tra lịch sử trước khi nhập lại.
+
 ## 8. Quản lý địa chỉ nhận hàng của khách hàng (UC03)
 
 Yêu cầu đăng nhập với vai trò `CUSTOMER`.
