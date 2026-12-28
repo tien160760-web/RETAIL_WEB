@@ -9,3 +9,12 @@ Luồng thanh toán khi tích hợp phải khóa cùng dòng đơn và kiểm tr
 `receive_transfer` ghi TRANSFER_IN theo thực nhận tại đích, nhận thiếu cần lý do.
 Dùng RETAIL_TEST_DATABASE_URL riêng và chạy
 `python -m pytest tests/test_checkout.py tests/test_transfers.py`.
+
+Mỗi thao tác khóa chia sẻ hai chi nhánh theo ID đến khi commit. Nếu đích
+ngừng hoạt động, không xuất hoặc nhận tại đích. Gọi
+`cancel_for_inactive_target(db, actor, transfer_id)` với TRANSFER_APPROVE
+ở nguồn để hủy PENDING và nhả giữ. Với IN_TRANSIT chỉ gọi sau khi kiểm đếm
+đủ hàng trả về nguồn, truyền thêm `returned={variant_id: số_lượng_thực_nhận}`.
+Cần thêm TRANSFER_RECEIVE ở nguồn. Ghi TRANSFER_IN ở nguồn và CANCELLED,
+không ghi nhận hàng tại đích. Nếu thiếu hàng, kích hoạt lại đích để xử lý
+theo luồng nhận lệch. Việc tắt chi nhánh không tự động dịch chuyển tồn.
