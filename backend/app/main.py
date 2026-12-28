@@ -4,8 +4,10 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.endpoints.auth import router as auth_router
-
+from app.api.v1.endpoints.addresses import router as address_router
+from app.api.v1.endpoints.staff import router as staff_router
 from app.api.v1.endpoints import catalog
+from app.api.v1.endpoints.branches import router as branch_router
 from app.core.exceptions import AppException
 from app.core.exception_handlers import (
     app_exception_handler,
@@ -58,6 +60,24 @@ app.add_exception_handler(
 # Đăng ký Authentication Router
 app.include_router(
     auth_router,
+    prefix="/api/v1"
+)
+
+# Đăng ký Customer Address Router
+app.include_router(
+    address_router,
+    prefix="/api/v1"
+)
+
+# Đăng ký Staff Management Router
+app.include_router(
+    staff_router,
+    prefix="/api/v1"
+)
+
+# Đăng ký Branch Management Router
+app.include_router(
+    branch_router,
     prefix="/api/v1"
 )
 
