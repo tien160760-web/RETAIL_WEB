@@ -173,14 +173,18 @@ export function SuppliersManagementPage() {
       errors.supplierName = 'Vui lòng nhập tên nhà cung cấp.';
     }
     const phone = formState.phone.trim();
+    const digitCount = (phone.match(/\d/g) ?? []).length;
     if (!phone) {
       errors.phone = 'Vui lòng nhập số điện thoại liên hệ.';
-    } else if (!/^[0-9+\-\s()]{8,20}$/.test(phone)) {
-      errors.phone = 'Số điện thoại không đúng định dạng (8–20 chữ số).';
+    } else if (!/^[0-9+() -]{8,20}$/.test(phone) || digitCount < 8) {
+      errors.phone = 'Số điện thoại không đúng định dạng (cần ít nhất 8 chữ số, tối đa 20 ký tự).';
     }
     const email = formState.email.trim();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       errors.email = 'Địa chỉ email không hợp lệ.';
+    }
+    if (formState.address.trim().length > 255) {
+      errors.address = 'Địa chỉ không được vượt quá 255 ký tự.';
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -749,13 +753,16 @@ export function SuppliersManagementPage() {
             </label>
             <textarea
               rows={2}
+              maxLength={255}
               value={formState.address}
-              onChange={(e) =>
-                setFormState((s) => ({ ...s, address: e.target.value }))
-              }
+              onChange={(e) => {
+                setFormState((s) => ({ ...s, address: e.target.value }));
+                setFieldErrors((f) => ({ ...f, address: '' }));
+              }}
               placeholder="Địa chỉ trụ sở / kho xuất hàng của nhà cung cấp"
               className="w-full p-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
             />
+            <FieldError message={fieldErrors.address} />
           </div>
 
           <label className="flex items-center gap-2.5 text-[13px] text-[#18181B] cursor-pointer">

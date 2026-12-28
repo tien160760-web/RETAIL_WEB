@@ -23,7 +23,7 @@ import {
   listStaff,
   updateBranch,
 } from '../services/adminV2Api';
-import { BranchItem, StaffMember } from '../types/adminV2';
+import { BranchItem, StaffMember, UpdateBranchInput } from '../types/adminV2';
 import { ROLE_LABELS } from '../types/dashboard';
 import {
   ActiveStatusBadge,
@@ -101,7 +101,7 @@ export function BranchesManagementPage() {
     setIsLoading(true);
     setLoadError(null);
     const res = await listBranches({
-      q: debouncedQuery,
+      search: debouncedQuery,
       isActive: statusFilter,
       page,
       pageSize,
@@ -193,10 +193,17 @@ export function BranchesManagementPage() {
     if (!formState.address.trim()) {
       errors.address = 'Vui lòng nhập địa chỉ chi nhánh.';
     }
-    if (formState.phone.trim() && !/^[0-9+\-\s()]{8,20}$/.test(formState.phone.trim())) {
-      errors.phone = 'Số điện thoại không hợp lệ (8–20 ký tự số).';
+    const normalizedPhone = formState.phone.trim().replace(/[\s()-]/g, '');
+    if (normalizedPhone && (normalizedPhone.length > 20 || !/^\+?[0-9]+$/.test(normalizedPhone))) {
+      errors.phone = 'Số điện thoại chỉ gồm chữ số (có thể bắt đầu bằng +), tối đa 20 ký tự.';
     }
-    if (formState.managerUserId.trim() && !/^\d+$/.test(formState.managerUserId.trim())) {
+    if (
+      formMode === 'edit' &&
+      formState.managerUserId.trim() &&
+      (!/^\d+$/.test(formState.managerUserId.trim()) ||
+        Number(formState.managerUserId) < 1 ||
+        Number(formState.managerUserId) > 2147483647)
+    ) {
       errors.managerUserId = 'ID người quản lý phải là số nguyên dương.';
     }
     setFieldErrors(errors);
@@ -209,58 +216,94 @@ export function BranchesManagementPage() {
     setFormServerError(null);
     if (!validateForm()) return;
 
-    const managerId = formState.managerUserId.trim()
-      ? Number(formState.managerUserId.trim())
-      : null;
+    const cleanCode = formState.branchCode.trim().toUpperCase();
+    const cleanName = formState.branchName.trim();
+    const cleanAddress = formState.address.trim();
+    const normalizedPhone = formState.phone.trim().replace(/[\s()-]/g, '') || null;
 
-    setIsSubmitting(true);
-    const res =
-      formMode === 'create'
-        ? await createBranch({
-            branch_code: formState.branchCode.trim().toUpperCase(),
-            branch_name: formState.branchName.trim(),
-            address: formState.address.trim(),
-            phone: formState.phone.trim() || null,
-            manager_user_id: managerId,
-            is_active: formState.isActive,
-          })
-        : editingBranch
-          ? await updateBranch(editingBranch.branchId, {
-              branch_code: formState.branchCode.trim().toUpperCase(),
-              branch_name: formState.branchName.trim(),
-              address: formState.address.trim(),
-              phone: formState.phone.trim() || null,
-              manager_user_id: managerId,
-              is_active: formState.isActive,
-            })
-          : null;
-    setIsSubmitting(false);
+    if (formMode === 'create') {
+      setIsSubmitting(true);
+      const res = await createBranch({
+        branch_code: cleanCode,
+        branch_name: cleanName,
+        address: cleanAddress,
+        phone: normalizedPhone,
+        is_active: formState.isActive,
+      });
+      setIsSubmitting(false);
 
-    if (!res) return;
-    if (!res.ok) {
-      setFormServerError(res.error.message);
-      if (
-        res.error.code.toLowerCase().includes('code') ||
-        res.error.message.toLowerCase().includes('mã chi nhánh') ||
-        res.error.message.toLowerCase().includes('branch_code')
-      ) {
-        setFieldErrors((prev) => ({
-          ...prev,
-          branchCode: 'Mã chi nhánh đã tồn tại trong hệ thống.',
-        }));
+      if (!res.ok) {
+        setFormServerError(res.error.message);
+        if (
+          res.error.code.toLowerCase().includes('code') ||
+          res.error.message.toLowerCase().includes('mã chi nhánh') ||
+          res.error.message.toLowerCase().includes('branch_code')
+        ) {
+          setFieldErrors((prev) => ({
+            ...prev,
+            branchCode: 'Mã chi nhánh đã tồn tại trong hệ thống.',
+          }));
+        }
+        return;
       }
+
+      setFormMode(null);
+      setToast({
+        tone: 'success',
+        message: `Đã thêm chi nhánh "${res.data.branchName}" (${res.data.branchCode}).`,
+      });
+      void fetchBranches();
       return;
     }
 
-    setFormMode(null);
-    setToast({
-      tone: 'success',
-      message:
-        formMode === 'create'
-          ? `Đã thêm chi nhánh "${res.data.branchName}" (${res.data.branchCode}).`
-          : `Đã cập nhật thông tin chi nhánh "${res.data.branchName}".`,
-    });
-    void fetchBranches();
+    if (formMode === 'edit' && editingBranch) {
+      const managerId = formState.managerUserId.trim()
+        ? Number(formState.managerUserId.trim())
+        : null;
+      const patchPayload: UpdateBranchInput = {};
+      if (cleanCode !== editingBranch.branchCode) patchPayload.branch_code = cleanCode;
+      if (cleanName !== editingBranch.branchName) patchPayload.branch_name = cleanName;
+      if (cleanAddress !== editingBranch.address) patchPayload.address = cleanAddress;
+      const prevPhone = editingBranch.phone.trim() || null;
+      if (normalizedPhone !== prevPhone) patchPayload.phone = normalizedPhone;
+      if (managerId !== editingBranch.managerUserId) {
+        patchPayload.manager_user_id = managerId;
+      }
+      if (formState.isActive !== editingBranch.isActive) {
+        patchPayload.is_active = formState.isActive;
+      }
+
+      if (Object.keys(patchPayload).length === 0) {
+        setFormServerError('Chưa có thông tin nào thay đổi để cập nhật.');
+        return;
+      }
+
+      setIsSubmitting(true);
+      const res = await updateBranch(editingBranch.branchId, patchPayload);
+      setIsSubmitting(false);
+
+      if (!res.ok) {
+        setFormServerError(res.error.message);
+        if (
+          res.error.code.toLowerCase().includes('code') ||
+          res.error.message.toLowerCase().includes('mã chi nhánh') ||
+          res.error.message.toLowerCase().includes('branch_code')
+        ) {
+          setFieldErrors((prev) => ({
+            ...prev,
+            branchCode: 'Mã chi nhánh đã tồn tại trong hệ thống.',
+          }));
+        }
+        return;
+      }
+
+      setFormMode(null);
+      setToast({
+        tone: 'success',
+        message: `Đã cập nhật thông tin chi nhánh "${res.data.branchName}".`,
+      });
+      void fetchBranches();
+    }
   };
 
   const handleConfirmToggle = async () => {
@@ -756,49 +799,55 @@ export function BranchesManagementPage() {
             <FieldError message={fieldErrors.address} />
           </div>
 
-          <div>
-            <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
-              Người quản lý chi nhánh
-            </label>
-            {staffOptions.length > 0 ? (
-              <select
-                value={formState.managerUserId}
-                onChange={(e) =>
-                  setFormState((s) => ({ ...s, managerUserId: e.target.value }))
-                }
-                className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-              >
-                <option value="">-- Chưa gán người quản lý --</option>
-                {formState.managerUserId &&
-                  !staffOptions.some(
-                    (st) => String(st.userId) === formState.managerUserId
-                  ) && (
-                    <option value={formState.managerUserId}>
-                      {editingBranch?.managerName
-                        ? `${editingBranch.managerName} (hiện tại)`
-                        : `Nhân viên #${formState.managerUserId} (hiện tại)`}
+          {formMode === 'edit' ? (
+            <div>
+              <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
+                Người quản lý chi nhánh
+              </label>
+              {staffOptions.length > 0 ? (
+                <select
+                  value={formState.managerUserId}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, managerUserId: e.target.value }))
+                  }
+                  className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                >
+                  <option value="">-- Chưa gán người quản lý --</option>
+                  {formState.managerUserId &&
+                    !staffOptions.some(
+                      (st) => String(st.userId) === formState.managerUserId
+                    ) && (
+                      <option value={formState.managerUserId}>
+                        {editingBranch?.managerName
+                          ? `${editingBranch.managerName} (hiện tại)`
+                          : `Nhân viên #${formState.managerUserId} (hiện tại)`}
+                      </option>
+                    )}
+                  {staffOptions.map((st) => (
+                    <option key={st.userId} value={String(st.userId)}>
+                      {st.fullName} (@{st.username}) -{' '}
+                      {st.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ')}
                     </option>
-                  )}
-                {staffOptions.map((st) => (
-                  <option key={st.userId} value={String(st.userId)}>
-                    {st.fullName} (@{st.username}) -{' '}
-                    {st.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ')}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={formState.managerUserId}
-                onChange={(e) =>
-                  setFormState((s) => ({ ...s, managerUserId: e.target.value }))
-                }
-                placeholder="Nhập user_id người quản lý (tùy chọn)"
-                className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-              />
-            )}
-            <FieldError message={fieldErrors.managerUserId} />
-          </div>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={formState.managerUserId}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, managerUserId: e.target.value }))
+                  }
+                  placeholder="Nhập user_id người quản lý (tùy chọn)"
+                  className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                />
+              )}
+              <FieldError message={fieldErrors.managerUserId} />
+            </div>
+          ) : (
+            <p className="text-[12px] text-[#71717A] p-2.5 rounded-[8px] bg-[#FAFAFA] border border-[#E4E4E7]">
+              Sau khi tạo chi nhánh và phân công nhân sự quản lý vào chi nhánh này, bạn có thể bấm <strong>Sửa</strong> để gán người quản lý chi nhánh.
+            </p>
+          )}
 
           <label className="flex items-center gap-2.5 text-[13px] text-[#18181B] cursor-pointer pt-1">
             <input

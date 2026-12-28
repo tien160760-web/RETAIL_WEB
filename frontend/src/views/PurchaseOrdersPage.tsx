@@ -21,7 +21,7 @@ import {
   confirmPurchaseOrder,
   createPurchaseOrder,
   getPurchaseOrderById,
-  listBranches,
+  listProcurementBranches,
   listPurchaseOrders,
   listSuppliers,
   searchVariantsForProcurement,
@@ -114,26 +114,6 @@ export function PurchaseOrdersPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
-  const allowedBranchIds = useMemo(
-    () => (isAdmin ? null : currentUser?.branchIds ?? []),
-    [isAdmin, currentUser?.branchIds]
-  );
-
-  const scopedBranches = useMemo(() => {
-    if (!allowedBranchIds) return branches;
-    const filtered = branches.filter((b) => allowedBranchIds.includes(b.branchId));
-    if (filtered.length > 0) return filtered;
-    return allowedBranchIds.map((id) => ({
-      branchId: id,
-      branchCode: `CN-${id}`,
-      branchName: `Chi nhánh #${id}`,
-      address: '',
-      phone: '',
-      managerUserId: null,
-      isActive: true,
-    }));
-  }, [branches, allowedBranchIds]);
-
   const activeSuppliers = useMemo(
     () => suppliers.filter((s) => s.isActive),
     [suppliers]
@@ -150,10 +130,11 @@ export function PurchaseOrdersPage() {
   useEffect(() => {
     const loadRefs = async () => {
       const [brRes, supRes] = await Promise.all([
-        listBranches({ page: 1, pageSize: 100, silentAuth: true }),
+        listProcurementBranches({ page: 1, pageSize: 100, silentAuth: true }),
         listSuppliers({ page: 1, pageSize: 100, silentAuth: true }),
       ]);
       if (brRes.ok) setBranches(brRes.data.items);
+      else setToast({ tone: 'error', message: brRes.error.message });
       if (supRes.ok) setSuppliers(supRes.data.items);
     };
     void loadRefs();
@@ -243,14 +224,8 @@ export function PurchaseOrdersPage() {
     setFormMode('create');
     setEditingOrder(null);
     setSupplierId(activeSuppliers[0] ? String(activeSuppliers[0].supplierId) : '');
-    const defaultBranch = scopedBranches.find((b) => b.isActive) ?? scopedBranches[0];
-    setBranchId(
-      defaultBranch
-        ? String(defaultBranch.branchId)
-        : currentUser?.branchIds?.[0]
-          ? String(currentUser.branchIds[0])
-          : ''
-    );
+    const defaultBranch = branches.find((b) => b.isActive);
+    setBranchId(defaultBranch ? String(defaultBranch.branchId) : '');
     setExpectedDate('');
     setNote('');
     setDraftLines([]);
@@ -349,8 +324,8 @@ export function PurchaseOrdersPage() {
     if (!supplierId || !/^\d+$/.test(supplierId)) {
       errors.supplierId = 'Vui lòng chọn nhà cung cấp.';
     }
-    if (!branchId || !/^\d+$/.test(branchId)) {
-      errors.branchId = 'Vui lòng chọn chi nhánh nhận hàng.';
+    if (!branchId || !branches.some((b) => b.isActive && String(b.branchId) === branchId)) {
+      errors.branchId = 'Vui lòng chọn chi nhánh đang hoạt động và được phép truy cập.';
     }
     if (draftLines.length === 0) {
       errors.items = 'Đơn nhập hàng phải có ít nhất 1 biến thể sản phẩm.';
@@ -585,7 +560,7 @@ export function PurchaseOrdersPage() {
             <option value="all">
               {isAdmin ? 'Tất cả chi nhánh' : 'Chi nhánh được phân công'}
             </option>
-            {scopedBranches.map((b) => (
+            {branches.map((b) => (
               <option key={b.branchId} value={String(b.branchId)}>
                 {b.branchCode ? `${b.branchCode} - ` : ''}
                 {b.branchName}
@@ -1059,8 +1034,8 @@ export function PurchaseOrdersPage() {
                 className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
               >
                 <option value="">-- Chọn chi nhánh nhận --</option>
-                {branchId &&
-                  !scopedBranches
+                {formMode === 'edit' && branchId &&
+                  !branches
                     .filter((b) => b.isActive)
                     .some((b) => String(b.branchId) === branchId) && (
                     <option value={branchId}>
@@ -1069,7 +1044,7 @@ export function PurchaseOrdersPage() {
                         : `Chi nhánh #${branchId} (hiện tại)`}
                     </option>
                   )}
-                {scopedBranches
+                {branches
                   .filter((b) => b.isActive)
                   .map((b) => (
                     <option key={b.branchId} value={String(b.branchId)}>

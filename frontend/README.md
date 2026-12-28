@@ -172,11 +172,11 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | Nhóm chức năng | Issue | Endpoint |
 |---|---|---|
 | Nhân viên (UC04) | #37 | `GET/POST /api/v1/staff`, `PATCH /api/v1/staff/{user_id}`, `PUT /api/v1/staff/{user_id}/access` |
-| Chi nhánh (UC26) | #38 | `GET/POST /api/v1/branches`, `GET/PATCH /api/v1/branches/{branch_id}` |
+| Chi nhánh (UC26) | #38 | `GET/POST /api/v1/branches`, `GET/PATCH /api/v1/branches/{branch_id}` (Admin); `GET /api/v1/procurement/branches` (chọn chi nhánh cho Quản lý/Kho) |
 | Danh mục (UC06) | #12, #38 | `GET/POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/{category_id}` |
 | Nhà cung cấp (UC07) | #39 | `GET/POST /api/v1/suppliers`, `GET/PATCH /api/v1/suppliers/{supplier_id}` |
 | Đơn nhập hàng (UC08) | #39 | `GET/POST /api/v1/purchase-orders`, `GET/PATCH /api/v1/purchase-orders/{po_id}`, `POST /api/v1/purchase-orders/{po_id}/confirm`, `POST /api/v1/purchase-orders/{po_id}/cancel` |
-| Phiếu nhận hàng (UC09) | #39, PR #33 | `GET /api/v1/purchase-receipts`, `GET /api/v1/purchase-receipts/{receipt_id}`, `POST /api/v1/purchase-orders/{po_id}/receipts` |
+| Phiếu nhận hàng (UC09) | #39, PR #33 | `GET /api/v1/purchase-receipts`, `GET /api/v1/purchase-receipts/{receipt_id}`, `POST /api/v1/purchase-orders/{po_id}/receipts` (kèm header `Idempotency-Key`) |
 | Tồn kho | #39 | `GET /api/v1/inventory`, `GET /api/v1/inventory/variants/{variant_id}`, `GET /api/v1/inventory/movements` |
 
 #### Trạng thái kiểm thử v2.0.0

@@ -155,7 +155,7 @@ export function AdminGuardShell({
               Đang kiểm tra trạng thái đăng nhập &amp; phân quyền...
             </p>
             <p className="text-[11.5px] text-[#71717A]">
-              Xác thực JWT Token với Backend API (/api/v1/auth/me)
+              Đang xác thực phiên đăng nhập...
             </p>
           </div>
         </div>

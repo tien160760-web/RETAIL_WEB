@@ -20,7 +20,7 @@ import {
   listAdminCategories,
   updateAdminCategory,
 } from '../services/adminV2Api';
-import { AdminCategoryItem } from '../types/adminV2';
+import { AdminCategoryItem, UpdateCategoryInput } from '../types/adminV2';
 import {
   ActiveStatusBadge,
   ConfirmDialog,
@@ -197,22 +197,39 @@ export function CategoriesManagementPage() {
     setFormServerError(null);
     if (!validateForm()) return;
 
-    const payload = {
-      category_name: formState.categoryName.trim(),
-      slug: formState.slug.trim().toLowerCase(),
-      parent_id: formState.parentId ? Number(formState.parentId) : null,
-      description: formState.description.trim() || null,
-      is_active: formState.isActive,
-    };
+    const cleanName = formState.categoryName.trim();
+    const cleanSlug = formState.slug.trim().toLowerCase();
+    const nextParentId = formState.parentId ? Number(formState.parentId) : null;
+    const nextDesc = formState.description.trim() || null;
 
-    setIsSubmitting(true);
-    const res =
-      formMode === 'create'
-        ? await createAdminCategory(payload)
-        : editingCat
-          ? await updateAdminCategory(editingCat.categoryId, payload)
-          : null;
-    setIsSubmitting(false);
+    let res = null;
+    if (formMode === 'create') {
+      setIsSubmitting(true);
+      res = await createAdminCategory({
+        category_name: cleanName,
+        slug: cleanSlug,
+        parent_id: nextParentId,
+        description: nextDesc,
+        is_active: formState.isActive,
+      });
+      setIsSubmitting(false);
+    } else if (editingCat) {
+      const patchPayload: UpdateCategoryInput = {};
+      if (cleanName !== editingCat.categoryName) patchPayload.category_name = cleanName;
+      if (cleanSlug !== editingCat.slug) patchPayload.slug = cleanSlug;
+      if (nextParentId !== editingCat.parentId) patchPayload.parent_id = nextParentId;
+      const prevDesc = editingCat.description.trim() || null;
+      if (nextDesc !== prevDesc) patchPayload.description = nextDesc;
+      if (formState.isActive !== editingCat.isActive) patchPayload.is_active = formState.isActive;
+
+      if (Object.keys(patchPayload).length === 0) {
+        setFormServerError('Chưa có thông tin nào thay đổi để cập nhật.');
+        return;
+      }
+      setIsSubmitting(true);
+      res = await updateAdminCategory(editingCat.categoryId, patchPayload);
+      setIsSubmitting(false);
+    }
 
     if (!res) return;
     if (!res.ok) {
@@ -484,7 +501,10 @@ export function CategoriesManagementPage() {
                               className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium inline-flex items-center gap-1"
                             >
                               <Package className="w-3.5 h-3.5" />
-                              <span>Sản phẩm</span>
+                              <span>
+                                Sản phẩm
+                                {cat.productCount != null ? ` (${cat.productCount})` : ''}
+                              </span>
                             </Link>
                             <button
                               type="button"

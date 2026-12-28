@@ -20,12 +20,13 @@ import {
   createPurchaseReceipt,
   getPurchaseOrderById,
   getPurchaseReceiptById,
-  listBranches,
+  listProcurementBranches,
   listPurchaseOrders,
   listPurchaseReceipts,
 } from '../services/adminV2Api';
 import {
   BranchItem,
+  CreatePurchaseReceiptInput,
   PO_STATUS_META,
   PurchaseOrderItem,
   PurchaseReceiptItem,
@@ -43,6 +44,17 @@ import {
   ToastBanner,
 } from '../components/admin/AdminUiPrimitives';
 
+function createUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export function PurchaseReceiptsPage() {
   const searchParams = useSearchParams();
   const initialPoIdParam = searchParams.get('po_id');
@@ -53,12 +65,10 @@ export function PurchaseReceiptsPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [branchFilter, setBranchFilter] = useState<string>('all');
 
-  // Pending POs waiting to be received
   const [pendingOrders, setPendingOrders] = useState<PurchaseOrderItem[]>([]);
   const [isLoadingPending, setIsLoadingPending] = useState(true);
   const [pendingError, setPendingError] = useState<string | null>(null);
 
-  // Selected PO for creating a receipt
   const [selectedOrder, setSelectedOrder] = useState<PurchaseOrderItem | null>(null);
   const [isLoadingSelectedOrder, setIsLoadingSelectedOrder] = useState(false);
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<number, string>>({});
@@ -67,15 +77,19 @@ export function PurchaseReceiptsPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isSubmittingReceipt, setIsSubmittingReceipt] = useState(false);
   const inFlightSubmitRef = useRef(false);
+  const receiptAttemptRef = useRef<{
+    key: string;
+    payload: CreatePurchaseReceiptInput;
+  } | null>(null);
+  const [receiptOutcomeUnknown, setReceiptOutcomeUnknown] = useState(false);
+  const receiptFormLocked = isSubmittingReceipt || receiptOutcomeUnknown;
 
-  // Last created receipt result banner
   const [receiptResult, setReceiptResult] = useState<PurchaseReceiptItem | null>(null);
   const [toast, setToast] = useState<{
     tone: 'success' | 'error' | 'warning';
     message: string;
   } | null>(null);
 
-  // Receipt history tab
   const [receipts, setReceipts] = useState<PurchaseReceiptItem[]>([]);
   const [receiptTotal, setReceiptTotal] = useState(0);
   const [receiptPage, setReceiptPage] = useState(1);
@@ -86,22 +100,6 @@ export function PurchaseReceiptsPage() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [detailReceipt, setDetailReceipt] = useState<PurchaseReceiptItem | null>(null);
   const [isLoadingDetailReceipt, setIsLoadingDetailReceipt] = useState(false);
-
-  const scopedBranches = useMemo(() => {
-    if (isAdmin) return branches;
-    const allowed = currentUser?.branchIds ?? [];
-    const filtered = branches.filter((b) => allowed.includes(b.branchId));
-    if (filtered.length > 0) return filtered;
-    return allowed.map((id) => ({
-      branchId: id,
-      branchCode: `CN-${id}`,
-      branchName: `Chi nhánh #${id}`,
-      address: '',
-      phone: '',
-      managerUserId: null,
-      isActive: true,
-    }));
-  }, [branches, isAdmin, currentUser?.branchIds]);
 
   const resolvedBranchId = useMemo(() => {
     if (branchFilter !== 'all') return Number(branchFilter);
@@ -121,8 +119,9 @@ export function PurchaseReceiptsPage() {
 
   useEffect(() => {
     const loadBranches = async () => {
-      const res = await listBranches({ page: 1, pageSize: 100, silentAuth: true });
+      const res = await listProcurementBranches({ page: 1, pageSize: 100, silentAuth: true });
       if (res.ok) setBranches(res.data.items);
+      else setToast({ tone: 'error', message: res.error.message });
     };
     void loadBranches();
   }, []);
@@ -197,6 +196,7 @@ export function PurchaseReceiptsPage() {
   }, [fetchReceiptHistory]);
 
   const openOrderForReceiving = useCallback(async (poId: number) => {
+    if (inFlightSubmitRef.current || receiptAttemptRef.current) return;
     setActiveTab('pending');
     setIsLoadingSelectedOrder(true);
     setValidationError(null);
@@ -225,7 +225,7 @@ export function PurchaseReceiptsPage() {
   }, [initialPoIdParam, openOrderForReceiving]);
 
   const handleFillAllRemaining = () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || inFlightSubmitRef.current || receiptAttemptRef.current) return;
     const next: Record<number, string> = {};
     selectedOrder.items.forEach((item) => {
       next[item.poItemId] = String(Math.max(0, item.orderedQty - item.receivedQty));
@@ -235,7 +235,7 @@ export function PurchaseReceiptsPage() {
   };
 
   const handleClearAllQuantities = () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || inFlightSubmitRef.current || receiptAttemptRef.current) return;
     const next: Record<number, string> = {};
     selectedOrder.items.forEach((item) => {
       next[item.poItemId] = '0';
@@ -309,77 +309,123 @@ export function PurchaseReceiptsPage() {
   };
 
   const handleRequestSubmitReceipt = () => {
-    if (inFlightSubmitRef.current || isSubmittingReceipt) return;
-    if (!validateBeforeConfirm()) return;
+    if (inFlightSubmitRef.current || isSubmittingReceipt || isLoadingSelectedOrder) return;
+    if (!receiptAttemptRef.current && !validateBeforeConfirm()) return;
     setConfirmOpen(true);
   };
 
   const handleConfirmSubmitReceipt = async () => {
-    if (!selectedOrder || inFlightSubmitRef.current || isSubmittingReceipt) return;
+    if (
+      !selectedOrder ||
+      inFlightSubmitRef.current ||
+      isSubmittingReceipt ||
+      isLoadingSelectedOrder
+    ) return;
+    if (!receiptAttemptRef.current && !validateBeforeConfirm()) return;
+    if (!receiptAttemptRef.current) {
+      receiptAttemptRef.current = {
+        key: createUuidV4(),
+        payload: {
+          po_id: selectedOrder.poId,
+          note: receiptNote.trim() || null,
+          items: activeReceiptLines.map((row) => ({
+            po_item_id: row.item.poItemId,
+            variant_id: row.item.variantId,
+            received_qty: row.qty,
+          })),
+        },
+      };
+    }
+    const attempt = receiptAttemptRef.current;
     inFlightSubmitRef.current = true;
     setIsSubmittingReceipt(true);
+    let saved = false;
 
-    const payloadItems = activeReceiptLines.map((row) => ({
-      po_item_id: row.item.poItemId,
-      variant_id: row.item.variantId,
-      received_qty: row.qty,
-    }));
-
-    const res = await createPurchaseReceipt({
-      po_id: selectedOrder.poId,
-      note: receiptNote.trim() || null,
-      items: payloadItems,
-    });
-
-    inFlightSubmitRef.current = false;
-    setIsSubmittingReceipt(false);
-    setConfirmOpen(false);
-
-    if (!res.ok) {
-      setValidationError(res.error.message);
-      setToast({ tone: 'error', message: res.error.message });
-      return;
-    }
-
-    const mergedResult: PurchaseReceiptItem = {
-      ...res.data,
-      poNumber:
-        res.data.poNumber && !res.data.poNumber.startsWith('PO-0')
-          ? res.data.poNumber
-          : selectedOrder.poNumber,
-      branchName:
-        res.data.branchName && !res.data.branchName.startsWith('Chi nhánh #0')
-          ? res.data.branchName
-          : selectedOrder.branchName,
-      totalReceivedQty:
-        res.data.totalReceivedQty > 0 ? res.data.totalReceivedQty : summaryReceiveQty,
-      totalAmount:
-        res.data.totalAmount > 0 ? res.data.totalAmount : summaryReceiveAmount,
-    };
-    setReceiptResult(mergedResult);
-    setToast({
-      tone: 'success',
-      message: `Đã nhập kho thành công phiếu ${mergedResult.receiptNumber}. Tồn kho chi nhánh và trạng thái đơn nhập đã được cập nhật.`,
-    });
-
-    // Reload pending orders, history, and updated PO status
-    void fetchPendingOrders();
-    void fetchReceiptHistory();
-    const updatedPoRes = await getPurchaseOrderById(selectedOrder.poId);
-    if (updatedPoRes.ok) {
-      const updatedPo = updatedPoRes.data;
-      if (updatedPo.status === 'COMPLETED') {
-        setSelectedOrder(null);
-      } else {
-        setSelectedOrder(updatedPo);
-        const nextMap: Record<number, string> = {};
-        updatedPo.items.forEach((it) => {
-          nextMap[it.poItemId] = String(Math.max(0, it.orderedQty - it.receivedQty));
-        });
-        setReceiveQtyMap(nextMap);
+    try {
+      const res = await createPurchaseReceipt(attempt.payload, attempt.key);
+      setConfirmOpen(false);
+      if (!res.ok) {
+        const status = res.error.status;
+        const definiteRejection =
+          status >= 400 && status < 500 && ![408, 425, 429].includes(status);
+        if (definiteRejection) {
+          receiptAttemptRef.current = null;
+          setReceiptOutcomeUnknown(false);
+          setValidationError(res.error.message);
+          setToast({ tone: 'error', message: res.error.message });
+        } else {
+          setReceiptOutcomeUnknown(true);
+          setValidationError(
+            'Chưa rõ kết quả nhập kho. Thử lại phiếu này hoặc kiểm tra lịch sử trước khi tạo phiếu mới.'
+          );
+          setToast({ tone: 'warning', message: res.error.message });
+        }
+        return;
       }
-    } else {
-      setSelectedOrder(null);
+
+      saved = true;
+      receiptAttemptRef.current = null;
+      setReceiptOutcomeUnknown(false);
+      setValidationError(null);
+
+      const mergedResult: PurchaseReceiptItem = {
+        ...res.data,
+        poNumber:
+          res.data.poNumber && !res.data.poNumber.startsWith('PO-0')
+            ? res.data.poNumber
+            : selectedOrder.poNumber,
+        branchName:
+          res.data.branchName && !res.data.branchName.startsWith('Chi nhánh #0')
+            ? res.data.branchName
+            : selectedOrder.branchName,
+        totalReceivedQty:
+          res.data.totalReceivedQty > 0 ? res.data.totalReceivedQty : summaryReceiveQty,
+        totalAmount:
+          res.data.totalAmount > 0 ? res.data.totalAmount : summaryReceiveAmount,
+      };
+      setReceiptResult(mergedResult);
+      setToast({
+        tone: 'success',
+        message: `Đã nhập kho thành công phiếu ${mergedResult.receiptNumber}. Tồn kho chi nhánh và trạng thái đơn nhập đã được cập nhật.`,
+      });
+
+      const [updatedPoRes] = await Promise.all([
+        getPurchaseOrderById(attempt.payload.po_id),
+        fetchPendingOrders(),
+        fetchReceiptHistory(),
+      ]);
+      if (updatedPoRes.ok) {
+        const updatedPo = updatedPoRes.data;
+        if (updatedPo.status === 'PENDING_RECEIPT' || updatedPo.status === 'PARTIALLY_RECEIVED') {
+          setSelectedOrder(updatedPo);
+          const nextMap: Record<number, string> = {};
+          updatedPo.items.forEach((it) => {
+            nextMap[it.poItemId] = String(Math.max(0, it.orderedQty - it.receivedQty));
+          });
+          setReceiveQtyMap(nextMap);
+        } else {
+          setSelectedOrder(null);
+        }
+      } else {
+        setSelectedOrder(null);
+      }
+    } catch {
+      setConfirmOpen(false);
+      if (saved) {
+        setSelectedOrder(null);
+        setToast({
+          tone: 'warning',
+          message: 'Phiếu đã lưu nhưng chưa tải được đơn nhập. Vui lòng làm mới dữ liệu.',
+        });
+      } else {
+        setReceiptOutcomeUnknown(true);
+        setValidationError(
+          'Chưa rõ kết quả nhập kho. Thử lại phiếu này trước khi tạo phiếu mới.'
+        );
+      }
+    } finally {
+      inFlightSubmitRef.current = false;
+      setIsSubmittingReceipt(false);
     }
   };
 
@@ -419,6 +465,12 @@ export function PurchaseReceiptsPage() {
           message={toast.message}
           onDismiss={() => setToast(null)}
         />
+      )}
+
+      {receiptOutcomeUnknown && (
+        <div role="alert" className="p-3 rounded-[8px] border border-[#F59E0B] bg-[#FFFBEB] text-[13px] text-[#92400E]">
+          Phiếu trước chưa rõ kết quả. Không tải lại hoặc đóng trang; hãy thử lại để dùng cùng mã và dữ liệu.
+        </div>
       )}
 
       {/* Backend Receipt Result Highlight Card */}
@@ -533,7 +585,7 @@ export function PurchaseReceiptsPage() {
           <option value="all">
             {isAdmin ? 'Tất cả chi nhánh' : 'Chi nhánh được phân công'}
           </option>
-          {scopedBranches.map((b) => (
+          {branches.map((b) => (
             <option key={b.branchId} value={String(b.branchId)}>
               {b.branchCode ? `${b.branchCode} - ` : ''}
               {b.branchName}
@@ -594,6 +646,7 @@ export function PurchaseReceiptsPage() {
                     <button
                       key={order.poId}
                       type="button"
+                      disabled={receiptFormLocked || isLoadingSelectedOrder}
                       onClick={() => void openOrderForReceiving(order.poId)}
                       className={`w-full text-left p-4 transition-colors cursor-pointer ${
                         isSelected
@@ -648,6 +701,7 @@ export function PurchaseReceiptsPage() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={receiptFormLocked}
                     onClick={handleFillAllRemaining}
                     className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium cursor-pointer"
                   >
@@ -655,6 +709,7 @@ export function PurchaseReceiptsPage() {
                   </button>
                   <button
                     type="button"
+                    disabled={receiptFormLocked}
                     onClick={handleClearAllQuantities}
                     className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium cursor-pointer"
                   >
@@ -765,7 +820,7 @@ export function PurchaseReceiptsPage() {
                                   min={0}
                                   max={remaining}
                                   step={1}
-                                  disabled={remaining === 0 || isSubmittingReceipt}
+                                  disabled={remaining === 0 || receiptFormLocked}
                                   value={raw}
                                   onChange={(e) => {
                                     setReceiveQtyMap((prev) => ({
@@ -796,7 +851,7 @@ export function PurchaseReceiptsPage() {
                   <input
                     type="text"
                     value={receiptNote}
-                    disabled={isSubmittingReceipt}
+                    disabled={receiptFormLocked}
                     onChange={(e) => setReceiptNote(e.target.value)}
                     placeholder="VD: Đã kiểm đếm đủ kiện, hàng nguyên tem mác..."
                     className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
@@ -818,8 +873,8 @@ export function PurchaseReceiptsPage() {
                   <button
                     type="button"
                     disabled={
-                      isSubmittingReceipt ||
-                      (selectedOrder.status !== 'PENDING_RECEIPT' &&
+                      isSubmittingReceipt || isLoadingSelectedOrder ||
+                      (!receiptOutcomeUnknown && selectedOrder.status !== 'PENDING_RECEIPT' &&
                         selectedOrder.status !== 'PARTIALLY_RECEIVED')
                     }
                     onClick={handleRequestSubmitReceipt}
@@ -830,7 +885,7 @@ export function PurchaseReceiptsPage() {
                     ) : (
                       <PackageCheck className="w-4 h-4" />
                     )}
-                    <span>Xác nhận nhập kho</span>
+                    <span>{receiptOutcomeUnknown ? 'Thử lại phiếu này' : 'Xác nhận nhập kho'}</span>
                   </button>
                 </div>
               </div>
@@ -956,7 +1011,7 @@ export function PurchaseReceiptsPage() {
       <ConfirmDialog
         open={confirmOpen && selectedOrder !== null}
         title="Xác nhận lập phiếu nhận hàng & cộng tồn kho"
-        confirmLabel="Xác nhận nhập kho"
+        confirmLabel={receiptOutcomeUnknown ? 'Thử lại phiếu này' : 'Xác nhận nhập kho'}
         isSubmitting={isSubmittingReceipt}
         onClose={() => setConfirmOpen(false)}
         onConfirm={() => void handleConfirmSubmitReceipt()}

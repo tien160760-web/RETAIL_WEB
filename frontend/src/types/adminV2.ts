@@ -92,7 +92,6 @@ export interface CreateBranchInput {
   branch_name: string;
   address: string;
   phone: string | null;
-  manager_user_id: number | null;
   is_active?: boolean;
 }
 

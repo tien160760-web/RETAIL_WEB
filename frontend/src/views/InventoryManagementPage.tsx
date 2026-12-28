@@ -17,8 +17,8 @@ import {
 import { useAdminContext } from '../context/AdminContext';
 import {
   getVariantInventory,
-  listBranches,
   listInventory,
+  listProcurementBranches,
   listStockMovements,
   searchVariantsForProcurement,
 } from '../services/adminV2Api';
@@ -74,11 +74,10 @@ export function InventoryManagementPage() {
 
   const [activeTab, setActiveTab] = useState<'levels' | 'movements'>('levels');
   const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [branchLookupError, setBranchLookupError] = useState<string | null>(null);
 
-  // Shared branch filter (respecting user branch scope)
   const [branchFilter, setBranchFilter] = useState<string>('all');
 
-  // --- Tab 1: Inventory levels state ---
   const [levels, setLevels] = useState<InventoryLevelItem[]>([]);
   const [levelsTotal, setLevelsTotal] = useState(0);
   const [levelsPage, setLevelsPage] = useState(1);
@@ -91,20 +90,17 @@ export function InventoryManagementPage() {
   const [isLoadingLevels, setIsLoadingLevels] = useState(true);
   const [levelsError, setLevelsError] = useState<string | null>(null);
 
-  // Variant cross-branch lookup modal
   const [variantLookup, setVariantLookup] = useState<VariantInventoryLookup | null>(null);
   const [variantLookupOpen, setVariantLookupOpen] = useState(false);
   const [isLoadingVariantLookup, setIsLoadingVariantLookup] = useState(false);
   const [variantLookupError, setVariantLookupError] = useState<string | null>(null);
 
-  // Quick SKU picker modal (search any variant directly from Catalog API)
   const [quickSkuModalOpen, setQuickSkuModalOpen] = useState(false);
   const [quickSkuQuery, setQuickSkuQuery] = useState('');
   const [quickSkuOptions, setQuickSkuOptions] = useState<VariantSearchOption[]>([]);
   const [isSearchingQuickSku, setIsSearchingQuickSku] = useState(false);
   const [quickSkuSearchError, setQuickSkuSearchError] = useState<string | null>(null);
 
-  // --- Tab 2: Stock movements state ---
   const [movements, setMovements] = useState<StockMovementItem[]>([]);
   const [movementsTotal, setMovementsTotal] = useState(0);
   const [movementsPage, setMovementsPage] = useState(1);
@@ -118,22 +114,6 @@ export function InventoryManagementPage() {
   const [dateFilterError, setDateFilterError] = useState<string | null>(null);
   const [isLoadingMovements, setIsLoadingMovements] = useState(false);
   const [movementsError, setMovementsError] = useState<string | null>(null);
-
-  const scopedBranches = useMemo(() => {
-    if (isAdmin) return branches;
-    const allowed = currentUser?.branchIds ?? [];
-    const filtered = branches.filter((b) => allowed.includes(b.branchId));
-    if (filtered.length > 0) return filtered;
-    return allowed.map((id) => ({
-      branchId: id,
-      branchCode: `CN-${id}`,
-      branchName: `Chi nhánh #${id}`,
-      address: '',
-      phone: '',
-      managerUserId: null,
-      isActive: true,
-    }));
-  }, [branches, isAdmin, currentUser?.branchIds]);
 
   const resolvedBranchId = useMemo(() => {
     if (branchFilter !== 'all') return Number(branchFilter);
@@ -161,8 +141,9 @@ export function InventoryManagementPage() {
 
   useEffect(() => {
     const loadBranches = async () => {
-      const res = await listBranches({ page: 1, pageSize: 100, silentAuth: true });
+      const res = await listProcurementBranches({ page: 1, pageSize: 100, silentAuth: true });
       if (res.ok) setBranches(res.data.items);
+      else setBranchLookupError(res.error.message);
     };
     void loadBranches();
   }, []);
@@ -459,7 +440,7 @@ export function InventoryManagementPage() {
           <option value="all">
             {isAdmin ? 'Tất cả chi nhánh' : 'Tất cả chi nhánh được phân công'}
           </option>
-          {scopedBranches.map((b) => (
+          {branches.map((b) => (
             <option key={b.branchId} value={String(b.branchId)}>
               {b.branchCode ? `${b.branchCode} - ` : ''}
               {b.branchName}
@@ -467,6 +448,10 @@ export function InventoryManagementPage() {
           ))}
         </select>
       </div>
+
+      {branchLookupError && (
+        <p role="alert" className="text-[13px] text-[#B91C1C]">{branchLookupError}</p>
+      )}
 
       {/* TAB 1: INVENTORY LEVELS */}
       {activeTab === 'levels' ? (

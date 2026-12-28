@@ -262,7 +262,7 @@ function mapBranch(raw: RawRecord): BranchItem {
 }
 
 export async function listBranches(params: {
-  q?: string;
+  search?: string;
   isActive?: 'all' | 'active' | 'inactive';
   page?: number;
   pageSize?: number;
@@ -271,7 +271,7 @@ export async function listBranches(params: {
   const page = params.page ?? 1;
   const pageSize = params.pageSize ?? 20;
   const qs = buildQuery({
-    q: params.q?.trim(),
+    search: params.search?.trim(),
     is_active:
       params.isActive === 'active'
         ? true
@@ -282,6 +282,32 @@ export async function listBranches(params: {
     page_size: pageSize,
   });
   const res = await safeRequest<unknown>(`/branches${qs}`, {}, undefined, Boolean(params.silentAuth));
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    data: unwrapPaginated(res.data, mapBranch, page, pageSize),
+  };
+}
+
+export async function listProcurementBranches(params: {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+  silentAuth?: boolean;
+} = {}): Promise<ServiceResult<PaginatedResult<BranchItem>>> {
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 100;
+  const qs = buildQuery({
+    q: params.q?.trim(),
+    page,
+    page_size: pageSize,
+  });
+  const res = await safeRequest<unknown>(
+    `/procurement/branches${qs}`,
+    {},
+    undefined,
+    Boolean(params.silentAuth)
+  );
   if (!res.ok) return res;
   return {
     ok: true,
@@ -624,12 +650,16 @@ export async function getPurchaseReceiptById(
 }
 
 export async function createPurchaseReceipt(
-  payload: CreatePurchaseReceiptInput
+  payload: CreatePurchaseReceiptInput,
+  idempotencyKey: string
 ): Promise<ServiceResult<PurchaseReceiptItem>> {
   const res = await safeRequest<RawRecord>(
     `/purchase-orders/${payload.po_id}/receipts`,
     {
       method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+      },
       body: JSON.stringify({
         note: payload.note,
         items: payload.items.map((it) => ({
