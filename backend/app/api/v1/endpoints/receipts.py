@@ -17,12 +17,12 @@ router = APIRouter(tags=["Purchase receipts"])
 def receive(db: DB, actor: Actor, po_id: ID, payload: ReceiptCreate,
             request_id: Annotated[UUID, Header(alias="Idempotency-Key")]):
     actor_id = actor.user_id
-    key = receive_purchase_order(
+    return receive_purchase_order(
         db, po_id=po_id, received_by=actor_id, request_id=request_id, note=payload.note,
         items=[(i.po_item_id, i.received_qty) for i in payload.items],
         variants={i.po_item_id: i.variant_id for i in payload.items},
+        snapshot=lambda key: ReceiptOut.model_validate(get_receipt(db, actor_id, key)),
     )
-    return get_receipt(db, actor_id, key)
 
 
 @router.get("/purchase-receipts", response_model=Page[ReceiptOut])

@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import TypeVar
 from uuid import UUID, NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
@@ -17,6 +18,9 @@ from app.models import (
 from app.repositories.purchase_orders import branches
 
 
+T = TypeVar("T")
+
+
 def receive_purchase_order(
     session: Session,
     *,
@@ -26,8 +30,15 @@ def receive_purchase_order(
     items: Sequence[tuple[int, int]],
     note: str | None = None,
     variants: dict[int, int] | None = None,
-) -> int:
-    """Commit one receipt using a session dedicated to this operation and return its ID."""
+    snapshot: Callable[[int], T] | None = None,
+) -> int | T:
+    """Return the ID or a response captured under the transaction locks."""
+    def finish(receipt_id: int) -> int | T:
+        session.flush()
+        result = snapshot(receipt_id) if snapshot else receipt_id
+        session.commit()
+        return result
+
     try:
         if not isinstance(request_id, UUID):
             raise AppException("INVALID_REQUEST_ID", "Cần UUID của lần nhận hàng")
@@ -54,8 +65,9 @@ def receive_purchase_order(
         )
         if order is None:
             raise AppException("PURCHASE_ORDER_NOT_FOUND", "Không tìm thấy đơn đặt mua", 404)
-        if order.branch_id != branch_id:
-            branches(session, received_by, "PO_RECEIVE", branch_id=order.branch_id)
+        # Lock only the final branch, after the PO. FOR SHARE blocks deactivation
+        # through commit while allowing other receipts at this branch.
+        branches(session, received_by, "PO_RECEIVE", branch_id=order.branch_id, lock_branch=True)
         # The PO lock serializes retries, including the final receipt.
         key = uuid5(NAMESPACE_URL, f"retail:po:{po_id}:receipt:{request_id}")
         number = f"PR-{key.hex}"
@@ -71,9 +83,7 @@ def receive_purchase_order(
                         line.po_item_id: line.variant_id for line in previous.items
                     })):
                 raise AppException("RECEIPT_CONFLICT", "Mã yêu cầu đã dùng cho phiếu khác", 409)
-            receipt_id = previous.receipt_id
-            session.commit()
-            return receipt_id
+            return finish(previous.receipt_id)
 
         if order.status not in {"PENDING_RECEIPT", "PARTIALLY_RECEIVED"}:
             raise AppException(
@@ -165,8 +175,7 @@ def receive_purchase_order(
             if all(item.received_qty == item.ordered_qty for item in order_items)
             else "PARTIALLY_RECEIVED"
         )
-        session.commit()
-        return receipt_id
+        return finish(receipt_id)
     except Exception:
         session.rollback()
         raise

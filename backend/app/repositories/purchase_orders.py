@@ -10,7 +10,7 @@ from app.repositories.purchasing import authorized_roles, paginate, search
 READ = ("PO_CREATE", "PO_RECEIVE")
 
 
-def branches(db, actor, *permissions, branch_id=None):
+def branches(db, actor, *permissions, branch_id=None, lock_branch=False):
     roles = authorized_roles(db, actor, *permissions)
     stmt = select(Branch.branch_id).where(Branch.is_active)
     if "ADMIN" not in roles:
@@ -18,6 +18,8 @@ def branches(db, actor, *permissions, branch_id=None):
             UserBranchAccess.user_id == actor)
     if branch_id is not None:
         stmt = stmt.where(Branch.branch_id == branch_id)
+        if lock_branch:
+            stmt = stmt.with_for_update(read=True, of=Branch)
         if db.scalar(stmt) is None:
             raise AppException("BRANCH_ACCESS_DENIED", "Không có quyền tại chi nhánh", 403)
     return stmt
