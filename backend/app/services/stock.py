@@ -27,9 +27,14 @@ def lock_stock(db: Session, branch: int, variants, *, create=False) -> dict[int,
     if not ids:
         raise AppException("EMPTY_ITEMS", "Thiếu dòng hàng")
     if create:
-        db.execute(insert(InventoryLevel).values([
-            dict(branch_id=branch, variant_id=v) for v in ids
-        ]).on_conflict_do_nothing(index_elements=["branch_id", "variant_id"]))
+        # Match PO receipts: lock each existing row before inserting a later variant.
+        levels = {}
+        for variant in ids:
+            db.execute(insert(InventoryLevel).values(
+                branch_id=branch, variant_id=variant
+            ).on_conflict_do_nothing(index_elements=["branch_id", "variant_id"]))
+            levels.update(lock_stock(db, branch, [variant]))
+        return levels
     rows = db.scalars(
         select(InventoryLevel)
         .where(InventoryLevel.branch_id == branch, InventoryLevel.variant_id.in_(ids))

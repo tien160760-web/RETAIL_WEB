@@ -21,7 +21,7 @@ def place_order(db: Session, *, customer: int, branch: int, items: dict[int, int
             .where(User.user_id == customer, Role.role_name == "CUSTOMER")
         ):
             raise AppException("INVALID_CUSTOMER", "Cần tài khoản khách hàng đang hoạt động", 403)
-        if not db.scalar(select(Branch.is_active).where(Branch.branch_id == branch)):
+        if not db.scalar(select(Branch.is_active).where(Branch.branch_id == branch).with_for_update(read=True)):
             raise AppException("INVALID_BRANCH", "Chi nhánh không hoạt động")
         variants = db.scalars(
             select(ProductVariant).join(Product)
