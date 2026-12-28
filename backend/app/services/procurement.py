@@ -56,7 +56,7 @@ def receive_purchase_order(
         branch_id = session.scalar(select(PurchaseOrder.branch_id).where(PurchaseOrder.po_id == po_id))
         if branch_id is None:
             raise AppException("PURCHASE_ORDER_NOT_FOUND", "Không tìm thấy đơn đặt mua", 404)
-        branches(session, received_by, "PO_RECEIVE", branch_id=branch_id)
+        branches(session, received_by, "PO_RECEIVE", branch_id=branch_id, history=True)
         order = session.scalar(
             select(PurchaseOrder)
             .where(PurchaseOrder.po_id == po_id)
@@ -65,9 +65,9 @@ def receive_purchase_order(
         )
         if order is None:
             raise AppException("PURCHASE_ORDER_NOT_FOUND", "Không tìm thấy đơn đặt mua", 404)
-        # Lock only the final branch, after the PO. FOR SHARE blocks deactivation
-        # through commit while allowing other receipts at this branch.
-        branches(session, received_by, "PO_RECEIVE", branch_id=order.branch_id, lock_branch=True)
+        # A completed request can be replayed as a historical read. Recheck
+        # current scope after locking the PO in case its branch changed.
+        branches(session, received_by, "PO_RECEIVE", branch_id=order.branch_id, history=True)
         # The PO lock serializes retries, including the final receipt.
         key = uuid5(NAMESPACE_URL, f"retail:po:{po_id}:receipt:{request_id}")
         number = f"PR-{key.hex}"
@@ -85,6 +85,8 @@ def receive_purchase_order(
                 raise AppException("RECEIPT_CONFLICT", "Mã yêu cầu đã dùng cho phiếu khác", 409)
             return finish(previous.receipt_id)
 
+        # Only new receipts require an active branch, locked through commit.
+        branches(session, received_by, "PO_RECEIVE", branch_id=order.branch_id, lock_branch=True)
         if order.status not in {"PENDING_RECEIPT", "PARTIALLY_RECEIVED"}:
             raise AppException(
                 "PURCHASE_ORDER_NOT_RECEIVABLE",

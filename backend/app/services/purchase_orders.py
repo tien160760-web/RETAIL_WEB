@@ -21,7 +21,8 @@ def save(db, actor, payload, po_id=None):
             check_state(order, "DRAFT")
         for key, value in payload.model_dump(exclude_unset=True, exclude={"items"}).items():
             setattr(order, key, value)
-        repo.branches(db, actor, "PO_CREATE", branch_id=order.branch_id)
+        if po_id is None or "branch_id" in payload.model_fields_set:
+            repo.branches(db, actor, "PO_CREATE", branch_id=order.branch_id, lock_branch=True)
         if payload.items:
             if po_id is not None:
                 order.items.clear()

@@ -8,7 +8,7 @@ from app.repositories.purchasing import paginate, search
 
 
 def query(db, actor, branch_id=None):
-    scope = branches(db, actor, *READ, branch_id=branch_id)
+    scope = branches(db, actor, *READ, branch_id=branch_id, history=True)
     return select(PurchaseReceipt).where(PurchaseReceipt.branch_id.in_(scope)).options(
         joinedload(PurchaseReceipt.branch), joinedload(PurchaseReceipt.receiver),
         joinedload(PurchaseReceipt.purchase_order).joinedload(PurchaseOrder.supplier),

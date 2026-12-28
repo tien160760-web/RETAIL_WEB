@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.exceptions import AppException
@@ -10,9 +10,11 @@ from app.repositories.purchasing import authorized_roles, paginate, search
 READ = ("PO_CREATE", "PO_RECEIVE")
 
 
-def branches(db, actor, *permissions, branch_id=None, lock_branch=False):
+def branches(db, actor, *permissions, branch_id=None, lock_branch=False, history=False):
     roles = authorized_roles(db, actor, *permissions)
-    stmt = select(Branch.branch_id).where(Branch.is_active)
+    stmt = select(Branch.branch_id)
+    if not history:
+        stmt = stmt.where(Branch.is_active)
     if "ADMIN" not in roles:
         stmt = stmt.join(UserBranchAccess, UserBranchAccess.branch_id == Branch.branch_id).where(
             UserBranchAccess.user_id == actor)
@@ -25,6 +27,15 @@ def branches(db, actor, *permissions, branch_id=None, lock_branch=False):
     return stmt
 
 
+def has_open_orders(db, branch_id):
+    # BranchService already holds FOR UPDATE on the branch. Do not lock PO
+    # rows here: posting a receipt locks the PO before locking the branch.
+    return db.scalar(select(exists().where(
+        PurchaseOrder.branch_id == branch_id,
+        PurchaseOrder.status.in_(("DRAFT", "PENDING_RECEIPT", "PARTIALLY_RECEIVED")),
+    )))
+
+
 def order_query(scope):
     return select(PurchaseOrder).where(PurchaseOrder.branch_id.in_(scope)).options(
         joinedload(PurchaseOrder.branch), joinedload(PurchaseOrder.creator),
@@ -35,7 +46,7 @@ def order_query(scope):
 
 
 def list_orders(db, actor, filters):
-    scope = branches(db, actor, *READ, branch_id=filters.branch_id)
+    scope = branches(db, actor, *READ, branch_id=filters.branch_id, history=True)
     stmt = order_query(scope)
     if filters.status:
         stmt = stmt.where(PurchaseOrder.status == filters.status)
@@ -48,13 +59,15 @@ def list_orders(db, actor, filters):
 
 
 def get_order(db, actor, po_id, *, lock=False):
-    scope = branches(db, actor, *(("PO_CREATE",) if lock else READ))
+    scope = branches(db, actor, *(("PO_CREATE",) if lock else READ), history=not lock)
     stmt = order_query(scope).where(PurchaseOrder.po_id == po_id)
     if lock:
         stmt = stmt.with_for_update(of=PurchaseOrder)
     order = db.scalar(stmt.execution_options(populate_existing=True))
     if order is None:
         raise AppException("PO_NOT_FOUND", "Không tìm thấy đơn nhập", 404)
+    if lock:
+        branches(db, actor, "PO_CREATE", branch_id=order.branch_id, lock_branch=True)
     return order
 
 

@@ -12,7 +12,8 @@ VN = timezone(timedelta(hours=7))
 
 
 def scoped_query(db, actor, model, branch_id=None, variant_id=None, q=""):
-    scope = branches(db, actor, "INVENTORY_VIEW", branch_id=branch_id)
+    scope = branches(db, actor, "INVENTORY_VIEW", branch_id=branch_id,
+                     history=model is StockMovement)
     stmt = select(model).where(model.branch_id.in_(scope)).options(
         joinedload(model.variant).joinedload(ProductVariant.product), joinedload(model.branch))
     if variant_id:

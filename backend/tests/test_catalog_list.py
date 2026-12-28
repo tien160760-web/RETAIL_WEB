@@ -1,17 +1,26 @@
 import json
+import os
 import re
 import unittest
-from pathlib import Path
 
-from app.schemas.catalog_schema import ProductPage
-import os
+from pathlib import Path
 from uuid import uuid4
 
+from dotenv import dotenv_values
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.models import Category, Product, ProductImage, ProductVariant
 from app.repositories.catalog_repository import CatalogRepository
+from app.schemas.catalog_schema import (
+    ProductPage,
+    PublicProductPage,
+)
+
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
 
 class CatalogContractTests(unittest.TestCase):
     def test_list_parameters(self):
@@ -59,28 +68,74 @@ class CatalogContractTests(unittest.TestCase):
             self.assertEqual(item.variant_count, len(item.variants))
 
 class CatalogPostgresTests(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
-        url = os.getenv("RETAIL_TEST_DATABASE_URL")
-        if not url:
+        env = dotenv_values(BACKEND_DIR / ".env")
+
+        database_url = (
+            os.environ.get("RETAIL_TEST_DATABASE_URL")
+            or env.get("RETAIL_TEST_DATABASE_URL")
+        )
+
+        if not database_url:
             raise unittest.SkipTest(
                 "Chưa cấu hình RETAIL_TEST_DATABASE_URL"
             )
 
-        engine = create_engine(url)
+        base_url = make_url(database_url)
+
+        if base_url.get_backend_name() != "postgresql":
+            raise ValueError(
+                "Catalog integration tests require PostgreSQL"
+            )
+
+        if base_url.drivername == "postgresql":
+            base_url = base_url.set(
+                drivername="postgresql+psycopg"
+            )
+
+        if base_url.drivername != "postgresql+psycopg":
+            raise ValueError(
+                "Use the synchronous psycopg driver"
+            )
+
+        engine = create_engine(base_url)
         cls.addClassCleanup(engine.dispose)
 
         db = Session(engine)
         cls.addClassCleanup(db.close)
 
-        # Tạo schema riêng cho kiểm thử
+        # Tạo schema riêng cho kiểm thử.
         schema = "catalog_test_" + uuid4().hex
-        db.execute(text(f"CREATE SCHEMA {schema}"))
-        db.execute(text(f"SET LOCAL search_path TO {schema}"))
 
-        for model in (Category, Product, ProductVariant, ProductImage):
+        db.execute(
+            text(f'CREATE SCHEMA "{schema}"')
+        )
+
+        db.execute(
+            text(f'SET LOCAL search_path TO "{schema}"')
+        )
+
+        # Kiểm tra schema độc lập trước khi tạo bảng.
+        current_schema = db.scalar(
+            text("SELECT current_schema()")
+        )
+
+        if current_schema != schema:
+            raise RuntimeError(
+                f"Test schema isolation failed. "
+                f"Expected: {schema!r}, "
+                f"Actual: {current_schema!r}"
+            )
+
+        for model in (
+            Category,
+            Product,
+            ProductVariant,
+            ProductImage,
+        ):
             model.__table__.create(db.connection())
-
         # Tạo dữ liệu kiểm thử
         db.add(Category(
             category_id=1,
@@ -123,7 +178,14 @@ class CatalogPostgresTests(unittest.TestCase):
         cls.repo = CatalogRepository(db)
         cls.repo.recalculate_base_price(2)
 
-    def products(self, *, admin=False, page=1, q=None, sort="newest"):
+    def products(
+        self,
+        *,
+        admin=False,
+        page=1,
+        q=None,
+        sort="newest",
+    ):
         result = self.repo.products(
             admin=admin,
             page=page,
@@ -132,7 +194,11 @@ class CatalogPostgresTests(unittest.TestCase):
             q=q,
             sort=sort,
         )
-        return ProductPage.model_validate(result)
+
+        if admin:
+            return ProductPage.model_validate(result)
+
+        return PublicProductPage.model_validate(result)
 
     def test_admin_product_status_filter(self):
         """Admin lọc trạng thái trước khi phân trang."""
@@ -296,24 +362,59 @@ class CatalogPostgresTests(unittest.TestCase):
                 )
 
     def test_hidden_price(self):
-        """Kiểm tra giá hiển thị khi biến thể rẻ nhất bị ẩn."""
-        public = self.products(q="SKU-2").items[0]
+        """Public không hiển thị giá của biến thể đã ẩn."""
 
-        self.assertEqual(public.base_price, 50)
+        public = self.products(
+            q="SKU-2"
+        ).items[0]
+
+        self.assertEqual(public.base_price, 300)
         self.assertEqual(public.display_price, 300)
 
+        public_detail = self.repo.detail(
+            2,
+            admin=False,
+        )
+
         self.assertEqual(
-            self.repo.detail(2, admin=False)["display_price"],
+            public_detail["base_price"],
             300,
         )
 
         self.assertEqual(
-            self.repo.detail(2, admin=True)["display_price"],
+            public_detail["display_price"],
+            300,
+        )
+
+        admin_detail = self.repo.detail(
+            2,
+            admin=True,
+        )
+
+        self.assertEqual(
+            admin_detail["base_price"],
             50,
         )
 
-        admin = self.products(admin=True, sort="price_asc")
-        self.assertEqual(admin.items[0].product_id, 2)
+        self.assertEqual(
+            admin_detail["display_price"],
+            50,
+        )
+
+        admin = self.products(
+            admin=True,
+            sort="price_asc",
+        )
+
+        self.assertEqual(
+            admin.items[0].product_id,
+            2,
+        )
+
+        self.assertEqual(
+            admin.items[0].base_price,
+            50,
+        )
 
     def test_no_active_price(self):
         """Kiểm tra sản phẩm không còn biến thể hoạt động."""
@@ -331,6 +432,7 @@ class CatalogPostgresTests(unittest.TestCase):
             self.assertEqual(result.total, 3)
             self.assertEqual(result.items[0].product_id, 2)
             self.assertIsNone(result.items[0].display_price)
+            self.assertIsNone(result.items[0].base_price)
 
 
 if __name__ == "__main__":
