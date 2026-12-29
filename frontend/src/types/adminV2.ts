@@ -417,6 +417,6 @@ export interface VariantSearchOption {
   color: string;
   size: string;
   price: number;
-  costPrice: number;
+  costPrice: number | null;
   isActive: boolean;
 }

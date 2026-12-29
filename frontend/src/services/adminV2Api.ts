@@ -897,6 +897,10 @@ export async function searchVariantsForProcurement(
     const productName = toStringVal(prod.product_name);
     const variants = Array.isArray(prod.variants) ? (prod.variants as RawRecord[]) : [];
     for (const v of variants) {
+      const costPrice =
+        typeof v.cost_price === 'number' || typeof v.cost_price === 'string'
+          ? toNumber(v.cost_price)
+          : 0;
       options.push({
         variantId: toNumber(v.variant_id),
         productId,
@@ -905,7 +909,7 @@ export async function searchVariantsForProcurement(
         color: toStringVal(v.color),
         size: toStringVal(v.size),
         price: toNumber(v.price),
-        costPrice: toNumber(v.cost_price, Math.round(toNumber(v.price) * 0.7)),
+        costPrice: costPrice > 0 ? costPrice : null,
         isActive: toBool(v.is_active, true),
       });
     }

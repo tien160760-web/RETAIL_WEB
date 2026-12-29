@@ -56,7 +56,13 @@ interface DraftOrderLine {
   color: string;
   size: string;
   orderedQty: number;
-  unitCost: number;
+  unitCost: string;
+}
+
+function draftLineTotal(line: DraftOrderLine) {
+  const qty = Number.isFinite(line.orderedQty) && line.orderedQty > 0 ? line.orderedQty : 0;
+  const cost = Number(line.unitCost);
+  return qty * (Number.isFinite(cost) && cost > 0 ? cost : 0);
 }
 
 export function PurchaseOrdersPage() {
@@ -258,7 +264,7 @@ export function PurchaseOrdersPage() {
         color: it.color,
         size: it.size,
         orderedQty: it.orderedQty,
-        unitCost: it.unitCost,
+        unitCost: String(it.unitCost),
       }))
     );
     setSkuSearch('');
@@ -282,7 +288,7 @@ export function PurchaseOrdersPage() {
         color: opt.color,
         size: opt.size,
         orderedQty: 1,
-        unitCost: opt.costPrice > 0 ? opt.costPrice : Math.max(1000, opt.price),
+        unitCost: opt.costPrice?.toString() ?? '',
       },
     ]);
   };
@@ -292,14 +298,10 @@ export function PurchaseOrdersPage() {
     field: 'orderedQty' | 'unitCost',
     rawValue: string
   ) => {
-    const parsed = Number(rawValue);
     setDraftLines((prev) =>
       prev.map((line) =>
         line.variantId === variantId
-          ? {
-              ...line,
-              [field]: Number.isFinite(parsed) ? parsed : 0,
-            }
+          ? { ...line, [field]: field === 'unitCost' ? rawValue : Number(rawValue) }
           : line
       )
     );
@@ -311,11 +313,7 @@ export function PurchaseOrdersPage() {
   };
 
   const draftTotalAmount = useMemo(
-    () =>
-      draftLines.reduce(
-        (sum, line) => sum + Math.max(0, line.orderedQty) * Math.max(0, line.unitCost),
-        0
-      ),
+    () => draftLines.reduce((sum, line) => sum + draftLineTotal(line), 0),
     [draftLines]
   );
 
@@ -335,8 +333,9 @@ export function PurchaseOrdersPage() {
           errors.items = `Số lượng đặt của SKU ${line.sku} phải là số nguyên lớn hơn 0.`;
           break;
         }
-        if (!Number.isFinite(line.unitCost) || line.unitCost <= 0) {
-          errors.items = `Đơn giá nhập của SKU ${line.sku} phải lớn hơn 0.`;
+        const cost = Number(line.unitCost);
+        if (!Number.isFinite(cost) || cost <= 0 || cost !== Number(cost.toFixed(2))) {
+          errors.items = `Đơn giá nhập của SKU ${line.sku} phải lớn hơn 0 và có tối đa 2 chữ số thập phân.`;
           break;
         }
       }
@@ -359,7 +358,7 @@ export function PurchaseOrdersPage() {
       items: draftLines.map((l) => ({
         variant_id: l.variantId,
         ordered_qty: Math.trunc(l.orderedQty),
-        unit_cost: Number(l.unitCost.toFixed(2)),
+        unit_cost: Number(l.unitCost),
       })),
     };
 
@@ -1213,8 +1212,11 @@ export function PurchaseOrdersPage() {
                           <td className="px-3 py-2.5">
                             <input
                               type="number"
-                              min={1}
-                              step={1000}
+                              required
+                              min={0.01}
+                              step={0.01}
+                              aria-label={`Đơn giá nhập của SKU ${line.sku}`}
+                              placeholder="Nhập đơn giá"
                               value={line.unitCost}
                               onChange={(e) =>
                                 updateDraftLine(
@@ -1227,9 +1229,9 @@ export function PurchaseOrdersPage() {
                             />
                           </td>
                           <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#09090B]">
-                            {formatVND(
-                              Math.max(0, line.orderedQty) * Math.max(0, line.unitCost)
-                            )}
+                            {line.unitCost.trim() === '' || !Number.isFinite(Number(line.unitCost))
+                              ? '—'
+                              : formatVND(draftLineTotal(line))}
                           </td>
                           <td className="px-3 py-2.5 text-center">
                             <button

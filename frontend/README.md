@@ -185,8 +185,8 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 - [x] Kiểm tra ẩn/hiện Sidebar theo vai trò, thông tin tài khoản trên Topbar, chặn truy cập URL trái quyền (`403`) và chuyển hướng khi hết phiên (`401`).
 - [x] Kiểm tra các trạng thái loading, empty, error và validate đầu vào trên 7 màn hình mới.
 - [x] Kiểm tra tải danh mục từ `GET /api/v1/admin/categories` và tìm biến thể theo SKU từ `/api/v1/products`.
-- [ ] Test lại CRUD nhân viên, chi nhánh và danh mục sau khi Issue #37, #38 merge vào Backend.
-- [ ] Test toàn luồng tạo đơn nhập -> nhận hàng -> tăng tồn kho và lịch sử biến động sau khi Issue #39 merge vào Backend.
+- [x] Đã kiểm thử CRUD nhân viên, chi nhánh và danh mục với Backend thật (#37, #38) + PostgreSQL.
+- [x] Đã kiểm thử toàn luồng nhà cung cấp -> đơn nhập hàng -> nhận hàng (kèm `Idempotency-Key` và retry) -> tồn kho và lịch sử biến động với Backend thật (#39) + PostgreSQL.
 
 ---
 
