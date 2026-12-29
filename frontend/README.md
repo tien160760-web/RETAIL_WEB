@@ -165,7 +165,7 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | `/suppliers` | Quản lý nhà cung cấp (UC07) | `ADMIN`, `BRANCH_MANAGER` | Toàn danh sách NCC |
 | `/purchase-orders` | Quản lý đơn nhập hàng (UC08) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Admin xem tất cả; Quản lý và Kho theo chi nhánh được gán |
 | `/purchase-receipts` | Nhận hàng và nhập kho (UC09) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Theo chi nhánh được gán |
-| `/inventory` | Tồn kho và lịch sử biến động (UC10) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Admin lọc tất cả; Quản lý và Kho khóa theo chi nhánh được gán |
+| `/inventory` | Tồn kho và lịch sử biến động (UC10) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF`, `SALES_STAFF` | Admin lọc tất cả; Quản lý, Kho và Bán hàng khóa theo chi nhánh được gán |
 
 #### Các API tích hợp (`src/services/adminV2Api.ts`)
 

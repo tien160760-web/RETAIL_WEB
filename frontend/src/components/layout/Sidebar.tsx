@@ -116,7 +116,7 @@ export function Sidebar({
           label: 'Tồn kho & Biến động',
           path: '/inventory',
           icon: Warehouse,
-          allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF'],
+          allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF', 'SALES_STAFF'],
         },
       ],
     },

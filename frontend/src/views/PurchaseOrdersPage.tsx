@@ -250,6 +250,14 @@ export function PurchaseOrdersPage() {
       return;
     }
     const fullOrder = detailRes.ok ? detailRes.data : order;
+    if (fullOrder.status !== 'DRAFT') {
+      setToast({
+        tone: 'error',
+        message: 'Chỉ có thể chỉnh sửa đơn nhập ở trạng thái Nháp.',
+      });
+      void fetchOrders();
+      return;
+    }
     setFormMode('edit');
     setEditingOrder(fullOrder);
     setSupplierId(String(fullOrder.supplierId));
@@ -430,13 +438,7 @@ export function PurchaseOrdersPage() {
   };
 
   const canEditOrder = (order: PurchaseOrderItem) => {
-    if (!canManageOrders) return false;
-    if (order.status === 'DRAFT') return true;
-    if (order.status === 'PENDING_RECEIPT') {
-      const hasReceived = order.items.some((i) => i.receivedQty > 0);
-      return !hasReceived;
-    }
-    return false;
+    return canManageOrders && order.status === 'DRAFT';
   };
 
   const canCancelOrder = (order: PurchaseOrderItem) => {

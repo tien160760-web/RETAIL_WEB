@@ -66,6 +66,13 @@ export function PurchaseReceiptsPage() {
   const [branchFilter, setBranchFilter] = useState<string>('all');
 
   const [pendingOrders, setPendingOrders] = useState<PurchaseOrderItem[]>([]);
+  const [pendingStatusFilter, setPendingStatusFilter] = useState<
+    'PENDING_RECEIPT' | 'PARTIALLY_RECEIVED'
+  >('PENDING_RECEIPT');
+  const [pendingPage, setPendingPage] = useState(1);
+  const [pendingPageSize, setPendingPageSize] = useState(10);
+  const [pendingReceiptTotal, setPendingReceiptTotal] = useState(0);
+  const [partialReceiptTotal, setPartialReceiptTotal] = useState(0);
   const [isLoadingPending, setIsLoadingPending] = useState(true);
   const [pendingError, setPendingError] = useState<string | null>(null);
 
@@ -129,38 +136,59 @@ export function PurchaseReceiptsPage() {
   const fetchPendingOrders = useCallback(async () => {
     setIsLoadingPending(true);
     setPendingError(null);
-    const [pendingRes, partialRes] = await Promise.all([
+    const otherStatus =
+      pendingStatusFilter === 'PENDING_RECEIPT'
+        ? 'PARTIALLY_RECEIVED'
+        : 'PENDING_RECEIPT';
+
+    const [activeRes, otherRes] = await Promise.all([
       listPurchaseOrders({
-        status: 'PENDING_RECEIPT',
+        status: pendingStatusFilter,
         branchId: resolvedBranchId,
-        page: 1,
-        pageSize: 50,
+        page: pendingPage,
+        pageSize: pendingPageSize,
       }),
       listPurchaseOrders({
-        status: 'PARTIALLY_RECEIVED',
+        status: otherStatus,
         branchId: resolvedBranchId,
         page: 1,
-        pageSize: 50,
+        pageSize: 1,
       }),
     ]);
 
-    if (!pendingRes.ok && !partialRes.ok) {
+    if (!activeRes.ok) {
       setPendingOrders([]);
-      setPendingError(pendingRes.error.message);
+      setPendingError(activeRes.error.message);
       setIsLoadingPending(false);
       return;
     }
 
-    const mergedMap = new Map<number, PurchaseOrderItem>();
-    if (pendingRes.ok) {
-      pendingRes.data.items.forEach((o) => mergedMap.set(o.poId, o));
+    if (
+      pendingPage > 1 &&
+      activeRes.data.items.length === 0 &&
+      activeRes.data.total > 0
+    ) {
+      setPendingPage(Math.max(1, Math.ceil(activeRes.data.total / pendingPageSize)));
+      setIsLoadingPending(false);
+      return;
     }
-    if (partialRes.ok) {
-      partialRes.data.items.forEach((o) => mergedMap.set(o.poId, o));
+
+    setPendingOrders(activeRes.data.items);
+    if (pendingStatusFilter === 'PENDING_RECEIPT') {
+      setPendingReceiptTotal(activeRes.data.total);
+      if (otherRes.ok) setPartialReceiptTotal(otherRes.data.total);
+    } else {
+      setPartialReceiptTotal(activeRes.data.total);
+      if (otherRes.ok) setPendingReceiptTotal(otherRes.data.total);
     }
-    setPendingOrders(Array.from(mergedMap.values()));
     setIsLoadingPending(false);
-  }, [resolvedBranchId]);
+  }, [resolvedBranchId, pendingStatusFilter, pendingPage, pendingPageSize]);
+
+  const totalReceivableOrders = pendingReceiptTotal + partialReceiptTotal;
+  const activePendingTotal =
+    pendingStatusFilter === 'PENDING_RECEIPT'
+      ? pendingReceiptTotal
+      : partialReceiptTotal;
 
   const fetchReceiptHistory = useCallback(async () => {
     setIsLoadingHistory(true);
@@ -515,7 +543,7 @@ export function PurchaseReceiptsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <StatCard
           label="Đơn nhập chờ tiếp nhận"
-          value={pendingOrders.length}
+          value={totalReceivableOrders}
           hint="Trạng thái Chờ nhận / Nhận một phần"
           icon={<PackageCheck className="w-4 h-4" />}
           tone="amber"
@@ -557,7 +585,7 @@ export function PurchaseReceiptsPage() {
             }`}
           >
             <PackageCheck className="w-4 h-4" />
-            <span>Đơn cần nhận hàng ({pendingOrders.length})</span>
+            <span>Đơn cần nhận hàng ({totalReceivableOrders})</span>
           </button>
           <button
             type="button"
@@ -577,6 +605,7 @@ export function PurchaseReceiptsPage() {
           value={branchFilter}
           onChange={(e) => {
             setBranchFilter(e.target.value);
+            setPendingPage(1);
             setReceiptPage(1);
           }}
           aria-label="Lọc theo chi nhánh"
@@ -599,13 +628,45 @@ export function PurchaseReceiptsPage() {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left: Receivable POs list */}
           <div className="xl:col-span-5 polaris-card overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA]">
-              <h2 className="text-[13.5px] font-bold text-[#09090B]">
-                Danh sách đơn nhập chờ nhận hàng
-              </h2>
-              <p className="text-[12px] text-[#71717A] mt-0.5">
-                Chọn một đơn nhập để kiểm đếm và tạo phiếu nhập kho.
-              </p>
+            <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA] space-y-2.5">
+              <div>
+                <h2 className="text-[13.5px] font-bold text-[#09090B]">
+                  Danh sách đơn nhập chờ nhận hàng
+                </h2>
+                <p className="text-[12px] text-[#71717A] mt-0.5">
+                  Chọn một đơn nhập để kiểm đếm và tạo phiếu nhập kho.
+                </p>
+              </div>
+              <div className="inline-flex p-0.5 rounded-[8px] bg-[#F4F4F5] border border-[#E4E4E7]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingStatusFilter('PENDING_RECEIPT');
+                    setPendingPage(1);
+                  }}
+                  className={`h-[30px] px-2.5 rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                    pendingStatusFilter === 'PENDING_RECEIPT'
+                      ? 'bg-white text-[#09090B] shadow-2xs'
+                      : 'text-[#52525B] hover:text-[#09090B]'
+                  }`}
+                >
+                  Chờ nhận ({pendingReceiptTotal})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingStatusFilter('PARTIALLY_RECEIVED');
+                    setPendingPage(1);
+                  }}
+                  className={`h-[30px] px-2.5 rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                    pendingStatusFilter === 'PARTIALLY_RECEIVED'
+                      ? 'bg-white text-[#09090B] shadow-2xs'
+                      : 'text-[#52525B] hover:text-[#09090B]'
+                  }`}
+                >
+                  Nhận một phần ({partialReceiptTotal})
+                </button>
+              </div>
             </div>
 
             {isLoadingPending ? (
@@ -683,6 +744,19 @@ export function PurchaseReceiptsPage() {
                   );
                 })}
               </div>
+            )}
+
+            {!isLoadingPending && !pendingError && activePendingTotal > 0 && (
+              <PaginationBar
+                page={pendingPage}
+                pageSize={pendingPageSize}
+                total={activePendingTotal}
+                onPageChange={setPendingPage}
+                onPageSizeChange={(size) => {
+                  setPendingPageSize(size);
+                  setPendingPage(1);
+                }}
+              />
             )}
           </div>
 
