@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
 from app.repositories.branch_repository import BranchRepository
+from app.repositories.purchase_orders import has_open_orders
 from app.schemas.branch_schema import (
     BranchCreateRequest,
     BranchUpdateRequest,
@@ -225,6 +226,14 @@ class BranchService:
                     manager_user_id=fields["manager_user_id"],
                     branch_id=branch_id,
                 )
+
+            if branch.is_active and fields.get("is_active") is False:
+                if has_open_orders(self.db, branch_id):
+                    raise AppException(
+                        "BRANCH_HAS_OPEN_PURCHASE_ORDERS",
+                        "Không thể ngừng hoạt động chi nhánh còn đơn nhập chưa hoàn tất",
+                        409,
+                    )
 
             self.branches.update_branch(
                 branch=branch,

@@ -127,7 +127,7 @@
 
   ALTER TABLE purchase_order_items 
   ADD CONSTRAINT chk_po_items_cost_valid 
-  CHECK (unit_cost > 0 AND line_total >= 0);
+  CHECK (unit_cost > 0 AND line_total = ordered_qty * unit_cost);
   ```
 * **Ràng buộc đánh giá hợp lệ:**
   ```sql
@@ -247,6 +247,7 @@ Các revision tạo thành một chuỗi duy nhất:
 | `011` | Sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` |
 | `012` | Khóa toàn vẹn dữ liệu bằng `CHECK`, chuẩn hóa `ON DELETE` và trigger `updated_at` |
 | `013` | Bổ sung partial unique index `uq_customer_addresses_one_default_per_user` (mỗi user tối đa 1 địa chỉ mặc định) |
+| `014` | Cho phép đơn nháp, kiểm tra thành tiền từng dòng và thêm index tra cứu biến động theo chứng từ. |
 
 `customer_addresses` chỉ được tạo ở revision `002`; các revision `003` trở đi không tạo lại bảng này. Revision `004` là điểm bắt đầu phần catalog, phụ thuộc Auth/RBAC tại `003`.
 Revision `003` bỏ index `customer_addresses.user_id`; revision `010` khôi phục index phục vụ truy vấn theo khách hàng. Metadata dùng naming convention tương thích tên mặc định PostgreSQL cho PK, UNIQUE, CHECK (giữ tên constraint đã khai báo), FK và index, để autogenerate render thao tác drop/recreate có tên.
@@ -421,7 +422,7 @@ WHERE status NOT IN ('PENDING', 'COMPLETED', 'FAILED');
 
 SELECT po_id FROM purchase_orders
 WHERE status NOT IN (
-    'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
+    'DRAFT', 'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
 );
 
 SELECT transfer_id FROM stock_transfers
@@ -462,3 +463,26 @@ HAVING COUNT(*) > 1;
 
 ---
 
+
+## Nhập hàng và tồn kho (UC07–09)
+
+Chạy từ `backend/`. Với bản sao dữ liệu 012 hoặc 013 đã sao lưu, chạy
+`psql -v ON_ERROR_STOP=1 -f scripts/preflight_procurement.sql` trên đúng database
+đích qua cấu hình libpq. Đối chiếu chứng từ nếu có lỗi trước khi nâng cấp.
+Migration 014 kiểm tra cả dòng cũ, không tự sửa số tiền. Downgrade về 013
+sẽ thất bại nếu còn đơn DRAFT. ERD giữ nguyên bảng và quan hệ.
+
+1. Cài `python -m pip install -r requirements-test.txt`, cấu hình DATABASE_URL và SECRET_KEY.
+2. Chạy `python -m alembic upgrade head` rồi `python -m alembic check`.
+3. Trên DB dev, chạy `python -m scripts.seed_dev` hai lần. Kiểm tra 2 NCC DEMO-SUP và DEMO-OLD,
+   4 đơn DEMO ở Hà Nội và TP.HCM, 1 phiếu DEMO-RECEIPT. Chạy lại không cộng tồn thêm.
+4. Đặt RETAIL_TEST_DATABASE_URL trỏ tới PostgreSQL riêng có quyền tạo schema,
+   chạy `python -m unittest discover -s tests`. Không dùng DB thật.
+5. Trong Swagger /docs, dùng quản lý Hà Nội xác nhận DEMO-hanoi-DRAFT.
+   Nhân viên kho nhận một phần với UUID mới, gửi lại đúng yêu cầu với cùng UUID.
+   Kiểm tra chỉ có một phiếu mới và mỗi dòng tăng tồn đúng một lần qua
+   `GET /api/v1/inventory/movements`. Xem [API Contract](../backend/api-contract.md).
+
+Giao dịch khóa đơn trước, sau đó khóa tồn theo thứ tự variant_id. Mã phiếu
+duy nhất được tạo từ po_id và Idempotency-Key. Nếu ghi sổ kho thất bại,
+cả phiếu, tồn và số lượng đã nhận đều rollback.
