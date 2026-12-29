@@ -41,3 +41,38 @@ class CheckoutTests(StockFixture, unittest.TestCase):
             self.assertFalse(expire_one(db))
         self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels"), [(0,)])
         self.assertEqual(self.rows("SELECT order_status FROM orders"), [("CANCELLED",)])
+
+class CategoryCheckoutTests(StockFixture, unittest.TestCase):
+    def test_checkout_requires_visible_category_path(self):
+        from app.repositories.catalog_repository import CatalogRepository
+
+        self.seed_inventory(2)
+        with self.engine.begin() as db:
+            db.exec_driver_sql("""
+                INSERT INTO roles(role_name) VALUES ('CUSTOMER') ON CONFLICT DO NOTHING;
+                INSERT INTO user_roles SELECT 4, role_id FROM roles WHERE role_name='CUSTOMER';
+                INSERT INTO categories(category_id, category_name, slug, parent_id)
+                VALUES (2, 'Root', 'root', NULL), (3, 'Middle', 'middle', 2);
+                UPDATE categories SET parent_id=3 WHERE category_id=1;
+            """)
+
+        def buy():
+            with Session(self.engine) as db:
+                return place_order(db, customer=4, branch=2, items={1: 1},
+                                   name="Test", phone="000", address="Test")
+
+        for hidden in (2, 3, 1):
+            with self.engine.begin() as db:
+                db.exec_driver_sql("UPDATE categories SET is_active=(category_id <> %s)", (hidden,))
+            with Session(self.engine) as db:
+                self.assertIsNone(CatalogRepository(db).detail(1, admin=False))
+            with self.assertRaises(AppException) as error:
+                buy()
+            self.assertEqual(error.exception.code, "UNAVAILABLE")
+            self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels"), [(0,)])
+            self.assertEqual(self.rows("SELECT count(*) FROM orders"), [(0,)])
+
+        with self.engine.begin() as db:
+            db.exec_driver_sql("UPDATE categories SET is_active=true")
+        self.assertIsNotNone(buy())
+        self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels"), [(1,)])

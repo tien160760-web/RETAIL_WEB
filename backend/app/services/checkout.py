@@ -1,13 +1,14 @@
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
 from app.models import (
     Branch, Order, OrderItem, OrderStatusHistory, Payment, Product, ProductVariant, Role, User, UserRole,
 )
+from app.repositories.category_repository import ACTIVE_CATEGORIES_CTE
 from app.services.stock import lock_stock, reserve
 
 
@@ -26,6 +27,9 @@ def place_order(db: Session, *, customer: int, branch: int, items: dict[int, int
         variants = db.scalars(
             select(ProductVariant).join(Product)
             .where(ProductVariant.variant_id.in_(items), ProductVariant.is_active, Product.is_active)
+            .where(Product.category_id.in_(text(
+                ACTIVE_CATEGORIES_CTE + "SELECT category_id FROM active_categories"
+            )))
             .order_by(ProductVariant.variant_id).with_for_update(read=True, of=ProductVariant)
             .execution_options(populate_existing=True)
         ).all()
