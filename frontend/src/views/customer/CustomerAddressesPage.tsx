@@ -21,6 +21,7 @@ import {
   deleteCustomerAddress,
   fetchCustomerAddresses,
   formatFullAddress,
+  isAddressNotFoundError,
   isUnauthorizedError,
   setDefaultCustomerAddress,
   updateCustomerAddress,
@@ -148,6 +149,14 @@ function AddressesContent({
         handleSessionExpired();
         return;
       }
+      if (editingAddress && isAddressNotFoundError(err)) {
+        setIsModalOpen(false);
+        setBannerError(
+          'Địa chỉ này không còn tồn tại hoặc đã bị xóa. Danh sách đã được cập nhật lại.'
+        );
+        await loadAddresses();
+        return;
+      }
       const classified = classifyCustomerError(err);
       setFormError(classified.message);
     } finally {
@@ -168,6 +177,13 @@ function AddressesContent({
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) {
         handleSessionExpired();
+        return;
+      }
+      if (isAddressNotFoundError(err)) {
+        setBannerError(
+          'Địa chỉ này không còn tồn tại hoặc đã bị xóa. Danh sách đã được cập nhật lại.'
+        );
+        await loadAddresses();
         return;
       }
       setBannerError(classifyCustomerError(err).message);
@@ -194,6 +210,13 @@ function AddressesContent({
         return;
       }
       setDeleteTarget(null);
+      if (isAddressNotFoundError(err)) {
+        setBannerError(
+          'Địa chỉ này không còn tồn tại hoặc đã bị xóa trước đó. Danh sách đã được cập nhật lại.'
+        );
+        await loadAddresses();
+        return;
+      }
       setBannerError(classifyCustomerError(err).message);
     } finally {
       setIsDeleting(false);
@@ -208,7 +231,7 @@ function AddressesContent({
     <div className="customer-account-card">
       <div className="customer-account-card-header">
         <div>
-          <span className="customer-eyebrow">SỔ ĐỊA CHỈ (UC03)</span>
+          <span className="customer-eyebrow">SỔ ĐỊA CHỈ</span>
           <h1>Địa chỉ nhận hàng</h1>
           <p>Quản lý nhiều địa chỉ giao hàng và chọn địa chỉ mặc định khi đặt hàng.</p>
         </div>
@@ -617,7 +640,7 @@ function AddressesContent({
 
 export function CustomerAddressesPage() {
   return (
-    <CustomerAccountShell>
+    <CustomerAccountShell requireCustomerOnly>
       {({ handleSessionExpired }) => (
         <AddressesContent handleSessionExpired={handleSessionExpired} />
       )}

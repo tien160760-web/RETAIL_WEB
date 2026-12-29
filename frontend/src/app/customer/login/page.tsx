@@ -16,9 +16,20 @@ function CustomerLoginInner() {
       const from = searchParams.get('from');
       const isSafe = Boolean(from && from.startsWith('/') && !from.startsWith('//'));
       if (currentUser.role === 'CUSTOMER') {
-        router.replace(isSafe && !from!.startsWith('/products') ? from! : '/shop');
+        const isAllowedForCustomer =
+          isSafe &&
+          (from!.startsWith('/shop') ||
+            (from!.startsWith('/customer/') &&
+              !from!.startsWith('/customer/login') &&
+              !from!.startsWith('/customer/register')));
+        router.replace(isAllowedForCustomer ? from! : '/shop');
       } else {
-        router.replace(isSafe ? from! : '/products');
+        const isAllowedForStaff =
+          isSafe &&
+          !from!.startsWith('/customer/addresses') &&
+          !from!.startsWith('/customer/login') &&
+          !from!.startsWith('/customer/register');
+        router.replace(isAllowedForStaff ? from! : '/products');
       }
     }
   }, [currentUser, isAuthChecking, router, searchParams]);

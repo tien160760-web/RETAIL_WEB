@@ -38,9 +38,20 @@ export function CustomerLoginPage() {
         return;
       }
       if (result.role && result.role !== 'CUSTOMER') {
-        router.replace(isSafeFrom ? fromPath! : '/products');
+        const isAllowedForStaff =
+          isSafeFrom &&
+          !fromPath!.startsWith('/customer/addresses') &&
+          !fromPath!.startsWith('/customer/login') &&
+          !fromPath!.startsWith('/customer/register');
+        router.replace(isAllowedForStaff ? fromPath! : '/products');
       } else {
-        router.replace(isSafeFrom && !fromPath!.startsWith('/products') ? fromPath! : '/shop');
+        const isAllowedForCustomer =
+          isSafeFrom &&
+          (fromPath!.startsWith('/shop') ||
+            (fromPath!.startsWith('/customer/') &&
+              !fromPath!.startsWith('/customer/login') &&
+              !fromPath!.startsWith('/customer/register')));
+        router.replace(isAllowedForCustomer ? fromPath! : '/shop');
       }
     } finally {
       setSubmitting(false);

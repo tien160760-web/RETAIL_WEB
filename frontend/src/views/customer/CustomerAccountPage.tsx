@@ -98,6 +98,9 @@ function ProfileContent({
       return;
     }
 
+    const clearedExistingPhone =
+      Boolean(profile?.phone.trim()) && phone.trim() === '';
+
     setSubmitting(true);
     try {
       const updated = await updateCustomerProfile({
@@ -114,7 +117,13 @@ function ProfileContent({
         email: updated.email,
         isActive: updated.isActive,
       });
-      setSuccessMsg('Đã cập nhật thông tin cá nhân thành công.');
+      if (clearedExistingPhone && updated.phone.trim() !== '') {
+        setSuccessMsg(
+          'Đã cập nhật họ và tên. Lưu ý: Backend hiện chưa hỗ trợ xóa trống số điện thoại đã lưu.'
+        );
+      } else {
+        setSuccessMsg('Đã cập nhật thông tin cá nhân thành công.');
+      }
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) {
         handleSessionExpired();

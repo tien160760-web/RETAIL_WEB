@@ -71,6 +71,13 @@ export function isUnauthorizedError(error: unknown): boolean {
   return error instanceof CustomerApiError && error.status === 401;
 }
 
+export function isAddressNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof CustomerApiError &&
+    (error.status === 404 || error.code === 'ADDRESS_NOT_FOUND')
+  );
+}
+
 export const ADDRESS_PHONE_REGEX = /^(?:0|\+84)[1-9][0-9]{8}$/;
 
 export function validateAddressRecipientPhone(raw: string): string | null {
@@ -260,7 +267,8 @@ export async function updateCustomerProfile(payload: {
       cache: 'no-store',
       body: JSON.stringify({
         full_name: payload.fullName.trim(),
-        phone: payload.phone ? payload.phone.trim() : '',
+        phone:
+          payload.phone && payload.phone.trim() ? payload.phone.trim() : null,
       }),
     },
     true

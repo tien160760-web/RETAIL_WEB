@@ -3,14 +3,18 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, MapPin, ShoppingBag, UserRound } from 'lucide-react';
+import { LogOut, MapPin, ShieldAlert, ShoppingBag, UserRound } from 'lucide-react';
 import { useAdminContext } from '../../context/AdminContext';
 
 type CustomerAccountShellProps = {
+  requireCustomerOnly?: boolean;
   children: (helpers: { handleSessionExpired: () => void }) => ReactNode;
 };
 
-export function CustomerAccountShell({ children }: CustomerAccountShellProps) {
+export function CustomerAccountShell({
+  requireCustomerOnly = false,
+  children,
+}: CustomerAccountShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { currentUser, isAuthChecking, logout } = useAdminContext();
@@ -51,6 +55,9 @@ export function CustomerAccountShell({ children }: CustomerAccountShellProps) {
     );
   }
 
+  const isCustomer = currentUser.role === 'CUSTOMER';
+  const isBlockedNonCustomer = requireCustomerOnly && !isCustomer;
+
   return (
     <div className="customer-page customer-account-page">
       <div className="customer-account-layout">
@@ -73,13 +80,20 @@ export function CustomerAccountShell({ children }: CustomerAccountShellProps) {
               <UserRound size={16} />
               <span>Thông tin cá nhân</span>
             </Link>
-            <Link
-              href="/customer/addresses"
-              className={pathname === '/customer/addresses' ? 'is-active' : ''}
-            >
-              <MapPin size={16} />
-              <span>Sổ địa chỉ nhận hàng</span>
-            </Link>
+            {isCustomer ? (
+              <Link
+                href="/customer/addresses"
+                className={pathname === '/customer/addresses' ? 'is-active' : ''}
+              >
+                <MapPin size={16} />
+                <span>Sổ địa chỉ nhận hàng</span>
+              </Link>
+            ) : (
+              <Link href="/products">
+                <ShieldAlert size={16} />
+                <span>Khu vực quản trị</span>
+              </Link>
+            )}
             <Link href="/shop/products">
               <ShoppingBag size={16} />
               <span>Tiếp tục mua sắm</span>
@@ -96,7 +110,29 @@ export function CustomerAccountShell({ children }: CustomerAccountShellProps) {
         </aside>
 
         <section className="customer-account-content">
-          {children({ handleSessionExpired })}
+          {isBlockedNonCustomer ? (
+            <div className="customer-account-card">
+              <div className="customer-error-state" role="alert">
+                <ShieldAlert size={32} />
+                <span className="customer-eyebrow">PHÂN QUYỀN TRUY CẬP</span>
+                <h1>Chỉ dành cho tài khoản khách hàng</h1>
+                <p>
+                  Sổ địa chỉ nhận hàng chỉ áp dụng cho tài khoản khách hàng (CUSTOMER).
+                  Tài khoản nội bộ không thể truy cập hoặc gọi API này.
+                </p>
+                <div className="customer-state-actions">
+                  <Link href="/products" className="customer-button customer-button-dark">
+                    Về khu vực quản trị
+                  </Link>
+                  <Link href="/shop/products" className="customer-button customer-button-outline">
+                    Xem cửa hàng
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : (
+            children({ handleSessionExpired })
+          )}
         </section>
       </div>
     </div>
