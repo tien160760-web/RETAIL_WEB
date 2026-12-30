@@ -12,8 +12,19 @@ from PIL import Image
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
-from app.models import Order, Refund, Return, ReturnItem, StockMovement
-from app.services.stock import lock_stock
+from app.models import (
+    Branch,
+    Order,
+    Refund,
+    Return,
+    ReturnItem,
+    Role,
+    StockMovement,
+    User,
+    UserBranchAccess,
+    UserRole,
+)
+from app.services.stock import lock_stock, require_access
 
 
 def window_days():
@@ -57,14 +68,49 @@ def find_order(db, order_id, scope):
     return order
 
 
-def staff_record(db, id, branch):
-    order_id = (
-        select(Return.order_id)
-        .where(Return.return_id == id, Return.return_branch_id == branch)
-        .scalar_subquery()
+def lock_staff_scope(db, actor, branch):
+    # Follow staff assignment's Branch -> User -> access order. Read scalars
+    # from PostgreSQL because JWT dependencies loaded these before the wait.
+    active = db.scalar(
+        select(Branch.is_active)
+        .where(Branch.branch_id == branch)
+        .with_for_update(read=True)
     )
+    if not active:
+        raise AppException("FORBIDDEN", "Chi nhánh đã ngừng hoạt động", 403)
+    enabled = db.scalar(
+        select(User.is_active).where(User.user_id == actor).with_for_update(read=True)
+    )
+    roles = db.scalars(
+        select(Role.role_name)
+        .join(UserRole)
+        .where(UserRole.user_id == actor)
+        .with_for_update(read=True, of=UserRole)
+    ).all()
+    branches = db.scalars(
+        select(UserBranchAccess.branch_id)
+        .where(UserBranchAccess.user_id == actor)
+        .with_for_update(read=True)
+    ).all()
+    if not enabled or roles != ["SALES_STAFF"] or branches != [branch]:
+        raise AppException("FORBIDDEN", "Phân công không hợp lệ", 403)
+    require_access(db, actor, branch, "RETURN_PROCESS")
+
+
+def staff_record(db, id, user):
+    branch = user.branch_accesses[0].branch_id
+    scope = (Return.return_id == id, Return.return_branch_id == branch)
+    order_id = select(Return.order_id).where(*scope).scalar_subquery()
     order = find_order(db, order_id, Order.branch_id == branch)
-    return next(r for r in order.returns if r.return_id == id)
+    record = db.scalar(
+        select(Return)
+        .where(*scope, Return.order_id == order.order_id)
+        .with_for_update()
+    )
+    if record is None:
+        raise HTTPException(404, "Không tìm thấy phiếu")
+    lock_staff_scope(db, user.user_id, order.branch_id)
+    return record
 
 
 def used(order, *, completed_only=False):

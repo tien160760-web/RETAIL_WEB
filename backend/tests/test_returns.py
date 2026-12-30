@@ -2,7 +2,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Barrier
-from time import time
+from time import monotonic, sleep, time
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -23,6 +23,8 @@ class Returns(StockFixture, TestCase):
         with self.engine.begin() as c:
             c.exec_driver_sql("""
             TRUNCATE orders RESTART IDENTITY CASCADE;
+            UPDATE branches SET is_active=true WHERE branch_id=2;
+            UPDATE user_branch_access SET branch_id=2 WHERE user_id=4;
             DELETE FROM user_roles WHERE user_id in (1,2,3);
             INSERT INTO roles(role_name) VALUES ('CUSTOMER') ON CONFLICT DO NOTHING;
             INSERT INTO user_roles SELECT 1,role_id FROM roles WHERE role_name='SALES_STAFF';
@@ -235,3 +237,109 @@ class Returns(StockFixture, TestCase):
         assert self.call(4, "/1/refund", {}).json()["amount"] == "19.50"
         self.data["items"].pop()
         assert self.call(2, "", self.data).status_code == 201
+
+    def deactivate(self):
+        with self.engine.begin() as c:
+            c.exec_driver_sql("""
+                INSERT INTO user_roles SELECT 3,role_id FROM roles WHERE role_name='ADMIN'
+                ON CONFLICT DO NOTHING
+            """)
+        token = jwt.encode(
+            {"sub": "3", "exp": int(time()) + 300},
+            settings.SECRET_KEY,
+            algorithm="HS256",
+        )
+        return self.client.patch(
+            "/api/v1/branches/2",
+            json={"is_active": False},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    def wait_for_blocked(self, connection, pid):
+        deadline = monotonic() + 5
+        while monotonic() < deadline:
+            blocked = connection.exec_driver_sql(
+                "SELECT pid FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid))",
+                (pid,),
+            ).scalar()
+            if blocked:
+                return blocked
+            connection.exec_driver_sql("SELECT pg_stat_clear_snapshot()")
+            sleep(0.02)
+        self.fail("Expected PostgreSQL row lock wait")
+
+    def while_order_locked(self, path, body, change=None):
+        with ThreadPoolExecutor(1) as pool:
+            with self.engine.begin() as lock:
+                pid = lock.exec_driver_sql(
+                    "SELECT pg_backend_pid() FROM orders WHERE order_id=1 FOR UPDATE"
+                ).scalar_one()
+                pending = pool.submit(self.call, 4, path, body)
+                self.wait_for_blocked(lock, pid)
+                if change:
+                    lock.exec_driver_sql(change)
+                else:
+                    assert self.deactivate().status_code == 200
+            return pending.result(timeout=10).status_code
+
+    def approve(self):
+        assert self.call(2, "", self.data).status_code == 201
+        assert self.call(4, "/1/review", {"status": "APPROVED"}).status_code == 200
+
+    def test_deactivate_before_receive(self):
+        self.approve()
+        result = self.while_order_locked("/1/receive", self.receive)
+        evidence = (
+            result,
+            self.rows(
+                "SELECT status, received_qty, restock_qty FROM returns JOIN return_items USING(return_id)"
+            ),
+            self.rows("SELECT on_hand_qty FROM inventory_levels"),
+            self.rows("SELECT movement_type,qty_change FROM stock_movements"),
+        )
+        assert evidence == (403, [("APPROVED", 0, 0)], [], [])
+
+    def test_receive_before_deactivate(self):
+        self.approve()
+        self.seed_inventory(1)
+        with ThreadPoolExecutor(2) as pool:
+            with self.engine.begin() as lock:
+                pid = lock.exec_driver_sql(
+                    "SELECT pg_backend_pid() FROM inventory_levels FOR UPDATE"
+                ).scalar_one()
+                receipt = pool.submit(self.call, 4, "/1/receive", self.receive)
+                receiver = self.wait_for_blocked(lock, pid)
+                closing = pool.submit(self.deactivate)
+                self.wait_for_blocked(lock, receiver)
+            assert receipt.result(timeout=10).status_code == 200
+            assert closing.result(timeout=10).status_code == 200
+        assert self.rows("SELECT on_hand_qty FROM inventory_levels") == [(2,)]
+        assert self.rows("SELECT qty_change FROM stock_movements") == [(1,)]
+        assert self.call(4, "/1/receive", self.receive).status_code == 403
+
+    def test_reassign_before_review(self):
+        assert self.call(2, "", self.data).status_code == 201
+        assert (
+            self.while_order_locked(
+                "/1/review",
+                {"status": "APPROVED"},
+                "UPDATE user_branch_access SET branch_id=1 WHERE user_id=4",
+            )
+            == 403
+        )
+        assert self.rows("SELECT status FROM returns") == [("REQUESTED",)]
+
+    def test_deactivate_before_refund(self):
+        self.approve()
+        assert self.call(4, "/1/receive", self.receive).status_code == 200
+        assert self.while_order_locked("/1/refund", {}) == 403
+        assert self.rows("SELECT count(*) FROM refunds") == [(0,)]
+
+    def test_deactivate_before_cancel_refund(self):
+        with self.engine.begin() as c:
+            c.exec_driver_sql(
+                "UPDATE orders SET order_status='CANCELLED',payment_status='REFUND_PENDING'"
+            )
+        assert self.while_order_locked("/1/refund?cancelled=true", {}) == 403
+        assert self.rows("SELECT count(*) FROM refunds") == [(0,)]
+        assert self.rows("SELECT payment_status FROM orders") == [("REFUND_PENDING",)]

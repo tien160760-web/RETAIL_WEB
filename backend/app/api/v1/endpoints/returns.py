@@ -189,7 +189,7 @@ def queue(
 @router.patch("/staff/returns/{id}/review")
 def review(id: Positive, data: Review, user: Staff, db: Database) -> Detail:
     with transaction(db):
-        record = service.staff_record(db, id, user.branch_accesses[0].branch_id)
+        record = service.staff_record(db, id, user)
         service.review(record, user, data)
         return detail(record, False)
 
@@ -197,7 +197,7 @@ def review(id: Positive, data: Review, user: Staff, db: Database) -> Detail:
 @router.patch("/staff/returns/{id}/receive")
 def receive(id: Positive, data: Receive, user: Staff, db: Database) -> Detail:
     with transaction(db):
-        record = service.staff_record(db, id, user.branch_accesses[0].branch_id)
+        record = service.staff_record(db, id, user)
         service.receive(db, record, user, data)
         return detail(record, False)
 
@@ -207,12 +207,13 @@ def refund(
     id: Positive, data: Attempt, user: Staff, db: Database, cancelled: bool = False
 ) -> RefundView:
     """When cancelled=true, id is the cancelled order ID instead of a return ID."""
-    branch = user.branch_accesses[0].branch_id
     with transaction(db):
-        record = None if cancelled else service.staff_record(db, id, branch)
-        order = (
-            record.order
-            if record
-            else service.find_order(db, id, Order.branch_id == branch)
-        )
+        if cancelled:
+            branch = user.branch_accesses[0].branch_id
+            order = service.find_order(db, id, Order.branch_id == branch)
+            service.lock_staff_scope(db, user.user_id, order.branch_id)
+            record = None
+        else:
+            record = service.staff_record(db, id, user)
+            order = record.order
         return service.refund(db, order, record, user, data)
