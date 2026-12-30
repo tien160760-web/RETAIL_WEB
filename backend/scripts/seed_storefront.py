@@ -4,13 +4,13 @@ import argparse
 from decimal import Decimal
 from typing import NamedTuple
 
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.permissions import ROLE_PERMISSION_MATRIX
 from app.models import (
-    Category, InventoryLevel, Product, ProductImage, ProductVariant, Supplier,
+    Category, InventoryLevel, Product, ProductImage, ProductVariant, StockMovement, Supplier,
     UserBranchAccess,
 )
 from app.services.catalog import recalculate_product_base_price
@@ -254,6 +254,38 @@ def _seed_product(session: Session, category_id: int, image_group: str, fixture:
     return [variant.variant_id for variant in variants]
 
 
+def _seed_opening_balances(session: Session, stock: list[dict]) -> None:
+    # Include untouched legacy storefront rows, never reconstruct an existing ledger.
+    expected = [
+        (row["branch_id"], row["variant_id"], row["on_hand_qty"])
+        for row in stock if row["on_hand_qty"] > 0
+    ]
+    level = InventoryLevel
+    levels = session.scalars(
+        select(level).where(
+            tuple_(level.branch_id, level.variant_id, level.on_hand_qty).in_(expected),
+            level.reserved_qty == 0,
+            level.reorder_level == 5,
+        ).order_by(level.branch_id, level.variant_id).with_for_update()
+    ).all()
+    # Read history after locking so a concurrent stock update is visible.
+    recorded = set(session.execute(
+        select(StockMovement.branch_id, StockMovement.variant_id)
+        .where(tuple_(StockMovement.branch_id, StockMovement.variant_id).in_(
+            [(row.branch_id, row.variant_id) for row in levels]
+        ))
+        .distinct()
+    ))
+    session.add_all([
+        StockMovement(
+            branch_id=row.branch_id, variant_id=row.variant_id,
+            movement_type="OPENING_BALANCE", reference_type="inventory_levels",
+            reference_id=row.inventory_id, qty_change=row.on_hand_qty, balance_after=row.on_hand_qty,
+        )
+        for row in levels if (row.branch_id, row.variant_id) not in recorded
+    ])
+
+
 def seed_storefront_data(database_url: str, passwords: dict[str, str] | None = None) -> None:
     """Insert the storefront in one transaction. Omit passwords for RBAC-only data."""
     engine = create_engine(database_url)
@@ -288,6 +320,7 @@ def seed_storefront_data(database_url: str, passwords: dict[str, str] | None = N
             session.execute(insert(InventoryLevel).values(stock).on_conflict_do_nothing(
                 index_elements=[InventoryLevel.branch_id, InventoryLevel.variant_id],
             ))
+            _seed_opening_balances(session, stock)
     finally:
         engine.dispose()
 
