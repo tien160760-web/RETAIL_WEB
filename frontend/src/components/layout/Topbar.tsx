@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import {
+  Building2,
   ChevronRight,
   LogOut,
   Menu,
@@ -37,6 +38,15 @@ export function Topbar({
   const roleLabel =
     (currentUser?.role ? ROLE_LABELS[currentUser.role] : null) ?? 'Quản trị viên';
   const initials = getInitials(currentUser?.fullName ?? 'Admin');
+
+  const scopeLabel =
+    currentUser?.role === 'ADMIN'
+      ? 'Toàn hệ thống'
+      : currentUser && currentUser.branchIds.length > 0
+        ? currentUser.branchIds.length === 1
+          ? `Chi nhánh #${currentUser.branchIds[0]}`
+          : `${currentUser.branchIds.length} chi nhánh`
+        : 'Chưa gán chi nhánh';
 
   return (
     <header className="h-[56px] w-full shrink-0 bg-white border-b border-[#E4E4E7] px-4 sm:px-6 flex items-center justify-between gap-3">
@@ -92,9 +102,22 @@ export function Topbar({
         )}
       </div>
 
-      {/* Right: User badge + Neutral Logout button */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        <div className="hidden sm:flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full border border-[#E4E4E7] bg-[#FAFAFA]">
+      {/* Right: Branch scope + User badge + Logout */}
+      <div className="flex items-center gap-2 shrink-0">
+        {currentUser && (
+          <span
+            title="Phạm vi dữ liệu chi nhánh của tài khoản"
+            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#E4E4E7] bg-[#FAFAFA] text-[11.5px] font-medium text-[#52525B]"
+          >
+            <Building2 className="w-3.5 h-3.5 text-[#71717A]" />
+            <span>{scopeLabel}</span>
+          </span>
+        )}
+
+        <div
+          title={currentUser ? `${currentUser.fullName} (${currentUser.email}) · ${roleLabel}` : undefined}
+          className="hidden sm:flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full border border-[#E4E4E7] bg-[#FAFAFA]"
+        >
           <span className="w-6 h-6 rounded-full bg-[#DBEAFE] text-[#1D4ED8] text-[11px] font-bold flex items-center justify-center shrink-0">
             {initials}
           </span>
@@ -104,6 +127,7 @@ export function Topbar({
             </p>
             <p className="text-[10.5px] text-[#71717A] mt-0.5">
               {roleLabel}
+              {currentUser?.email ? ` · ${currentUser.email}` : ''}
             </p>
           </div>
         </div>
