@@ -33,3 +33,15 @@ def test_uc20_to_uc22_contract(method, path):
         if code.startswith("4"):
             schema = response["content"]["application/json"]["schema"]
             assert schema == {"$ref": "#/components/schemas/ErrorResponse"}
+
+
+def test_coupon_patch_nullability_matches_validation():
+    patch = app.openapi()["components"]["schemas"]["CouponUpdate"]
+    assert patch["minProperties"] == 1
+    assert not patch.get("required")
+    nullable = {
+        name for name, field in patch["properties"].items()
+        if {"type": "null"} in field.get("anyOf", [])
+    }
+    assert nullable == {"max_discount_amount", "usage_limit"}
+    assert patch["properties"]["code"]["maxLength"] == 50

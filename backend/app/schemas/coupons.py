@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.schemas.sales import PositiveInt, SalesInput, Totals
 
@@ -33,15 +34,18 @@ class CouponCreate(SalesInput):
 
 
 class CouponUpdate(SalesInput):
-    code: Code | None = None
-    discount_type: DiscountType | None = None
-    discount_value: Amount | None = None
-    min_order_amount: Minimum | None = None
+    model_config = ConfigDict(json_schema_extra={"minProperties": 1})
+
+    # Omit unchanged fields. Only the cap and usage limit can explicitly be cleared.
+    code: Code | SkipJsonSchema[None] = None
+    discount_type: DiscountType | SkipJsonSchema[None] = None
+    discount_value: Amount | SkipJsonSchema[None] = None
+    min_order_amount: Minimum | SkipJsonSchema[None] = None
     max_discount_amount: Amount | None = None
     usage_limit: PositiveInt | None = None
-    start_date: AwareDatetime | None = None
-    end_date: AwareDatetime | None = None
-    is_active: StrictBool | None = None
+    start_date: AwareDatetime | SkipJsonSchema[None] = None
+    end_date: AwareDatetime | SkipJsonSchema[None] = None
+    is_active: StrictBool | SkipJsonSchema[None] = None
 
     @model_validator(mode="after")
     def validate_patch(self):
