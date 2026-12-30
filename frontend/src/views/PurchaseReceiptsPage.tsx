@@ -20,7 +20,7 @@ import {
   createPurchaseReceipt,
   getPurchaseOrderById,
   getPurchaseReceiptById,
-  listProcurementBranches,
+  listAllProcurementBranches,
   listPurchaseOrders,
   listPurchaseReceipts,
 } from '../services/adminV2Api';
@@ -126,8 +126,8 @@ export function PurchaseReceiptsPage() {
 
   useEffect(() => {
     const loadBranches = async () => {
-      const res = await listProcurementBranches({ page: 1, pageSize: 100, silentAuth: true });
-      if (res.ok) setBranches(res.data.items);
+      const res = await listAllProcurementBranches({ silentAuth: true });
+      if (res.ok) setBranches(res.data);
       else setToast({ tone: 'error', message: res.error.message });
     };
     void loadBranches();

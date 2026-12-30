@@ -17,8 +17,8 @@ import {
 import { useAdminContext } from '../context/AdminContext';
 import {
   getVariantInventory,
+  listAllProcurementBranches,
   listInventory,
-  listProcurementBranches,
   listStockMovements,
   searchVariantsForProcurement,
 } from '../services/adminV2Api';
@@ -141,8 +141,8 @@ export function InventoryManagementPage() {
 
   useEffect(() => {
     const loadBranches = async () => {
-      const res = await listProcurementBranches({ page: 1, pageSize: 100, silentAuth: true });
-      if (res.ok) setBranches(res.data.items);
+      const res = await listAllProcurementBranches({ silentAuth: true });
+      if (res.ok) setBranches(res.data);
       else setBranchLookupError(res.error.message);
     };
     void loadBranches();
