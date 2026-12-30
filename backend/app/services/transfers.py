@@ -5,8 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
-from app.models import Branch, StockMovement, StockTransfer, StockTransferItem
+from app.models import Branch, ProductVariant, StockMovement, StockTransfer, StockTransferItem
 from app.services.stock import lock_stock, require_access, reserve
+from app.services.transaction import transaction
+
+
+def _transaction(db: Session):
+    # HTTP authentication already began a transaction. Standalone #50 callers
+    # use fresh sessions and rely on native SQLAlchemy integrity exceptions.
+    return transaction(db) if db.in_transaction() else db.begin()
 
 
 def _lock_branches(db: Session, source: int, target: int) -> bool:
@@ -21,11 +28,16 @@ def _lock_branches(db: Session, source: int, target: int) -> bool:
 
 def request_transfer(db: Session, actor: int, source: int, target: int,
                      items: dict[int, int]) -> int:
-    with db.begin():
+    with _transaction(db):
         active = _lock_branches(db, source, target)
         require_access(db, actor, source, "TRANSFER_CREATE")
         if source == target or not active:
             raise AppException("INVALID_TARGET", "Chi nhánh đích không hợp lệ")
+        variants = db.scalars(select(ProductVariant.variant_id).where(
+            ProductVariant.variant_id.in_(items), ProductVariant.is_active
+        ).order_by(ProductVariant.variant_id).with_for_update(read=True)).all()
+        if len(variants) != len(items):
+            raise AppException("INVALID_VARIANT", "Biến thể không hợp lệ")
         reserve(db, source, items)
         transfer = StockTransfer(
             transfer_number=f"TR-{uuid4().hex}", from_branch_id=source, to_branch_id=target,
@@ -46,6 +58,8 @@ def _locked(db, transfer_id, *expected):
 
 
 def _move(db, transfer, level, qty, actor, kind):
+    if level.on_hand_qty + qty > 2147483647:
+        raise AppException("STOCK_OVERFLOW", "Số lượng tồn vượt giới hạn", 409)
     level.on_hand_qty += qty
     if qty:
         db.add(StockMovement(
@@ -56,7 +70,7 @@ def _move(db, transfer, level, qty, actor, kind):
 
 
 def ship_transfer(db: Session, actor: int, transfer_id: int) -> None:
-    with db.begin():
+    with _transaction(db):
         row = _locked(db, transfer_id, "PENDING")
         active = _lock_branches(db, row.from_branch_id, row.to_branch_id)
         require_access(db, actor, row.from_branch_id, "TRANSFER_APPROVE")
@@ -74,7 +88,7 @@ def ship_transfer(db: Session, actor: int, transfer_id: int) -> None:
 
 def receive_transfer(db: Session, actor: int, transfer_id: int,
                      received: dict[int, int], reason: str = "") -> None:
-    with db.begin():
+    with _transaction(db):
         row = _locked(db, transfer_id, "IN_TRANSIT")
         _lock_branches(db, row.from_branch_id, row.to_branch_id)
         require_access(db, actor, row.to_branch_id, "TRANSFER_RECEIVE")
@@ -99,7 +113,7 @@ def receive_transfer(db: Session, actor: int, transfer_id: int,
 def cancel_for_inactive_target(db: Session, actor: int, transfer_id: int,
                                *, returned: dict[int, int] | None = None) -> None:
     """Release pending stock or confirm a physically counted return at source."""
-    with db.begin():
+    with _transaction(db):
         row = _locked(db, transfer_id, "PENDING", "IN_TRANSIT")
         active = _lock_branches(db, row.from_branch_id, row.to_branch_id)
         require_access(db, actor, row.from_branch_id, "TRANSFER_APPROVE")
