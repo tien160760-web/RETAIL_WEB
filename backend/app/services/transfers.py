@@ -111,7 +111,7 @@ def receive_transfer(db: Session, actor: int, transfer_id: int,
 
 
 def cancel_for_inactive_target(db: Session, actor: int, transfer_id: int,
-                               *, returned: dict[int, int] | None = None) -> None:
+                               *, returned: dict[int, int] | None = None) -> StockTransfer:
     """Release pending stock or confirm a physically counted return at source."""
     with _transaction(db):
         row = _locked(db, transfer_id, "PENDING", "IN_TRANSIT")
@@ -138,3 +138,6 @@ def cancel_for_inactive_target(db: Session, actor: int, transfer_id: int,
         row.status = "CANCELLED"
         action = "đã nhận lại đủ hàng tại nguồn" if shipped else "đã giải phóng tồn giữ"
         row.note = ((row.note or "") + f"\nĐích ngừng hoạt động, #{actor} {action}.").strip()
+        # Both branches may be inactive by the time a post-commit GET runs.
+        # Return the authorized result with its items already loaded.
+        return row

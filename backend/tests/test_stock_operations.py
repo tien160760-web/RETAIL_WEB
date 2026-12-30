@@ -194,3 +194,22 @@ class StockOperations(StockFixture, unittest.TestCase):
             result = self.client.post(TRANSFER, json=SHIP, headers={"Authorization": "Bearer " + token})
             self.assertEqual(sorted([result.status_code, order.result(timeout=10)]), [201, 409])
         self.stock(10, 7)
+
+    def test_pending_outbound_blocks_only_source_deactivation(self):
+        path = self.transfer()
+        before = self.call(3, "branches/2")
+        patch = dict(is_active=False, branch_name="Changed")
+        self.call(5, "branches/2", patch, 403, "PATCH")
+        error = self.call(3, "branches/2", patch, 409, "PATCH")
+        self.assertEqual(error["error"]["code"], "BRANCH_HAS_PENDING_TRANSFERS")
+        self.assertEqual(self.call(3, "branches/2"), before)
+        self.stock(10, 7)
+        self.assertEqual(self.call(2, path)["status"], "PENDING")
+        self.assertFalse(self.rows("SELECT movement_id FROM stock_movements"))
+        self.call(5, path + "/approve", method="PATCH")
+        self.stock(5, 2)
+        self.call(3, "branches/2", dict(is_active=False), method="PATCH")
+        self.call(1, path + "/receive", dict(items=[dict(variant_id=1, received_qty=5)]),
+                  method="PATCH")
+        self.assertEqual(self.rows("SELECT on_hand_qty,reserved_qty FROM inventory_levels "
+                                   "ORDER BY branch_id"), [(5, 0), (5, 2)])

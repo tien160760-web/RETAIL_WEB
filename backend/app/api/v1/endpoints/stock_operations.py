@@ -37,9 +37,8 @@ def create_transfer(db: DB, actor: Actor, payload: TransferCreate):
 @router.patch("/stock-transfers/{id}/approve", response_model=TransferOut)
 def approve_transfer(db: DB, actor: Actor, id: ID, payload: Dispatch | None = None):
     if payload and payload.action == "cancel":
-        transfers.cancel_for_inactive_target(db, actor.user_id, id)
-    else:
-        transfers.ship_transfer(db, actor.user_id, id)
+        return transfers.cancel_for_inactive_target(db, actor.user_id, id)
+    transfers.ship_transfer(db, actor.user_id, id)
     return get_transfer(db, actor, id)
 
 
@@ -47,9 +46,8 @@ def approve_transfer(db: DB, actor: Actor, id: ID, payload: Dispatch | None = No
 def receive_transfer(db: DB, actor: Actor, id: ID, payload: Receive):
     quantities = {i.variant_id: i.received_qty for i in payload.items}
     if payload.action == "return":
-        transfers.cancel_for_inactive_target(db, actor.user_id, id, returned=quantities)
-    else:
-        transfers.receive_transfer(db, actor.user_id, id, quantities, payload.reason or "")
+        return transfers.cancel_for_inactive_target(db, actor.user_id, id, returned=quantities)
+    transfers.receive_transfer(db, actor.user_id, id, quantities, payload.reason or "")
     return get_transfer(db, actor, id)
 
 

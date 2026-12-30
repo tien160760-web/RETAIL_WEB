@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppException
 from app.repositories.branch_repository import BranchRepository
 from app.repositories.purchase_orders import has_open_orders
+from app.repositories.stock_operations import has_pending_outbound
 from app.schemas.branch_schema import (
     BranchCreateRequest,
     BranchUpdateRequest,
@@ -232,6 +233,13 @@ class BranchService:
                     raise AppException(
                         "BRANCH_HAS_OPEN_PURCHASE_ORDERS",
                         "Không thể ngừng hoạt động chi nhánh còn đơn nhập chưa hoàn tất",
+                        409,
+                    )
+
+                if has_pending_outbound(self.db, branch_id):
+                    raise AppException(
+                        "BRANCH_HAS_PENDING_TRANSFERS",
+                        "Không thể ngừng hoạt động kho nguồn còn phiếu điều chuyển chờ xuất",
                         409,
                     )
 

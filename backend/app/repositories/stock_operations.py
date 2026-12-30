@@ -1,10 +1,19 @@
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import AppException
 from app.models import InventoryAdjustment, StockTransfer
 from app.repositories.purchase_orders import branches
 from app.repositories.purchasing import paginate, search
+
+
+def has_pending_outbound(db, branch_id):
+    # Deactivation holds FOR UPDATE on the branch. Transfers take FOR SHARE
+    # before reserving. Never lock transfer rows here (approval locks them first).
+    return db.scalar(select(exists().where(
+        StockTransfer.from_branch_id == branch_id,
+        StockTransfer.status == "PENDING",
+    )))
 
 
 def transfer_query(db, actor, branch_id=None):
