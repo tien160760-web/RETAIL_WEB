@@ -1,9 +1,14 @@
-from sqlalchemy import select
+from datetime import timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
-from app.models import Order
-from app.schemas.sales import OrderDetail, OrderLine, OrderSummary
+from app.models import Order, OrderStatusHistory
+from app.schemas.sales import OrderDetail, OrderLine, OrderPage, OrderSummary, Tracking
+
+
+PAYMENT_WINDOW = timedelta(minutes=20)
 
 
 def get_order(db: Session, order_id: int, *, customer: int | None = None,
@@ -35,3 +40,22 @@ def detail(order: Order) -> OrderDetail:
             for i in sorted(order.items, key=lambda line: line.order_item_id)
         ],
     )
+
+
+def list_orders(db: Session, scope, page: int, page_size: int) -> OrderPage:
+    total = db.scalar(select(func.count()).select_from(Order).where(scope))
+    rows = db.scalars(select(Order).where(scope).order_by(Order.created_at.desc(), Order.order_id.desc())
+                      .offset((page - 1) * page_size).limit(page_size))
+    return OrderPage(items=list(rows), total=total, page=page, page_size=page_size)
+
+
+def change_status(db: Session, order: Order, status: str, actor: int, note: str | None = None) -> None:
+    order.order_status = status
+    db.add(OrderStatusHistory(order_id=order.order_id, status=status, changed_by=actor, note=note))
+
+
+def tracking(order: Order) -> Tracking:
+    deadline = order.created_at + PAYMENT_WINDOW if order.order_status == "PENDING_PAYMENT" else None
+    return Tracking(**OrderSummary.model_validate(order).model_dump(), shipment=order.shipment,
+                    history=sorted(order.status_history, key=lambda row: row.history_id),
+                    payment_deadline=deadline)

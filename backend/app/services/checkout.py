@@ -1,4 +1,3 @@
-from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -13,13 +12,10 @@ from app.models import (
 )
 from app.repositories.cart_repository import cart_lines, customer_cart, sellable_variants
 from app.schemas.sales import CheckoutInput, OrderDetail, Preview, PreviewLine
-from app.services.orders import detail
+from app.services.orders import PAYMENT_WINDOW, detail
 from app.services.pricing import price_cart, release_coupon, use_coupon
 from app.services.stock import lock_stock, reserve
 from app.services.transaction import transaction
-
-
-PAYMENT_WINDOW = timedelta(minutes=20)
 
 
 def _address(db: Session, customer: int, address_id: int) -> CustomerAddress:
