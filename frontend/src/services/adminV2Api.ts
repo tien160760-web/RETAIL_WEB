@@ -97,6 +97,43 @@ function unwrapPaginated<T>(
   };
 }
 
+async function fetchAllPages<T, K>(
+  fetchPage: (
+    page: number,
+    pageSize: number
+  ) => Promise<ServiceResult<PaginatedResult<T>>>,
+  getKey: (item: T) => K,
+  pageSize = 100
+): Promise<ServiceResult<T[]>> {
+  const first = await fetchPage(1, pageSize);
+  if (!first.ok) return first;
+
+  const seen = new Set<K>();
+  const merged: T[] = [];
+  const appendUnique = (items: T[]) => {
+    for (const item of items) {
+      const key = getKey(item);
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+  };
+
+  appendUnique(first.data.items);
+  const effectiveSize = Math.max(1, first.data.pageSize || pageSize);
+  const totalPages = Math.max(1, Math.ceil(first.data.total / effectiveSize));
+
+  for (let page = 2; page <= totalPages; page += 1) {
+    const next = await fetchPage(page, effectiveSize);
+    if (!next.ok) return next;
+    appendUnique(next.data.items);
+    if (next.data.items.length === 0) break;
+  }
+
+  return { ok: true, data: merged };
+}
+
 function networkError(fallbackMessage: string): ApiErrorResult {
   return {
     status: 0,
@@ -197,6 +234,18 @@ export async function listStaff(params: {
   };
 }
 
+export async function listAllStaff(params: {
+  search?: string;
+  isActive?: 'all' | 'active' | 'inactive';
+  branchId?: number | null;
+  silentAuth?: boolean;
+} = {}): Promise<ServiceResult<StaffMember[]>> {
+  return fetchAllPages(
+    (page, pageSize) => listStaff({ ...params, page, pageSize }),
+    (item) => item.userId
+  );
+}
+
 export async function createStaff(
   payload: CreateStaffInput
 ): Promise<ServiceResult<StaffMember>> {
@@ -289,6 +338,17 @@ export async function listBranches(params: {
   };
 }
 
+export async function listAllBranches(params: {
+  search?: string;
+  isActive?: 'all' | 'active' | 'inactive';
+  silentAuth?: boolean;
+} = {}): Promise<ServiceResult<BranchItem[]>> {
+  return fetchAllPages(
+    (page, pageSize) => listBranches({ ...params, page, pageSize }),
+    (item) => item.branchId
+  );
+}
+
 export async function listProcurementBranches(params: {
   q?: string;
   page?: number;
@@ -313,6 +373,16 @@ export async function listProcurementBranches(params: {
     ok: true,
     data: unwrapPaginated(res.data, mapBranch, page, pageSize),
   };
+}
+
+export async function listAllProcurementBranches(params: {
+  q?: string;
+  silentAuth?: boolean;
+} = {}): Promise<ServiceResult<BranchItem[]>> {
+  return fetchAllPages(
+    (page, pageSize) => listProcurementBranches({ ...params, page, pageSize }),
+    (item) => item.branchId
+  );
 }
 
 export async function getBranchById(
@@ -389,6 +459,17 @@ export async function listSuppliers(params: {
     ok: true,
     data: unwrapPaginated(res.data, mapSupplier, page, pageSize),
   };
+}
+
+export async function listAllSuppliers(params: {
+  q?: string;
+  isActive?: 'all' | 'active' | 'inactive';
+  silentAuth?: boolean;
+} = {}): Promise<ServiceResult<SupplierItem[]>> {
+  return fetchAllPages(
+    (page, pageSize) => listSuppliers({ ...params, page, pageSize }),
+    (item) => item.supplierId
+  );
 }
 
 export async function getSupplierById(
