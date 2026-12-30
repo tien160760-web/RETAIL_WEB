@@ -69,6 +69,7 @@ API `/branches` vẫn dành cho ADMIN. Chọn một địa chỉ đã lưu qua U
 ```
 
 - Nếu `in_stock=false`, đổi chi nhánh hoặc sửa giỏ. Xem trước không tiêu lượt.
+  Xem [điều kiện mã giảm, ví dụ tính tiền và đánh giá sau giao](coupons-reviews.md).
   Giá biến thể × số lượng tính trên máy chủ. Tiền dùng Decimal, API trả chuỗi.
   Phí giao hàng bằng 0 theo mặc định schema khi chưa có biểu phí.
   Tổng = tiền hàng − giảm + phí. Mã tính trên tiền hàng, làm tròn HALF_UP đến
