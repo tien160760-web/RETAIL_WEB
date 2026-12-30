@@ -68,15 +68,19 @@ def find_order(db, order_id, scope):
     return order
 
 
-def lock_staff_scope(db, actor, branch):
-    # Follow staff assignment's Branch -> User -> access order. Read scalars
-    # from PostgreSQL because JWT dependencies loaded these before the wait.
-    active = db.scalar(
+def lock_branch_active(db, branch):
+    # Lock after the order, before staff or inventory, through commit.
+    return db.scalar(
         select(Branch.is_active)
         .where(Branch.branch_id == branch)
         .with_for_update(read=True)
     )
-    if not active:
+
+
+def lock_staff_scope(db, actor, branch):
+    # Follow staff assignment's Branch -> User -> access order. Read scalars
+    # from PostgreSQL because JWT dependencies loaded these before the wait.
+    if not lock_branch_active(db, branch):
         raise AppException("FORBIDDEN", "Chi nhánh đã ngừng hoạt động", 403)
     enabled = db.scalar(
         select(User.is_active).where(User.user_id == actor).with_for_update(read=True)
@@ -155,6 +159,8 @@ def create(db, user, data):
         raise AppException(
             "RETURN_POLICY_UNSET", "Chưa cấu hình thời hạn trả hàng", 503
         )
+    if not lock_branch_active(db, order.branch_id):
+        conflict("Chi nhánh nhận hàng đã ngừng hoạt động")
     shipment = order.shipment
     if (
         order.order_status != "COMPLETED"
@@ -262,6 +268,8 @@ def receive(db, record, user, data):
         levels = lock_stock(db, order.branch_id, stock, create=True)
         for variant, qty in stock.items():
             level = levels[variant]
+            if level.on_hand_qty + qty > 2_147_483_647:
+                conflict("Số lượng tồn kho sau khi nhận vượt giới hạn")
             level.on_hand_qty += qty
             db.add(
                 StockMovement(

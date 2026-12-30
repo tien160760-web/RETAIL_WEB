@@ -268,13 +268,13 @@ class Returns(StockFixture, TestCase):
             sleep(0.02)
         self.fail("Expected PostgreSQL row lock wait")
 
-    def while_order_locked(self, path, body, change=None):
+    def while_order_locked(self, path, body, change=None, actor=4):
         with ThreadPoolExecutor(1) as pool:
             with self.engine.begin() as lock:
                 pid = lock.exec_driver_sql(
                     "SELECT pg_backend_pid() FROM orders WHERE order_id=1 FOR UPDATE"
                 ).scalar_one()
-                pending = pool.submit(self.call, 4, path, body)
+                pending = pool.submit(self.call, actor, path, body)
                 self.wait_for_blocked(lock, pid)
                 if change:
                     lock.exec_driver_sql(change)
@@ -343,3 +343,52 @@ class Returns(StockFixture, TestCase):
         assert self.while_order_locked("/1/refund?cancelled=true", {}) == 403
         assert self.rows("SELECT count(*) FROM refunds") == [(0,)]
         assert self.rows("SELECT payment_status FROM orders") == [("REFUND_PENDING",)]
+
+    def test_inactive_create(self):
+        assert self.deactivate().status_code == 200
+        response = self.call(2, "", self.data)
+        assert (response.status_code, self.rows("SELECT status FROM returns")) == (
+            409,
+            [],
+        )
+        assert response.json()["error"]["code"] == "RETURN_CONFLICT"
+        assert self.rows("SELECT count(*) FROM return_items") == [(0,)]
+
+    def test_deactivate_before_create(self):
+        assert self.while_order_locked("", self.data, actor=2) == 409
+        assert self.rows("SELECT count(*) FROM returns") == [(0,)]
+
+    def test_overflow(self):
+        self.approve()
+        self.seed_inventory(2147483647)
+        response = self.call(4, "/1/receive", self.receive)
+        assert self.rows(
+            "SELECT status,received_qty,restock_qty,refund_amount FROM returns JOIN return_items USING(return_id)"
+        ) == [("APPROVED", 0, 0, 0)]
+        assert self.rows("SELECT on_hand_qty FROM inventory_levels") == [(2147483647,)]
+        assert self.rows("SELECT count(*) FROM stock_movements") == [(0,)]
+        assert self.call(4, "/1/refund", {}).status_code == 409
+        assert self.rows("SELECT count(*) FROM refunds") == [(0,)]
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "RETURN_CONFLICT"
+
+    def test_max_stock_concurrent_update(self):
+        self.approve()
+        self.seed_inventory(2147483646)
+        with ThreadPoolExecutor(1) as pool:
+            with self.engine.begin() as lock:
+                pid = lock.exec_driver_sql(
+                    "UPDATE inventory_levels SET on_hand_qty=on_hand_qty+1 RETURNING pg_backend_pid()"
+                ).scalar_one()
+                receipt = pool.submit(self.call, 4, "/1/receive", self.receive)
+                self.wait_for_blocked(lock, pid)
+            assert receipt.result(timeout=10).status_code == 409
+        assert self.rows("SELECT on_hand_qty FROM inventory_levels") == [(2147483647,)]
+        assert self.rows("SELECT count(*) FROM stock_movements") == [(0,)]
+        with self.engine.begin() as c:
+            c.exec_driver_sql("UPDATE inventory_levels SET on_hand_qty=on_hand_qty-1")
+        assert self.call(4, "/1/receive", self.receive).status_code == 200
+        assert self.rows("SELECT on_hand_qty FROM inventory_levels") == [(2147483647,)]
+        assert self.rows("SELECT qty_change,balance_after FROM stock_movements") == [
+            (1, 2147483647)
+        ]
