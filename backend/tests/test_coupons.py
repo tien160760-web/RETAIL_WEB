@@ -1,0 +1,168 @@
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+from app.services.checkout import expire_one
+from sales_fixture import SalesCase, concurrent
+
+
+def coupon_data(code="SAVE10", **changes):
+    now = datetime.now(timezone.utc)
+    return {
+        "code": code, "discount_type": "PERCENTAGE", "discount_value": "10.00",
+        "start_date": (now - timedelta(days=1)).isoformat(),
+        "end_date": (now + timedelta(days=1)).isoformat(),
+    } | changes
+
+
+class CouponTests(SalesCase):
+    def setUp(self):
+        super().setUp()
+        self.sql("TRUNCATE coupons RESTART IDENTITY CASCADE")
+
+    def create(self, code="SAVE10", status=201, **changes):
+        return self.call("POST", "admin/coupons", coupon_data(code, **changes), actor=3, status=status)
+
+    def validate(self, code="SAVE10", status=200):
+        return self.call("POST", "coupons/validate", {"coupon_code": code}, status=status)
+
+    def test_admin_and_customer_scope(self):
+        self.call("GET", "admin/coupons", actor=None, status=401)
+        self.call("GET", "admin/coupons", status=403)
+        self.call("POST", "admin/coupons", coupon_data(), actor=4, status=403)
+        self.call("GET", "coupons/available", actor=3, status=403)
+        row = self.create(" save10 ")
+        self.assertEqual(row["code"], "SAVE10")
+        self.assertEqual(self.call("GET", "admin/coupons/1", actor=3), row)
+        self.call("PATCH", "admin/coupons/1", {"is_active": False}, status=403)
+        self.create("Save10", status=409)
+        self.create("OTHER")
+        page = self.call("GET", "admin/coupons?page=2&page_size=1", actor=3)
+        self.assertEqual((page["total"], page["items"]), (2, [row]))
+        self.call("PATCH", "admin/coupons/2", {"code": "save10"}, actor=3, status=409)
+        self.call("GET", "admin/coupons/3", actor=3, status=404)
+        self.call("GET", "coupons/available?page=0", status=422)
+        self.assertNotIn("used_count", self.call("GET", "coupons/available")["items"][0])
+
+    def test_boundaries_and_patch_validation(self):
+        for change in ({"code": " "}, {"code": "x" * 51}, {"discount_type": "OTHER"},
+                       {"discount_value": 0}, {"discount_value": "1.001"}, {"min_order_amount": -1},
+                       {"max_discount_amount": 0}, {"usage_limit": True}, {"usage_limit": 0},
+                       {"start_date": "2026-01-01T00:00:00"}, {"used_count": 2}):
+            with self.subTest(change=change):
+                self.call("POST", "admin/coupons", coupon_data() | change, actor=3, status=422)
+        self.create(discount_value="100.01", status=400)
+        row = self.create(discount_value=100, usage_limit=2)
+        for change, status in [({}, 422), ({"code": None}, 422), ({"is_active": "false"}, 422),
+                               ({"used_count": 1}, 422), ({"end_date": row["start_date"]}, 400),
+                               ({"discount_value": "101"}, 400)]:
+            self.call("PATCH", "admin/coupons/1", change, actor=3, status=status)
+        updated = self.call("PATCH", "admin/coupons/1", {"usage_limit": None}, actor=3)
+        self.assertIsNone(updated["usage_limit"])
+        self.assertEqual(updated["discount_value"], "100.00")
+
+    def test_coupon_validity_and_availability(self):
+        now = datetime.now(timezone.utc)
+        self.create("EXPIRED", end_date=(now - timedelta(hours=1)).isoformat())
+        self.create("FUTURE", start_date=(now + timedelta(hours=1)).isoformat())
+        self.create("LOCKED")
+        self.call("PATCH", "admin/coupons/3", {"is_active": False}, actor=3)
+        self.create("MIN", min_order_amount="10.01")
+        self.create("VALID", min_order_amount="10.00")
+        self.validate("VALID", status=400)
+        self.add()
+        self.validate("ABSENT", status=404)
+        for code, error in [("EXPIRED", "EXPIRED"), ("FUTURE", "NOT_STARTED"), ("LOCKED", "INACTIVE"),
+                            ("MIN", "MINIMUM")]:
+            self.assertEqual(self.validate(code, 409)["error"]["code"], "COUPON_" + error)
+            self.assertEqual(self.submit(code=code, status=409)["error"]["code"], "COUPON_" + error)
+        self.assertEqual(self.validate("valid")["discount_amount"], "1.00")
+        self.assertEqual([c["code"] for c in self.call("GET", "coupons/available")["items"]], ["VALID", "MIN"])
+        self.call("POST", "coupons/validate", {"coupon_code": "MIN", "subtotal_amount": 500}, status=422)
+        self.assertEqual(self.rows("SELECT count(*) FROM orders"), [(0,)])
+
+    def test_fixed_amount_cap_and_zero_due(self):
+        self.create(discount_type="FIXED_AMOUNT", discount_value="50", max_discount_amount="8.25")
+        self.add()
+        self.assertEqual(self.validate()["total_amount"], "1.75")
+        self.call("PATCH", "admin/coupons/1", {"max_discount_amount": None}, actor=3)
+        self.assertEqual(self.validate()["discount_amount"], "10.00")
+        self.assertEqual(self.submit(code="SAVE10", method="ONLINE_PAYMENT", status=409)["error"]["code"],
+                         "ZERO_PAYMENT")
+        self.assertEqual(self.submit(code="SAVE10")["total_amount"], "0.00")
+        self.deliver(collected=False)
+        self.assertEqual(self.rows("SELECT count(*) FROM payments"), [(0,)])
+        self.assertEqual(self.rows("SELECT payment_status FROM orders"), [("PAID",)])
+
+    def test_rounding_and_totals_across_preview_order_and_payment(self):
+        self.create(usage_limit=1)
+        self.sql("UPDATE product_variants SET price=10.05")
+        self.add()
+        for _ in range(3):
+            quote = self.validate()
+            preview = self.call("POST", "orders/checkout-preview", self.checkout_data(code="SAVE10"))
+            self.assertEqual(quote["discount_amount"], "1.01")
+            self.assertEqual(preview["total_amount"], quote["total_amount"])
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(0,)])
+        order = self.submit(code="SAVE10", method="ONLINE_PAYMENT")
+        self.assertEqual(order["total_amount"], "9.04")
+        self.assertEqual(self.call("POST", "orders/1/payments")["amount"], order["total_amount"])
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(1,)])
+        self.assertEqual(self.call("GET", "coupons/available")["total"], 0)
+
+    def test_last_use_across_branches(self):
+        self.create("LAST", usage_limit=1)
+        self.add()
+        self.add(actor=6)
+        results = concurrent(
+            lambda: self.submit(code="LAST", branch=1, status=None),
+            lambda: self.submit(code="LAST", actor=6, branch=2, status=None),
+        )
+        self.assertEqual(sorted(r.status_code for r in results), [200, 409])
+        loser = next(r for r in results if r.status_code == 409)
+        self.assertEqual(loser.json()["error"]["code"], "COUPON_EXHAUSTED")
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(1,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM coupon_usages"), [(1,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM orders"), [(1,)])
+        self.assertEqual(self.rows("SELECT sum(reserved_qty) FROM inventory_levels"), [(2,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM cart_items"), [(1,)])
+
+    def test_rollback_after_deferred_database_error(self):
+        self.create(usage_limit=1)
+        self.add()
+        self.sql("""CREATE FUNCTION fail_usage() RETURNS trigger AS $$
+                    BEGIN RAISE check_violation; END; $$ LANGUAGE plpgsql;
+                    CREATE CONSTRAINT TRIGGER fail_usage AFTER INSERT ON coupon_usages
+                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_usage()""")
+        try:
+            self.assertEqual(self.submit(code="SAVE10", status=409)["error"]["code"], "DATA_CONFLICT")
+            self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(0,)])
+            self.assertEqual(self.rows("SELECT count(*) FROM coupon_usages"), [(0,)])
+            self.assertEqual(self.rows("SELECT count(*) FROM orders"), [(0,)])
+            self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"), [(0,)])
+            self.assertEqual(self.rows("SELECT quantity FROM cart_items"), [(1,)])
+        finally:
+            self.sql("DROP TRIGGER fail_usage ON coupon_usages; DROP FUNCTION fail_usage()")
+
+    def test_release_on_expiry_and_cancel_once(self):
+        self.create(usage_limit=1)
+        self.buy(code="SAVE10", method="ONLINE_PAYMENT")
+        self.sql("UPDATE orders SET created_at=now()-interval '21 minutes'")
+        with Session(self.engine) as db:
+            self.assertTrue(expire_one(db))
+            self.assertFalse(expire_one(db))
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(0,)])
+        self.buy(code="SAVE10")
+        self.call("POST", "orders/2/cancel", {"reason": "Đổi ý"})
+        self.call("POST", "orders/2/cancel", {"reason": "Đổi ý"}, status=409)
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM coupon_usages"), [(0,)])
+
+    def test_concurrent_create_and_limit_below_current_usage(self):
+        results = concurrent(lambda: self.create(status=None), lambda: self.create("save10", status=None))
+        self.assertEqual(sorted(r.status_code for r in results), [201, 409])
+        self.buy(code="SAVE10")
+        self.buy(code="SAVE10")
+        coupon_id = self.rows("SELECT coupon_id FROM coupons")[0][0]
+        self.call("PATCH", f"admin/coupons/{coupon_id}", {"usage_limit": 1}, actor=3, status=409)
+        self.assertEqual(self.rows("SELECT used_count,usage_limit FROM coupons"), [(2, None)])

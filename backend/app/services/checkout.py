@@ -28,20 +28,27 @@ def _address(db: Session, customer: int, address_id: int) -> CustomerAddress:
 
 
 def _lines(db: Session, branch: int, items: dict[int, int], *, lock: bool) -> list[OrderItem]:
-    if not items:
-        raise AppException("EMPTY_ITEMS", "Giỏ hàng trống")
     active = select(Branch.is_active).where(Branch.branch_id == branch)
-    variants = sellable_variants(items)
     if lock:
         active = active.with_for_update(read=True)
-        variants = variants.with_for_update(read=True, of=(ProductVariant, Product))
     if not db.scalar(active):
         raise AppException("INVALID_BRANCH", "Chi nhánh không hoạt động")
+    lines = priced_lines(db, items, lock=lock)
+    if lock:
+        reserve(db, branch, items)
+    return lines
+
+
+def priced_lines(db: Session, items: dict[int, int], *, lock=False) -> list[OrderItem]:
+    """Use current catalog prices, also before the customer chooses a branch."""
+    if not items:
+        raise AppException("EMPTY_ITEMS", "Giỏ hàng trống")
+    variants = sellable_variants(items)
+    if lock:
+        variants = variants.with_for_update(read=True, of=(ProductVariant, Product))
     rows = db.scalars(variants.execution_options(populate_existing=True)).all()
     if len(rows) != len(items):
         raise AppException("UNAVAILABLE", "Sản phẩm không mở bán", 409)
-    if lock:
-        reserve(db, branch, items)
     return [
         OrderItem(variant_id=v.variant_id, quantity=items[v.variant_id],
                   unit_price=v.price, unit_cost=v.cost_price,
@@ -50,7 +57,7 @@ def _lines(db: Session, branch: int, items: dict[int, int], *, lock: bool) -> li
     ]
 
 
-def _quote(db, lines, method, code, *, lock=False):
+def quote(db, lines, method, code, *, lock=False):
     subtotal = sum((line.line_total for line in lines), Decimal("0.00"))
     totals, coupon = price_cart(db, subtotal, code, lock=lock)
     if method == "ONLINE_PAYMENT" and totals.total_amount == 0:
@@ -63,7 +70,7 @@ def preview(db: Session, customer: int, data: CheckoutInput) -> Preview:
     cart = cart_lines(db, customer_cart(db, customer))
     items = {i.variant_id: i.quantity for i in cart}
     lines = _lines(db, data.branch_id, items, lock=False)
-    totals, _ = _quote(db, lines, data.payment_method, data.coupon_code)
+    totals, _ = quote(db, lines, data.payment_method, data.coupon_code)
     levels = {i.variant_id: i.available_qty for i in db.scalars(
         select(InventoryLevel).where(InventoryLevel.branch_id == data.branch_id,
                                      InventoryLevel.variant_id.in_(items))
@@ -127,7 +134,7 @@ def _place_order(db: Session, *, customer: int, branch: int, items: dict[int, in
     ):
         raise AppException("INVALID_CUSTOMER", "Cần tài khoản khách hàng đang hoạt động", 403)
     lines = _lines(db, branch, items, lock=True)
-    totals, coupon = _quote(db, lines, method, code, lock=True)
+    totals, coupon = quote(db, lines, method, code, lock=True)
     status = "PENDING_CONFIRMATION" if method == "COD" else "PENDING_PAYMENT"
     order = Order(
         order_number=number, customer_user_id=customer, branch_id=branch,

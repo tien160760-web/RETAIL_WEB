@@ -17,7 +17,7 @@ def price_cart(db: Session, subtotal: Decimal, code: str | None, *, lock=False) 
     coupon = None
     discount = ZERO
     if code is not None:
-        query = select(Coupon).where(Coupon.code == code.upper())
+        query = select(Coupon).where(func.upper(Coupon.code) == code.upper()).order_by(Coupon.coupon_id)
         if lock:
             query = query.with_for_update().execution_options(populate_existing=True)
         coupon = db.scalar(query)
