@@ -65,3 +65,19 @@ class SalesCase(ApiCase):
     def buy(self, **kwargs):
         self.add(actor=kwargs.get("actor", 5))
         return self.submit(**kwargs)["order_id"]
+
+    def prepare(self, order=1):
+        for action in ("confirm", "prepare"):
+            self.call("PATCH", f"staff/orders/{order}/{action}", actor=4)
+        payload = {"order_id": order, "carrier_name": "Test", "tracking_number": f"TEST-{order}"}
+        return self.call("POST", "shipments", payload, actor=4, status=201)["shipment_id"]
+
+    def ship(self, state, collected=False, shipment=1, status=200, actor=4):
+        data = {"shipping_status": state, "cod_collected": collected}
+        return self.call("PATCH", f"shipments/{shipment}", data, actor=actor, status=status)
+
+    def deliver(self, order=1, collected=True):
+        shipment = self.prepare(order)
+        self.ship("HANDED_TO_CARRIER", shipment=shipment)
+        self.ship("IN_TRANSIT", shipment=shipment)
+        self.ship("DELIVERED", collected=collected, shipment=shipment)

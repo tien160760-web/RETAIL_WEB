@@ -77,3 +77,19 @@ class OrderCheckoutTests(SalesCase):
             self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"), [(0,)])
         finally:
             self.sql("DROP TRIGGER refuse_delete ON cart_items; DROP FUNCTION refuse_delete()")
+
+    def test_coupon_totals_and_release_on_cancel(self):
+        self.sql("""INSERT INTO coupons(code,discount_type,discount_value,usage_limit,start_date,end_date)
+                    VALUES ('TEST10','PERCENTAGE',10,1,now()-interval '1 day',now()+interval '1 day')""")
+        self.add()
+        data = self.checkout_data(code="test10")
+        quote = self.call("POST", "orders/checkout-preview", data)
+        self.assertEqual(quote["discount_amount"], "1.00")
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(0,)])
+        order = self.submit(code="test10")
+        self.assertEqual(order["total_amount"], "9.00")
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(1,)])
+        self.assertEqual(self.rows("SELECT discount_amount FROM coupon_usages"), [(1,)])
+        self.call("POST", "orders/1/cancel", {"reason": "Đổi ý"})
+        self.assertEqual(self.rows("SELECT used_count FROM coupons"), [(0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM coupon_usages"), [(0,)])

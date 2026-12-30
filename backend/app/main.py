@@ -6,7 +6,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.v1.endpoints import inventory, procurement_branches, purchase_orders, receipts, suppliers
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
-from app.api.v1.endpoints import cart, orders
+from app.api.v1.endpoints import cart, fulfillment, orders
 from app.api.v1.endpoints.staff import router as staff_router
 from app.api.v1.endpoints import catalog
 from app.api.v1.endpoints.branches import router as branch_router
@@ -73,6 +73,7 @@ app.include_router(
 
 app.include_router(cart.router, prefix="/api/v1")
 app.include_router(orders.router, prefix="/api/v1")
+app.include_router(fulfillment.router, prefix="/api/v1")
 
 # Đăng ký Staff Management Router
 app.include_router(

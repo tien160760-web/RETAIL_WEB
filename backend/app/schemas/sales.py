@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 PositiveInt = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
@@ -10,6 +10,13 @@ PositiveInt = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
 
 class SalesInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_nul(cls, value):
+        if isinstance(value, str) and "\x00" in value:
+            raise ValueError("Không chấp nhận ký tự NUL")
+        return value
 
 
 class ErrorDetail(BaseModel):
@@ -60,6 +67,10 @@ class ServingBranch(BaseModel):
 
 
 class CheckoutInput(SalesInput):
+    model_config = ConfigDict(json_schema_extra={"examples": [
+        {"branch_id": 2, "address_id": 1, "payment_method": "COD", "coupon_code": None}
+    ]})
+
     branch_id: PositiveInt
     address_id: PositiveInt
     payment_method: Literal["COD", "ONLINE_PAYMENT"]
@@ -116,6 +127,7 @@ class OrderDetail(OrderSummary):
     cancel_reason: str | None
     coupon_id: int | None
     items: list[OrderLine]
+    shipment: "ShipmentResponse | None"
 
 
 class OrderPage(BaseModel):
@@ -126,6 +138,10 @@ class OrderPage(BaseModel):
 
 
 class PaymentResult(SalesInput):
+    model_config = ConfigDict(json_schema_extra={"examples": [
+        {"order_id": 1, "transaction_ref": "SIM-example", "amount": "10.00", "status": "SUCCESS"}
+    ]})
+
     order_id: PositiveInt
     transaction_ref: str = Field(min_length=1, max_length=100)
     amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
@@ -169,3 +185,19 @@ class Tracking(OrderSummary):
     history: list[StatusEntry]
     shipment: ShipmentResponse | None
     payment_deadline: datetime | None
+
+
+class CancelOrder(SalesInput):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ShipmentCreate(SalesInput):
+    order_id: PositiveInt
+    carrier_name: str = Field(min_length=1, max_length=100)
+    tracking_number: str = Field(min_length=1, max_length=100)
+
+
+class ShipmentUpdate(SalesInput):
+    shipping_status: Literal["HANDED_TO_CARRIER", "IN_TRANSIT", "DELIVERED", "DELIVERY_FAILED"]
+    cod_collected: bool = Field(default=False, strict=True)
+    note: str | None = Field(default=None, min_length=1, max_length=500)

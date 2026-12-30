@@ -91,7 +91,7 @@ def submit(db: Session, customer: int, data: CheckoutInput, request_id: UUID) ->
         if existing:
             if existing.order_number != number:
                 raise AppException("IDEMPOTENCY_CONFLICT", "Khóa đặt hàng đã dùng cho dữ liệu khác", 409)
-            return detail(existing)
+            return detail(db, existing)
 
         address = _address(db, customer, data.address_id)
         parts = (address.address_line, address.ward, address.district, address.city)
@@ -106,7 +106,7 @@ def submit(db: Session, customer: int, data: CheckoutInput, request_id: UUID) ->
             db.delete(line)
         cart.updated_at = func.now()
         db.flush()
-        return detail(order)
+        return detail(db, order)
 
 
 def place_order(db: Session, *, customer: int, branch: int, items: dict[int, int],

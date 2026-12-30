@@ -27,7 +27,7 @@ def submit(data: CheckoutInput, db: Db, user: Customer,
 
 @router.get("/orders/{id}", responses=errors(404), summary="Xem chi tiết đơn của tôi")
 def order_detail(id: ResourceId, db: Db, user: Customer) -> OrderDetail:
-    return orders.detail(orders.get_order(db, id, customer=user.user_id))
+    return orders.detail(db, orders.get_order(db, id, customer=user.user_id))
 
 
 @router.get("/orders", summary="Lịch sử đơn của tôi")
