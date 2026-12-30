@@ -96,3 +96,12 @@ ERD và khóa xem [schema.dbml](../schema.dbml), [ERD](../ERD.png). scripts/chec
 
 
 Đã chạy DB mới tới 015 và nâng 013 có seed lớn qua 014 tới 015. Hai bản counts.sql trước/sau nâng cấp khớp. pg_dump -Fc và pg_restore -e vào restored64 cho kết quả counts.sql trùng counts.txt sau RBAC. Bản sao thư mục minh chứng kiểm tra bằng tar -df. Chưa thử cùng Tài, chưa kiểm chứng schema sau khi tích hợp V3.
+
+## Diễn tập VM3 ngày 02/01/2027 · #64, #65, #66 · chưa chạy
+
+Kết quả trên chỉ thuộc PostgreSQL cô lập. Thắng phụ trách PostgreSQL và lưu trữ bền vững VM3, phối hợp Tài về mạng và phục hồi, kiểm tra chéo bản phát hành của Tiến. Để trống 08:00 ngày 01/01 cho đăng ký học phần.
+
+- [ ] Ghi Git SHA cuối đã thử, alembic heads/current, phiên bản PostgreSQL, pg_dump, pg_restore và thời điểm. Kiểm tra ứng dụng kết nối được, chỉ nguồn được phép truy cập DB và kho tệp.
+- [ ] Sau khi #56 được gộp, chỉ seed DB demo trống, chạy truy vấn 7 và lưu số chênh lệch thực tế, kỳ vọng 0. Không dùng seed benchmark trên VM3.
+- [ ] Sao lưu DB và tệp đính kèm cùng mốc. Khôi phục vào môi trường thử riêng, đối chiếu counts.sql, tổng tiền hoàn, doanh thu, số dư từng chi nhánh và biến thể theo truy vấn 7 trước và sau.
+- [ ] Mở lại đúng ảnh minh chứng qua ứng dụng bằng vai trò được phép, kiểm tra vai trò ngoài phạm vi bị từ chối. Khởi động lại môi trường thử, xác nhận dữ liệu và ảnh còn truy cập được. Ghi kết quả đã ẩn thông tin nhạy cảm.
