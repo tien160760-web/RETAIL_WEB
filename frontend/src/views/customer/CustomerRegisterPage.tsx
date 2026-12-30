@@ -5,6 +5,7 @@ import { Eye, EyeOff, LockKeyhole, Mail, Phone, ShoppingBag, UserRound } from 'l
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAdminContext } from '../../context/AdminContext';
+import { validateVietnamesePhone } from '../../services/customerAccount';
 
 export function CustomerRegisterPage() {
   const router = useRouter();
@@ -27,6 +28,11 @@ export function CustomerRegisterPage() {
 
     if (trimmedName.length < 2) {
       setError('Họ và tên cần có ít nhất 2 ký tự.');
+      return;
+    }
+    const phoneErr = validateVietnamesePhone(trimmedPhone, false);
+    if (phoneErr) {
+      setError(phoneErr);
       return;
     }
     if (password.length < 8) {

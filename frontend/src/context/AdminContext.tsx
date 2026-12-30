@@ -32,6 +32,9 @@ interface AdminContextValue {
     password: string;
   }) => Promise<LoginResult>;
   logout: () => void;
+  syncCurrentUserProfile: (
+    patch: Partial<Pick<AuthUser, 'fullName' | 'phone' | 'email' | 'isActive'>>
+  ) => void;
   apiConnected: boolean;
   isAuthChecking: boolean;
   authAlert: { status: 401 | 403; message: string } | null;
@@ -789,6 +792,15 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setStoredToken(null, null);
   };
 
+  const syncCurrentUserProfile = (
+    patch: Partial<Pick<AuthUser, 'fullName' | 'phone' | 'email' | 'isActive'>>
+  ) => {
+    setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    if (patch.email) {
+      setStoredToken(getStoredToken(), patch.email);
+    }
+  };
+
   const createProductAsync = async (
     input: Omit<CatalogProduct, 'id'>
   ): Promise<{ ok: true; data: CatalogProduct } | { ok: false; error: string }> => {
@@ -945,6 +957,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     loginWithBackend,
     registerCustomerWithBackend,
     logout,
+    syncCurrentUserProfile,
     apiConnected,
     isAuthChecking,
     authAlert,
