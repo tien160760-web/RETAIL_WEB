@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from uuid import uuid4
 
 from app.core.dependencies import get_current_user
 from app.core.security import create_access_token
@@ -52,3 +53,15 @@ class SalesCase(ApiCase):
     def add(self, qty=1, actor=5, variant=1, status=200):
         return self.call("POST", "cart/items", {"variant_id": variant, "quantity": qty},
                          actor=actor, status=status)
+
+    def checkout_data(self, actor=5, method="COD", branch=2, code=None):
+        return {"branch_id": branch, "address_id": actor - 4, "payment_method": method,
+                "coupon_code": code}
+
+    def submit(self, actor=5, method="COD", branch=2, code=None, key=None, status=200):
+        data = self.checkout_data(actor, method, branch, code)
+        return self.call("POST", "orders", data, actor=actor, key=key or str(uuid4()), status=status)
+
+    def buy(self, **kwargs):
+        self.add(actor=kwargs.get("actor", 5))
+        return self.submit(**kwargs)["order_id"]

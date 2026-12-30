@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -56,3 +57,62 @@ class ServingBranch(BaseModel):
     branch_id: int
     branch_name: str
     address: str
+
+
+class CheckoutInput(SalesInput):
+    branch_id: PositiveInt
+    address_id: PositiveInt
+    payment_method: Literal["COD", "ONLINE_PAYMENT"]
+    coupon_code: str | None = Field(default=None, min_length=1, max_length=50)
+
+
+class PriceLine(BaseModel):
+    variant_id: int
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class PreviewLine(PriceLine):
+    available_qty: int
+
+
+class Totals(BaseModel):
+    subtotal_amount: Decimal
+    discount_amount: Decimal
+    shipping_fee: Decimal
+    total_amount: Decimal
+
+
+class Preview(Totals):
+    branch_id: int
+    items: list[PreviewLine]
+    in_stock: bool
+
+
+class OrderLine(PriceLine):
+    order_item_id: int
+    product_id: int
+    sku: str
+    product_name: str
+
+
+class OrderSummary(Totals):
+    model_config = ConfigDict(from_attributes=True)
+
+    order_id: int
+    order_number: str
+    branch_id: int
+    payment_method: str
+    payment_status: str
+    order_status: str
+    created_at: datetime
+
+
+class OrderDetail(OrderSummary):
+    recipient_name: str
+    recipient_phone: str
+    shipping_address: str
+    cancel_reason: str | None
+    coupon_id: int | None
+    items: list[OrderLine]
