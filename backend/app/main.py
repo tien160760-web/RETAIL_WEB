@@ -8,6 +8,7 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
 from app.api.v1.endpoints.staff import router as staff_router
 from app.api.v1.endpoints import catalog
+from app.api.v1.endpoints import reports
 from app.api.v1.endpoints.branches import router as branch_router
 from app.core.exceptions import AppException
 from app.core.exception_handlers import (
@@ -84,6 +85,7 @@ app.include_router(
 
 app.include_router(catalog.router, prefix="/api/v1")
 app.include_router(catalog.admin_router, prefix="/api/v1")
+app.include_router(reports.router, prefix="/api/v1")
 
 for router in (
     suppliers.router, purchase_orders.router, receipts.router, inventory.router, procurement_branches.router,
