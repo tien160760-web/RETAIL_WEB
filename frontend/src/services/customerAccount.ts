@@ -285,9 +285,42 @@ export async function updateCustomerProfile(payload: {
   return normalizeCustomerProfile(response.data);
 }
 
-export async function fetchCustomerAddresses(): Promise<CustomerAddress[]> {
+export const CUSTOMER_ADDRESS_DEFAULT_PAGE_SIZE = 20;
+
+export interface CustomerAddressPage {
+  items: CustomerAddress[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface FetchCustomerAddressesParams {
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchCustomerAddresses(
+  params: FetchCustomerAddressesParams = {}
+): Promise<CustomerAddressPage> {
+  const safePage =
+    typeof params.page === 'number' &&
+    Number.isFinite(params.page) &&
+    params.page >= 1
+      ? Math.floor(params.page)
+      : 1;
+  const safePageSize =
+    typeof params.pageSize === 'number' && Number.isFinite(params.pageSize)
+      ? Math.min(100, Math.max(1, Math.floor(params.pageSize)))
+      : CUSTOMER_ADDRESS_DEFAULT_PAGE_SIZE;
+
+  const queryParams = new URLSearchParams({
+    page: String(safePage),
+    page_size: String(safePageSize),
+  });
+
   const response = await apiRequest<unknown>(
-    '/auth/me/addresses?page=1&page_size=100',
+    `/auth/me/addresses?${queryParams.toString()}`,
     { cache: 'no-store' },
     true
   );
@@ -300,11 +333,35 @@ export async function fetchCustomerAddresses(): Promise<CustomerAddress[]> {
     );
   }
 
-  const normalized = readAddressArray(response.data)
+  const record = asRecord(response.data);
+  const items = readAddressArray(response.data)
     .map(normalizeCustomerAddress)
     .filter((item): item is CustomerAddress => item !== null);
 
-  return normalized.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  const rawTotal = Number(record.total);
+  const total =
+    Number.isFinite(rawTotal) && rawTotal >= 0
+      ? Math.floor(rawTotal)
+      : items.length;
+  const rawPage = Number(record.page);
+  const page =
+    Number.isFinite(rawPage) && rawPage >= 1
+      ? Math.floor(rawPage)
+      : safePage;
+  const rawPageSize = Number(record.page_size);
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1
+      ? Math.floor(rawPageSize)
+      : safePageSize;
+  const totalPages = total > 0 ? Math.ceil(total / pageSize) : 1;
+
+  return {
+    items,
+    total,
+    page,
+    pageSize,
+    totalPages,
+  };
 }
 
 export async function createCustomerAddress(
