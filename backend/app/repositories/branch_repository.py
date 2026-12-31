@@ -2,6 +2,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.rbac import Branch, User
+from app.models.sales import Order
 
 
 class BranchRepository:
@@ -119,6 +120,15 @@ class BranchRepository:
             stmt = stmt.with_for_update()
 
         return self.db.scalar(stmt)
+
+    def has_open_sales_orders(self, branch_id: int) -> bool:
+        # Deactivation already holds the branch lock shared by checkout. Do not
+        # lock orders here: a payment may hold the order while checking the branch.
+        stmt = select(Order.order_id).where(
+            Order.branch_id == branch_id,
+            Order.order_status.not_in(("CANCELLED", "COMPLETED")),
+        )
+        return self.db.scalar(stmt.limit(1)) is not None
 
     # Check duplicate branch code
 

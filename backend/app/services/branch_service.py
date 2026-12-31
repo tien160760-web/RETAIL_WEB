@@ -228,6 +228,13 @@ class BranchService:
                 )
 
             if branch.is_active and fields.get("is_active") is False:
+                if self.branches.has_open_sales_orders(branch_id):
+                    raise AppException(
+                        "BRANCH_HAS_OPEN_SALES_ORDERS",
+                        "Không thể ngừng hoạt động chi nhánh còn đơn bán chưa hoàn tất",
+                        409,
+                    )
+
                 if has_open_orders(self.db, branch_id):
                     raise AppException(
                         "BRANCH_HAS_OPEN_PURCHASE_ORDERS",

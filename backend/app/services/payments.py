@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
-from app.models import Order, Payment
+from app.models import Branch, Order, Payment
 from app.schemas.sales import PaymentResponse, PaymentResult
 from app.services.orders import PAYMENT_WINDOW, change_status, get_order
 from app.services.transaction import transaction
@@ -14,7 +14,13 @@ def _check_payable(db: Session, order: Order) -> None:
     if (order.payment_method != "ONLINE_PAYMENT" or order.order_status != "PENDING_PAYMENT"
             or order.payment_status != "UNPAID" or any(p.status == "SUCCESS" for p in order.payments)):
         raise AppException("NOT_PAYABLE", "Đơn không thể thanh toán trực tuyến", 409)
-    # Read the actual clock after obtaining the lock, not the transaction start time.
+    # Recheck after locking the order, including legacy orders at inactive branches.
+    active = db.scalar(
+        select(Branch.is_active).where(Branch.branch_id == order.branch_id).with_for_update(read=True)
+    )
+    if not active:
+        raise AppException("BRANCH_INACTIVE", "Chi nhánh đã ngừng hoạt động", 409)
+    # Read the actual clock after obtaining both locks, not the transaction start time.
     if db.scalar(select(func.clock_timestamp())) >= order.created_at + PAYMENT_WINDOW:
         raise AppException("PAYMENT_EXPIRED", "Đã hết hạn thanh toán", 409)
 

@@ -131,6 +131,11 @@ Sau bàn giao không hủy theo UC19. Hủy đơn đã thu giữ giao dịch SUC
 REFUND_PENDING cho luồng hoàn đơn hủy của #61. Không tạo phiếu trả hoặc tự hoàn.
 Không cộng lại kho khi chưa có xác nhận nhận lại hàng.
 
+Không thể tắt chi nhánh khi còn đơn bán ngoài hai trạng thái CANCELLED và COMPLETED.
+Nếu dữ liệu cũ có đơn đang xử lý tại chi nhánh đã tắt, ADMIN cần kích hoạt lại
+chi nhánh. Tạo giao dịch và ghi kết quả mới sẽ trả 409 khi chi nhánh đã tắt.
+Gửi lại cùng kết quả đã ghi với đúng mã và số tiền vẫn trả giao dịch cũ.
+
 ## 4. Xử lý lỗi
 
 ```json
@@ -145,6 +150,7 @@ Không cộng lại kho khi chưa có xác nhận nhận lại hàng.
 | 409 | UNAVAILABLE, OUT_OF_STOCK, MISSING_STOCK, RESERVATION_CONFLICT, AMOUNT_TOO_LARGE – tải lại tồn và giỏ |
 | 409 | COUPON_INACTIVE, COUPON_NOT_STARTED, COUPON_EXPIRED, COUPON_EXHAUSTED, COUPON_MINIMUM, COUPON_NO_DISCOUNT, COUPON_CONFLICT – đổi mã hoặc bỏ mã |
 | 409 | NOT_PAYABLE, PAYMENT_EXPIRED, PAYMENT_CONFLICT, AMOUNT_MISMATCH, PAYMENT_REQUIRED, ZERO_PAYMENT – kiểm tra lịch sử, chọn COD nếu tổng bằng 0 |
+| 409 | BRANCH_HAS_OPEN_SALES_ORDERS – hoàn tất hoặc hủy hợp lệ trước khi tắt chi nhánh. BRANCH_INACTIVE – kiểm tra trạng thái chi nhánh trước khi thanh toán |
 | 409 | IDEMPOTENCY_CONFLICT, ORDER_STATE, TRACKING_CONFLICT, SHIPMENT_STATE, COD_COLLECTION, CANNOT_CANCEL, DATA_CONFLICT – tải lại trạng thái trước khi thao tác tiếp |
 | 422 | VALIDATION_ERROR – hiển thị từng phần tử `details` dạng `{"field":"body.quantity","message":"..."}` theo trường |
 
@@ -152,7 +158,7 @@ Không cộng lại kho khi chưa có xác nhận nhận lại hàng.
 
 Từ `backend`, đặt DATABASE_URL và RETAIL_TEST_DATABASE_URL vào hai database
 PostgreSQL thử nghiệm riêng, SECRET_KEY thử nghiệm. Dùng `python -m alembic upgrade head`
-trên database thử nghiệm. Chạy `python -m pytest -q tests/test_cart.py tests/test_order_checkout.py tests/test_order_payments.py tests/test_fulfillment.py tests/test_sales_contract.py`.
+trên database thử nghiệm. Chạy `python -m pytest -q tests/test_cart.py tests/test_order_checkout.py tests/test_order_payments.py tests/test_fulfillment.py tests/test_sales_contract.py tests/test_branch_sales.py`.
 Các test tạo schema riêng. Khách 5 có địa chỉ 1, nhân viên 4 phụ trách chi nhánh 2.
 Với biến thể 1 giá 10,00, tồn thực/giữ là 12/0 → đặt 12/1 → bàn giao 11/0.
 Giao thành công thu 10,00. Nếu hủy trước bàn giao, tồn trở về 12/0.
