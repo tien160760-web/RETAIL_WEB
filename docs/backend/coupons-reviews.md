@@ -77,8 +77,13 @@ trường. Ví dụ `{"is_active":false}` để ngừng áp dụng, hoặc
 Chỉ trần giảm và giới hạn lượt được phép đặt lại bằng null. Không gửi used_count,
 coupon_id hoặc giá trị do máy chủ quản lý. Đơn cũ giữ nguyên số tiền đã chốt.
 
-Nếu dữ liệu cũ có nhiều mã trùng sau khi bỏ khoảng trắng và chuyển sang chữ hoa
-(ví dụ `sale` và `SALE`), danh sách quản trị vẫn hiển thị từng ID. Admin có thể
+Khi so sánh mã, API và PostgreSQL cùng bỏ khoảng trắng ở hai đầu, kể cả tab,
+xuống dòng và khoảng trắng Unicode, rồi chuyển sang chữ hoa. Ký tự ở giữa mã
+được giữ nguyên. Nếu đã có mã `\tSALE` (tab ở đầu), tạo hoặc đổi tên mã khác
+thành `SALE` trả `409 COUPON_DUPLICATE`.
+
+Nếu dữ liệu cũ có nhiều mã trùng sau chuẩn hóa (ví dụ `sale`, `\tSALE` và `SALE`),
+danh sách quản trị vẫn hiển thị từng ID. Admin có thể
 khóa từng mã bằng `{"is_active":false}` và đổi tên mã trùng sang mã riêng.
 Danh sách khách ẩn cả nhóm trước khi phân trang. Kiểm tra mã, xem trước và đặt
 hàng trả `409 COUPON_AMBIGUOUS` đến khi mã phân biệt được, kể cả khi chỉ một mã

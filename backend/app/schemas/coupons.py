@@ -5,11 +5,11 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from app.schemas.sales import PositiveInt, SalesInput, Totals
+from app.schemas.sales import TRIM_COUPON_CODE, PositiveInt, SalesInput, Totals
 
 
-Code = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1,
-                                        max_length=50, pattern=r"^[a-zA-Z0-9_-]+$")]
+Code = Annotated[str, StringConstraints(to_upper=True, min_length=1, max_length=50,
+                                        pattern=r"^[a-zA-Z0-9_-]+$"), TRIM_COUPON_CODE]
 DiscountType = Literal["PERCENTAGE", "FIXED_AMOUNT"]
 Amount = Annotated[Decimal, Field(gt=0, max_digits=15, decimal_places=2)]
 Minimum = Annotated[Decimal, Field(ge=0, max_digits=15, decimal_places=2)]

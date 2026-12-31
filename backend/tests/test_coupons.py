@@ -34,19 +34,28 @@ class CouponTests(SalesCase):
                    ('SALE','PERCENTAGE',10,now()-interval '1 day',now()+interval '1 day')
         """)
 
-    def test_ambiguous_coupon_rejected_at_all_checkout_steps(self):
-        self.legacy_codes()
+    def legacy_tab_code(self, *, duplicate=False):
+        self.create("OLD")
+        if duplicate:
+            self.create("SALE", discount_value=90)
+        self.sql("UPDATE coupons SET code='\tSALE' WHERE coupon_id=1")
+
+    def assert_ambiguous_checkout(self, validate_code, preview_code, order_code):
         self.add()
-        preview = self.checkout_data(code="Sale")
-        for response in (self.validate("sale", status=409),
+        preview = self.checkout_data(code=preview_code)
+        for response in (self.validate(validate_code, status=409),
                          self.call("POST", "orders/checkout-preview", preview, status=409),
-                         self.submit(code="SALE", status=409)):
+                         self.submit(code=order_code, status=409)):
             self.assertEqual(response["error"]["code"], "COUPON_AMBIGUOUS")
         self.assertEqual(self.rows("SELECT used_count FROM coupons ORDER BY coupon_id"), [(0,), (0,)])
         self.assertEqual(self.rows("SELECT count(*) FROM coupon_usages"), [(0,)])
         self.assertEqual(self.rows("SELECT count(*) FROM orders"), [(0,)])
         self.assertEqual(self.rows("SELECT quantity FROM cart_items"), [(1,)])
         self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"), [(0,)])
+
+    def test_ambiguous_coupon_rejected_at_all_checkout_steps(self):
+        self.legacy_codes()
+        self.assert_ambiguous_checkout("sale", "Sale", "SALE")
 
     def test_ambiguous_codes_excluded_before_pagination_but_visible_to_admin(self):
         self.legacy_codes()
@@ -83,6 +92,45 @@ class CouponTests(SalesCase):
         self.add()
         self.assertEqual(self.validate("  SaVe10  ")["discount_amount"], "1.00")
         self.assertEqual(self.submit(code="SAVE10")["coupon_id"], 1)
+
+    def test_legacy_tab_blocks_duplicate_create_and_rename(self):
+        self.legacy_tab_code()
+        duplicate = self.create("SALE", discount_value=90, status=409)
+        self.assertEqual(duplicate["error"]["code"], "COUPON_DUPLICATE")
+        other = self.create("OTHER")
+        renamed = self.call("PATCH", f"admin/coupons/{other['coupon_id']}", {"code": "sale"},
+                            actor=3, status=409)
+        self.assertEqual(renamed["error"]["code"], "COUPON_DUPLICATE")
+        self.assertEqual(self.rows("SELECT code FROM coupons ORDER BY coupon_id"), [("\tSALE",), ("OTHER",)])
+
+    def test_unique_legacy_tab_applies_the_original_discount(self):
+        self.legacy_tab_code()
+        self.add()
+        preview = self.call("POST", "orders/checkout-preview", self.checkout_data(code="SALE"))
+        self.assertEqual(self.validate("\tSALE")["total_amount"], "9.00")
+        self.assertEqual(preview["total_amount"], "9.00")
+        order = self.submit(code="\tSALE")
+        self.assertEqual((order["coupon_id"], order["total_amount"]), (1, "9.00"))
+        self.assertEqual(self.rows("SELECT coupon_id,discount_amount FROM coupon_usages"), [(1, 1)])
+
+    def test_legacy_tab_collision_cannot_redirect_to_another_discount(self):
+        self.legacy_tab_code(duplicate=True)
+        self.assertEqual(self.call("GET", "coupons/available")["total"], 0)
+        self.assert_ambiguous_checkout("\tSALE", "\tSALE", "\tSALE")
+        disabled = self.call("PATCH", "admin/coupons/1", {"code": "SALE", "is_active": False}, actor=3)
+        self.assertEqual((disabled["code"], disabled["is_active"]), ("\tSALE", False))
+        self.assertEqual(self.validate("SALE", status=409)["error"]["code"], "COUPON_AMBIGUOUS")
+
+    def test_coupon_whitespace_matches_at_both_ends_only(self):
+        self.create("OLD")
+        self.sql("UPDATE coupons SET code='\u00a0\t\x1csale\r\n\u3000' WHERE coupon_id=1")
+        self.create("SALE", status=409)
+        self.add()
+        self.assertEqual(self.validate("\x1d Sale\u2003\x1f")["total_amount"], "9.00")
+        self.validate("SA\tLE", status=422)
+        self.submit(code="SA\tLE", status=404)
+        self.submit(code="\x1c\x1e", status=422)
+        self.assertEqual(self.submit(code=" \nsale\x1e")["coupon_id"], 1)
 
     def test_admin_and_customer_scope(self):
         self.call("GET", "admin/coupons", actor=None, status=401)

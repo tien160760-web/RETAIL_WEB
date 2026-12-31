@@ -9,9 +9,16 @@ from app.schemas.sales import Totals
 
 
 ZERO = Decimal("0.00")
+# PostgreSQL btrim(text) only removes ordinary spaces. Match Python str.strip()
+# on both ends of stored codes, independently of the database locale.
+_COUPON_WHITESPACE = (
+    "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
 # The existing UNIQUE(code) is case-sensitive. Use the same key for lookup,
 # admin validation and the public list, including legacy rows.
-COUPON_KEY = func.upper(func.btrim(Coupon.code))
+COUPON_KEY = func.upper(func.btrim(Coupon.code, _COUPON_WHITESPACE))
 
 
 def price_cart(db: Session, subtotal: Decimal, code: str | None, *, lock=False) -> tuple[Totals, Coupon | None]:

@@ -2,10 +2,12 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 
 PositiveInt = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
+# Use Python's whitespace rules before checking coupon length and format.
+TRIM_COUPON_CODE = BeforeValidator(lambda value: value.strip() if isinstance(value, str) else value)
 
 
 class SalesInput(BaseModel):
@@ -74,7 +76,7 @@ class CheckoutInput(SalesInput):
     branch_id: PositiveInt
     address_id: PositiveInt
     payment_method: Literal["COD", "ONLINE_PAYMENT"]
-    coupon_code: str | None = Field(default=None, min_length=1, max_length=50)
+    coupon_code: Annotated[str | None, Field(min_length=1, max_length=50), TRIM_COUPON_CODE] = None
 
 
 class PriceLine(BaseModel):
