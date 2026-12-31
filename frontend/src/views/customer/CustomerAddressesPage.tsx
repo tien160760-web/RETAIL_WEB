@@ -1,9 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   MapPin,
   Phone,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react';
 import { CustomerAccountShell } from '../../components/customer/CustomerAccountShell';
 import {
+  CUSTOMER_ADDRESS_DEFAULT_PAGE_SIZE,
   type CustomerAddress,
   type CustomerAddressPayload,
   createCustomerAddress,
@@ -28,6 +32,37 @@ import {
   validateCustomerAddress,
 } from '../../services/customerAccount';
 import { classifyCustomerError, type CustomerErrorInfo } from '../../services/customerCatalog';
+
+function parsePositivePage(value: string | null): number {
+  if (!value) return 1;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+function getPaginationItems(
+  currentPage: number,
+  totalPages: number
+): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const items: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+
+  if (start > 2) items.push('ellipsis');
+  for (let p = start; p <= end; p += 1) items.push(p);
+  if (end < totalPages - 1) items.push('ellipsis');
+  items.push(totalPages);
+  return items;
+}
+
+function buildAddressesPageHref(pageNumber: number): string {
+  return pageNumber <= 1
+    ? '/customer/addresses'
+    : `/customer/addresses?page=${pageNumber}`;
+}
 
 const EMPTY_FORM: CustomerAddressPayload = {
   recipientName: '',
@@ -44,7 +79,15 @@ function AddressesContent({
 }: {
   handleSessionExpired: () => void;
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const currentPage = parsePositivePage(searchParams.get('page'));
+
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  const [page, setPage] = useState(currentPage);
+  const [pageSize, setPageSize] = useState(CUSTOMER_ADDRESS_DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<CustomerErrorInfo | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState('');
@@ -65,33 +108,70 @@ function AddressesContent({
   const [deleteTarget, setDeleteTarget] = useState<CustomerAddress | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const loadAddresses = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  const loadAddresses = useCallback(
+    async (targetPage: number = currentPage) => {
+      setIsLoading(true);
+      setLoadError(null);
 
-    try {
-      const list = await fetchCustomerAddresses();
-      setAddresses(list);
-    } catch (err: unknown) {
-      if (isUnauthorizedError(err)) {
-        handleSessionExpired();
-        return;
+      try {
+        const result = await fetchCustomerAddresses({
+          page: targetPage,
+          pageSize: CUSTOMER_ADDRESS_DEFAULT_PAGE_SIZE,
+        });
+
+        if (result.total === 0 && targetPage > 1) {
+          router.replace(buildAddressesPageHref(1));
+          if (targetPage === currentPage) {
+            return;
+          }
+        } else if (result.total > 0 && targetPage > result.totalPages) {
+          router.replace(buildAddressesPageHref(result.totalPages));
+          if (targetPage === currentPage) {
+            return;
+          }
+        }
+
+        setAddresses(result.items);
+        setPage(result.page);
+        setPageSize(result.pageSize);
+        setTotal(result.total);
+        setTotalPages(result.totalPages);
+      } catch (err: unknown) {
+        if (isUnauthorizedError(err)) {
+          handleSessionExpired();
+          return;
+        }
+        setLoadError(classifyCustomerError(err));
+      } finally {
+        setIsLoading(false);
       }
-      setLoadError(classifyCustomerError(err));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [handleSessionExpired]);
+    },
+    [currentPage, handleSessionExpired, router]
+  );
 
   useEffect(() => {
-    void loadAddresses();
-  }, [loadAddresses]);
+    void loadAddresses(currentPage);
+  }, [currentPage, loadAddresses]);
+
+  const goToPage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, Math.floor(nextPage)));
+      if (clamped === currentPage) return;
+      router.replace(buildAddressesPageHref(clamped));
+    },
+    [currentPage, router, totalPages]
+  );
+
+  const paginationItems = useMemo(
+    () => getPaginationItems(page, totalPages),
+    [page, totalPages]
+  );
 
   function openCreateModal() {
     setEditingAddress(null);
     setForm({
       ...EMPTY_FORM,
-      isDefault: addresses.length === 0,
+      isDefault: total === 0,
     });
     setFieldErrors({});
     setFormError('');
@@ -143,7 +223,11 @@ function AddressesContent({
         setBannerSuccess('Đã thêm địa chỉ nhận hàng mới thành công.');
       }
       setIsModalOpen(false);
-      await loadAddresses();
+      if (form.isDefault && currentPage > 1) {
+        router.replace(buildAddressesPageHref(1));
+      } else {
+        await loadAddresses(currentPage);
+      }
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) {
         handleSessionExpired();
@@ -154,7 +238,7 @@ function AddressesContent({
         setBannerError(
           'Địa chỉ này không còn tồn tại hoặc đã bị xóa. Danh sách đã được cập nhật lại.'
         );
-        await loadAddresses();
+        await loadAddresses(currentPage);
         return;
       }
       const classified = classifyCustomerError(err);
@@ -172,8 +256,12 @@ function AddressesContent({
     setSettingDefaultId(address.id);
     try {
       await setDefaultCustomerAddress(address.id);
-      await loadAddresses();
       setBannerSuccess(`Đã đặt địa chỉ của "${address.recipientName}" làm mặc định.`);
+      if (currentPage > 1) {
+        router.replace(buildAddressesPageHref(1));
+      } else {
+        await loadAddresses(1);
+      }
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) {
         handleSessionExpired();
@@ -183,7 +271,7 @@ function AddressesContent({
         setBannerError(
           'Địa chỉ này không còn tồn tại hoặc đã bị xóa. Danh sách đã được cập nhật lại.'
         );
-        await loadAddresses();
+        await loadAddresses(currentPage);
         return;
       }
       setBannerError(classifyCustomerError(err).message);
@@ -202,7 +290,7 @@ function AddressesContent({
       await deleteCustomerAddress(deleteTarget.id);
       const removedName = deleteTarget.recipientName;
       setDeleteTarget(null);
-      await loadAddresses();
+      await loadAddresses(currentPage);
       setBannerSuccess(`Đã xóa địa chỉ nhận hàng của "${removedName}".`);
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) {
@@ -214,7 +302,7 @@ function AddressesContent({
         setBannerError(
           'Địa chỉ này không còn tồn tại hoặc đã bị xóa trước đó. Danh sách đã được cập nhật lại.'
         );
-        await loadAddresses();
+        await loadAddresses(currentPage);
         return;
       }
       setBannerError(classifyCustomerError(err).message);
@@ -225,7 +313,12 @@ function AddressesContent({
 
   const isDefaultLocked =
     Boolean(editingAddress?.isDefault) ||
-    (!editingAddress && addresses.length === 0);
+    (!editingAddress && total === 0);
+  const isActionBusy =
+    isLoading || isSaving || isDeleting || Boolean(settingDefaultId);
+  const rangeStart = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd =
+    total === 0 ? 0 : Math.min(total, rangeStart + addresses.length - 1);
 
   return (
     <div className="customer-account-card">
@@ -274,12 +367,12 @@ function AddressesContent({
           <button
             type="button"
             className="customer-button customer-button-dark"
-            onClick={() => void loadAddresses()}
+            onClick={() => void loadAddresses(currentPage)}
           >
             <RefreshCw size={15} /> Thử lại
           </button>
         </div>
-      ) : addresses.length === 0 ? (
+      ) : total === 0 && addresses.length === 0 ? (
         <div className="customer-empty-state customer-address-empty">
           <MapPin size={32} strokeWidth={1.5} />
           <h3>Bạn chưa có địa chỉ nhận hàng nào</h3>
@@ -293,69 +386,128 @@ function AddressesContent({
           </button>
         </div>
       ) : (
-        <div className="customer-address-grid">
-          {addresses.map((address) => (
-            <article
-              key={address.id}
-              className={`customer-address-card${address.isDefault ? ' is-default' : ''}`}
-            >
-              <div className="customer-address-card-top">
-                <div>
-                  <strong className="customer-address-recipient">
-                    {address.recipientName}
-                  </strong>
-                  <span className="customer-address-phone">
-                    <Phone size={13} /> {address.recipientPhone}
-                  </span>
+        <>
+          <div className="customer-results-heading">
+            <span>
+              {totalPages > 1
+                ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total} địa chỉ · Trang ${page}/${totalPages}`
+                : `Tổng cộng ${total} địa chỉ`}
+            </span>
+          </div>
+
+          <div className="customer-address-grid">
+            {addresses.map((address) => (
+              <article
+                key={address.id}
+                className={`customer-address-card${address.isDefault ? ' is-default' : ''}`}
+              >
+                <div className="customer-address-card-top">
+                  <div>
+                    <strong className="customer-address-recipient">
+                      {address.recipientName}
+                    </strong>
+                    <span className="customer-address-phone">
+                      <Phone size={13} /> {address.recipientPhone}
+                    </span>
+                  </div>
+                  {address.isDefault && (
+                    <span className="customer-default-badge">
+                      <Star size={12} /> Mặc định
+                    </span>
+                  )}
                 </div>
-                {address.isDefault && (
-                  <span className="customer-default-badge">
-                    <Star size={12} /> Mặc định
-                  </span>
-                )}
-              </div>
 
-              <p className="customer-address-text">
-                <MapPin size={14} />
-                <span>{formatFullAddress(address)}</span>
-              </p>
+                <p className="customer-address-text">
+                  <MapPin size={14} />
+                  <span>{formatFullAddress(address)}</span>
+                </p>
 
-              <div className="customer-address-actions">
-                <button
-                  type="button"
-                  className="customer-text-action"
-                  onClick={() => openEditModal(address)}
-                  disabled={settingDefaultId === address.id || isDeleting}
-                >
-                  <Edit3 size={14} /> Chỉnh sửa
-                </button>
-
-                {!address.isDefault && (
+                <div className="customer-address-actions">
                   <button
                     type="button"
-                    className="customer-text-action is-primary"
-                    onClick={() => void handleSetDefault(address)}
+                    className="customer-text-action"
+                    onClick={() => openEditModal(address)}
+                    disabled={settingDefaultId === address.id || isDeleting}
+                  >
+                    <Edit3 size={14} /> Chỉnh sửa
+                  </button>
+
+                  {!address.isDefault && (
+                    <button
+                      type="button"
+                      className="customer-text-action is-primary"
+                      onClick={() => void handleSetDefault(address)}
+                      disabled={Boolean(settingDefaultId) || isDeleting}
+                    >
+                      <Star size={14} />{' '}
+                      {settingDefaultId === address.id
+                        ? 'Đang cập nhật...'
+                        : 'Đặt làm mặc định'}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="customer-text-action is-danger"
+                    onClick={() => setDeleteTarget(address)}
                     disabled={Boolean(settingDefaultId) || isDeleting}
                   >
-                    <Star size={14} />{' '}
-                    {settingDefaultId === address.id
-                      ? 'Đang cập nhật...'
-                      : 'Đặt làm mặc định'}
+                    <Trash2 size={14} /> Xóa
                   </button>
-                )}
+                </div>
+              </article>
+            ))}
+          </div>
 
-                <button
-                  type="button"
-                  className="customer-text-action is-danger"
-                  onClick={() => setDeleteTarget(address)}
-                  disabled={Boolean(settingDefaultId) || isDeleting}
-                >
-                  <Trash2 size={14} /> Xóa
-                </button>
+          {totalPages > 1 && (
+            <nav className="customer-pagination" aria-label="Phân trang địa chỉ">
+              <button
+                type="button"
+                className="customer-pagination-nav"
+                disabled={page <= 1 || isActionBusy}
+                onClick={() => goToPage(page - 1)}
+              >
+                <ChevronLeft size={16} />
+                <span>Trang trước</span>
+              </button>
+
+              <div className="customer-pagination-pages">
+                {paginationItems.map((item, index) =>
+                  item === 'ellipsis' ? (
+                    <span
+                      key={`ellipsis-${index}`}
+                      className="customer-pagination-ellipsis"
+                      aria-hidden="true"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      className={`customer-pagination-page${item === page ? ' is-active' : ''}`}
+                      aria-current={item === page ? 'page' : undefined}
+                      disabled={isActionBusy}
+                      onClick={() => goToPage(item)}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
               </div>
-            </article>
-          ))}
-        </div>
+
+              <button
+                type="button"
+                className="customer-pagination-nav"
+                disabled={page >= totalPages || isActionBusy}
+                onClick={() => goToPage(page + 1)}
+              >
+                <span>Trang sau</span>
+                <ChevronRight size={16} />
+              </button>
+            </nav>
+          )}
+        </>
       )}
 
       {/* Modal thêm / sửa địa chỉ */}
@@ -542,7 +694,7 @@ function AddressesContent({
                     Đây đang là địa chỉ mặc định. Để đổi mặc định, hãy chọn &quot;Đặt làm mặc định&quot; ở một địa chỉ khác.
                   </small>
                 )}
-                {!editingAddress && addresses.length === 0 && (
+                {!editingAddress && total === 0 && (
                   <small className="customer-field-hint">
                     Địa chỉ đầu tiên sẽ tự động được đặt làm mặc định.
                   </small>
