@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -77,7 +77,8 @@ export function PurchaseReceiptsPage() {
   const [pendingError, setPendingError] = useState<string | null>(null);
 
   const [selectedOrder, setSelectedOrder] = useState<PurchaseOrderItem | null>(null);
-  const [isLoadingSelectedOrder, setIsLoadingSelectedOrder] = useState(false);
+  const [loadingPoId, setLoadingPoId] = useState<number | null>(null);
+  const isLoadingSelectedOrder = loadingPoId !== null;
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<number, string>>({});
   const [receiptNote, setReceiptNote] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -108,21 +109,45 @@ export function PurchaseReceiptsPage() {
   const [detailReceipt, setDetailReceipt] = useState<PurchaseReceiptItem | null>(null);
   const [isLoadingDetailReceipt, setIsLoadingDetailReceipt] = useState(false);
 
-  const resolvedBranchId = useMemo(() => {
-    if (branchFilter !== 'all') return Number(branchFilter);
+  const resolveBranchId = (filter: string) => {
+    if (filter !== 'all') return Number(filter);
     if (!isAdmin && currentUser?.branchIds.length === 1) {
       return currentUser.branchIds[0];
     }
     return null;
-  }, [branchFilter, isAdmin, currentUser?.branchIds]);
+  };
+  const resolvedBranchId = resolveBranchId(branchFilter);
+
+  const handleBranchChange = (filter: string) => {
+    // Keep an unconfirmed receipt and its retry key bound to the original PO.
+    if (inFlightSubmitRef.current || receiptAttemptRef.current) return;
+    setBranchFilter(filter);
+    if (resolveBranchId(filter) === resolvedBranchId) return;
+
+    setIsLoadingPending(true);
+    setIsLoadingHistory(true);
+    setPendingPage(1);
+    setReceiptPage(1);
+    setPendingReceiptTotal(0);
+    setPartialReceiptTotal(0);
+    setReceiptTotal(0);
+    setLoadingPoId(null);
+    setSelectedOrder(null);
+    setReceiveQtyMap({});
+    setReceiptNote('');
+    setValidationError(null);
+    setConfirmOpen(false);
+    setDetailReceipt(null);
+  };
 
   useEffect(() => {
+    if (receiptSearch.trim() === debouncedReceiptQuery) return;
     const timer = setTimeout(() => {
       setDebouncedReceiptQuery(receiptSearch.trim());
       setReceiptPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [receiptSearch]);
+  }, [receiptSearch, debouncedReceiptQuery]);
 
   useEffect(() => {
     const loadBranches = async () => {
@@ -133,7 +158,12 @@ export function PurchaseReceiptsPage() {
     void loadBranches();
   }, []);
 
-  const fetchPendingOrders = useCallback(async () => {
+  // Refresh the current filters, even when a submission started on another page.
+  const [pendingRevision, refreshPending] = useReducer((n: number) => n + 1, 0);
+  const [historyRevision, refreshHistory] = useReducer((n: number) => n + 1, 0);
+
+  useEffect(() => {
+    let ignore = false;
     setIsLoadingPending(true);
     setPendingError(null);
     const otherStatus =
@@ -141,7 +171,7 @@ export function PurchaseReceiptsPage() {
         ? 'PARTIALLY_RECEIVED'
         : 'PENDING_RECEIPT';
 
-    const [activeRes, otherRes] = await Promise.all([
+    void Promise.all([
       listPurchaseOrders({
         status: pendingStatusFilter,
         branchId: resolvedBranchId,
@@ -154,35 +184,31 @@ export function PurchaseReceiptsPage() {
         page: 1,
         pageSize: 1,
       }),
-    ]);
+    ]).then(([activeRes, otherRes]) => {
+      if (ignore) return;
 
-    if (!activeRes.ok) {
-      setPendingOrders([]);
-      setPendingError(activeRes.error.message);
+      const activeTotal = activeRes.ok ? activeRes.data.total : 0;
+      const otherTotal = otherRes.ok ? otherRes.data.total : 0;
+      const pending = pendingStatusFilter === 'PENDING_RECEIPT';
+      setPendingReceiptTotal(pending ? activeTotal : otherTotal);
+      setPartialReceiptTotal(pending ? otherTotal : activeTotal);
+
+      if (!activeRes.ok) {
+        setPendingOrders([]);
+        setPendingError(activeRes.error.message);
+      } else {
+        const lastPage = Math.max(1, Math.ceil(activeTotal / pendingPageSize));
+        if (pendingPage > lastPage) {
+          setPendingPage(lastPage);
+          return;
+        }
+        setPendingOrders(activeRes.data.items);
+      }
       setIsLoadingPending(false);
-      return;
-    }
+    });
 
-    if (
-      pendingPage > 1 &&
-      activeRes.data.items.length === 0 &&
-      activeRes.data.total > 0
-    ) {
-      setPendingPage(Math.max(1, Math.ceil(activeRes.data.total / pendingPageSize)));
-      setIsLoadingPending(false);
-      return;
-    }
-
-    setPendingOrders(activeRes.data.items);
-    if (pendingStatusFilter === 'PENDING_RECEIPT') {
-      setPendingReceiptTotal(activeRes.data.total);
-      if (otherRes.ok) setPartialReceiptTotal(otherRes.data.total);
-    } else {
-      setPartialReceiptTotal(activeRes.data.total);
-      if (otherRes.ok) setPendingReceiptTotal(otherRes.data.total);
-    }
-    setIsLoadingPending(false);
-  }, [resolvedBranchId, pendingStatusFilter, pendingPage, pendingPageSize]);
+    return () => { ignore = true; };
+  }, [resolvedBranchId, pendingStatusFilter, pendingPage, pendingPageSize, pendingRevision]);
 
   const totalReceivableOrders = pendingReceiptTotal + partialReceiptTotal;
   const activePendingTotal =
@@ -190,65 +216,78 @@ export function PurchaseReceiptsPage() {
       ? pendingReceiptTotal
       : partialReceiptTotal;
 
-  const fetchReceiptHistory = useCallback(async () => {
+  useEffect(() => {
+    let ignore = false;
     setIsLoadingHistory(true);
     setHistoryError(null);
-    const res = await listPurchaseReceipts({
+    // Invalidate the previous search immediately, including the debounce interval.
+    if (receiptSearch.trim() !== debouncedReceiptQuery) return;
+
+    void listPurchaseReceipts({
       branchId: resolvedBranchId,
       q: debouncedReceiptQuery,
       page: receiptPage,
       pageSize: receiptPageSize,
-    });
-    if (res.ok) {
-      if (receiptPage > 1 && res.data.items.length === 0 && res.data.total > 0) {
-        setReceiptPage(Math.max(1, Math.ceil(res.data.total / receiptPageSize)));
-        setIsLoadingHistory(false);
-        return;
+    }).then((res) => {
+      if (ignore) return;
+
+      if (res.ok) {
+        const lastPage = Math.max(1, Math.ceil(res.data.total / receiptPageSize));
+        if (receiptPage > lastPage) {
+          setReceiptPage(lastPage);
+          return;
+        }
+        setReceipts(res.data.items);
+        setReceiptTotal(res.data.total);
+      } else {
+        setReceipts([]);
+        setReceiptTotal(0);
+        setHistoryError(res.error.message);
       }
-      setReceipts(res.data.items);
-      setReceiptTotal(res.data.total);
-    } else {
-      setReceipts([]);
-      setReceiptTotal(0);
-      setHistoryError(res.error.message);
-    }
-    setIsLoadingHistory(false);
-  }, [resolvedBranchId, debouncedReceiptQuery, receiptPage, receiptPageSize]);
+      setIsLoadingHistory(false);
+    });
 
-  useEffect(() => {
-    void fetchPendingOrders();
-  }, [fetchPendingOrders]);
+    return () => { ignore = true; };
+  }, [resolvedBranchId, receiptSearch, debouncedReceiptQuery, receiptPage, receiptPageSize, historyRevision]);
 
-  useEffect(() => {
-    void fetchReceiptHistory();
-  }, [fetchReceiptHistory]);
-
-  const openOrderForReceiving = useCallback(async (poId: number) => {
+  const openOrderForReceiving = useCallback((poId: number) => {
     if (inFlightSubmitRef.current || receiptAttemptRef.current) return;
     setActiveTab('pending');
-    setIsLoadingSelectedOrder(true);
+    setSelectedOrder(null);
+    setLoadingPoId(poId);
     setValidationError(null);
     setReceiptNote('');
-    const res = await getPurchaseOrderById(poId);
-    setIsLoadingSelectedOrder(false);
-    if (!res.ok) {
-      setToast({ tone: 'error', message: res.error.message });
-      return;
-    }
-    const order = res.data;
-    setSelectedOrder(order);
-    const initMap: Record<number, string> = {};
-    order.items.forEach((item) => {
-      const remaining = Math.max(0, item.orderedQty - item.receivedQty);
-      initMap[item.poItemId] = String(remaining);
-    });
-    setReceiveQtyMap(initMap);
   }, []);
+
+  useEffect(() => {
+    if (loadingPoId === null) return;
+    let ignore = false;
+    void getPurchaseOrderById(loadingPoId).then((res) => {
+      if (ignore) return;
+      setLoadingPoId(null);
+      if (!res.ok) {
+        setToast({ tone: 'error', message: res.error.message });
+        return;
+      }
+      const order = res.data;
+      if (resolvedBranchId !== null && order.branchId !== resolvedBranchId) {
+        setToast({ tone: 'error', message: 'Đơn nhập không thuộc chi nhánh đang chọn.' });
+        return;
+      }
+      setSelectedOrder(order);
+      const initMap: Record<number, string> = {};
+      order.items.forEach((item) => {
+        initMap[item.poItemId] = String(Math.max(0, item.orderedQty - item.receivedQty));
+      });
+      setReceiveQtyMap(initMap);
+    });
+    return () => { ignore = true; };
+  }, [loadingPoId, resolvedBranchId]);
 
   // Auto-open PO from ?po_id=... query param
   useEffect(() => {
     if (initialPoIdParam && /^\d+$/.test(initialPoIdParam)) {
-      void openOrderForReceiving(Number(initialPoIdParam));
+      openOrderForReceiving(Number(initialPoIdParam));
     }
   }, [initialPoIdParam, openOrderForReceiving]);
 
@@ -301,6 +340,10 @@ export function PurchaseReceiptsPage() {
 
   const validateBeforeConfirm = (): boolean => {
     if (!selectedOrder) return false;
+    if (resolvedBranchId !== null && selectedOrder.branchId !== resolvedBranchId) {
+      setValidationError('Đơn nhập không thuộc chi nhánh đang chọn.');
+      return false;
+    }
     if (
       selectedOrder.status !== 'PENDING_RECEIPT' &&
       selectedOrder.status !== 'PARTIALLY_RECEIVED'
@@ -417,11 +460,9 @@ export function PurchaseReceiptsPage() {
         message: `Đã nhập kho thành công phiếu ${mergedResult.receiptNumber}. Tồn kho chi nhánh và trạng thái đơn nhập đã được cập nhật.`,
       });
 
-      const [updatedPoRes] = await Promise.all([
-        getPurchaseOrderById(attempt.payload.po_id),
-        fetchPendingOrders(),
-        fetchReceiptHistory(),
-      ]);
+      refreshPending();
+      refreshHistory();
+      const updatedPoRes = await getPurchaseOrderById(attempt.payload.po_id);
       if (updatedPoRes.ok) {
         const updatedPo = updatedPoRes.data;
         if (updatedPo.status === 'PENDING_RECEIPT' || updatedPo.status === 'PARTIALLY_RECEIVED') {
@@ -457,15 +498,18 @@ export function PurchaseReceiptsPage() {
     }
   };
 
-  const openReceiptDetailModal = async (receipt: PurchaseReceiptItem) => {
-    setDetailReceipt(receipt);
+  const detailReceiptId = detailReceipt?.receiptId;
+  useEffect(() => {
+    if (detailReceiptId === undefined) return;
+    let ignore = false;
     setIsLoadingDetailReceipt(true);
-    const res = await getPurchaseReceiptById(receipt.receiptId);
-    setIsLoadingDetailReceipt(false);
-    if (res.ok) {
-      setDetailReceipt(res.data);
-    }
-  };
+    void getPurchaseReceiptById(detailReceiptId).then((res) => {
+      if (ignore) return;
+      setIsLoadingDetailReceipt(false);
+      if (res.ok) setDetailReceipt(res.data);
+    });
+    return () => { ignore = true; };
+  }, [detailReceiptId]);
 
   return (
     <div className="space-y-5">
@@ -476,8 +520,8 @@ export function PurchaseReceiptsPage() {
           <button
             type="button"
             onClick={() => {
-              void fetchPendingOrders();
-              void fetchReceiptHistory();
+              refreshPending();
+              refreshHistory();
             }}
             className="h-[36px] px-3.5 rounded-[8px] btn-glass text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
@@ -603,11 +647,8 @@ export function PurchaseReceiptsPage() {
 
         <select
           value={branchFilter}
-          onChange={(e) => {
-            setBranchFilter(e.target.value);
-            setPendingPage(1);
-            setReceiptPage(1);
-          }}
+          disabled={receiptFormLocked}
+          onChange={(e) => handleBranchChange(e.target.value)}
           aria-label="Lọc theo chi nhánh"
           className="h-[36px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] text-[#18181B] outline-none focus:border-[#18181B]"
         >
@@ -641,6 +682,7 @@ export function PurchaseReceiptsPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setLoadingPoId(null);
                     setPendingStatusFilter('PENDING_RECEIPT');
                     setPendingPage(1);
                   }}
@@ -655,6 +697,7 @@ export function PurchaseReceiptsPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setLoadingPoId(null);
                     setPendingStatusFilter('PARTIALLY_RECEIVED');
                     setPendingPage(1);
                   }}
@@ -680,7 +723,7 @@ export function PurchaseReceiptsPage() {
                 kind="error"
                 title="Không thể tải đơn nhập chờ nhận"
                 description={pendingError}
-                onRetry={() => void fetchPendingOrders()}
+                onRetry={refreshPending}
               />
             ) : pendingOrders.length === 0 ? (
               <StatePanel
@@ -708,7 +751,7 @@ export function PurchaseReceiptsPage() {
                       key={order.poId}
                       type="button"
                       disabled={receiptFormLocked || isLoadingSelectedOrder}
-                      onClick={() => void openOrderForReceiving(order.poId)}
+                      onClick={() => openOrderForReceiving(order.poId)}
                       className={`w-full text-left p-4 transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-[#EFF6FF]/80 border-l-[3px] border-l-[#2563EB]'
@@ -751,8 +794,12 @@ export function PurchaseReceiptsPage() {
                 page={pendingPage}
                 pageSize={pendingPageSize}
                 total={activePendingTotal}
-                onPageChange={setPendingPage}
+                onPageChange={(page) => {
+                  setLoadingPoId(null);
+                  setPendingPage(page);
+                }}
                 onPageSizeChange={(size) => {
+                  setLoadingPoId(null);
                   setPendingPageSize(size);
                   setPendingPage(1);
                 }}
@@ -995,7 +1042,7 @@ export function PurchaseReceiptsPage() {
                 kind="error"
                 title="Không thể tải lịch sử phiếu nhận hàng"
                 description={historyError}
-                onRetry={() => void fetchReceiptHistory()}
+                onRetry={refreshHistory}
               />
             ) : receipts.length === 0 ? (
               <StatePanel
@@ -1052,7 +1099,7 @@ export function PurchaseReceiptsPage() {
                           <td className="px-4 py-3.5 text-right">
                             <button
                               type="button"
-                              onClick={() => void openReceiptDetailModal(rec)}
+                              onClick={() => setDetailReceipt(rec)}
                               className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
