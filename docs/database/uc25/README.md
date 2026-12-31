@@ -1,6 +1,6 @@
-# UC25 · #64 · thử trên develop ab9aaf2, Alembic 015
+# UC25 · #64 · Alembic 015 · đối chiếu ngày 31/12/2026
 
-Chưa phải kết quả nghiệm thu V3. OpenAPI gốc không có /reports. Xem bốn GET trong /openapi.json (tag Reports) từ app.main:app. Dùng Bearer token. ADMIN cần REPORT_VIEW_ALL, bỏ branch_id để xem các chi nhánh hoạt động. BRANCH_MANAGER cần REPORT_VIEW_BRANCH và đúng một chi nhánh, mặc định dùng chi nhánh đó. Sai chi nhánh hoặc chi nhánh ngừng hoạt động trả 403, admin chọn ID không tồn tại trả 404, thiếu xác thực trả 401. Tham số lạ, ID không dương, ngày thiếu/đảo trả 422. Mảng rỗng khi không có nhóm phù hợp.
+Bộ đo gốc dùng develop ab9aaf2. Kết quả chạy lại seed trên develop 7afdddf ở dưới. Chưa nghiệm thu V3. OpenAPI gốc không có /reports. Xem bốn GET trong /openapi.json (tag Reports) từ app.main:app. Dùng Bearer token. ADMIN cần REPORT_VIEW_ALL, bỏ branch_id để xem các chi nhánh hoạt động. BRANCH_MANAGER cần REPORT_VIEW_BRANCH và đúng một chi nhánh, mặc định dùng chi nhánh đó. Sai chi nhánh hoặc chi nhánh ngừng hoạt động trả 403, admin chọn ID không tồn tại trả 404, thiếu xác thực trả 401. Tham số lạ, ID không dương, ngày thiếu/đảo trả 422. Mảng rỗng khi không có nhóm phù hợp.
 
 ## Bàn giao Tài
 
@@ -31,7 +31,7 @@ GET /api/v1/reports/inventory?branch_id=1&variant_id=1
 | Sản phẩm | Tổng số lượng đặt của đơn hợp lệ còn lại theo sản phẩm, gồm số lượng gốc khi hoàn một phần. best giảm dần có bán, slow tăng dần gồm cả hàng có tồn chưa bán. Phá hòa theo product_id, limit 1–100 mặc định 10 mỗi chi nhánh. |
 | Tồn | vw_branch_inventory_status hiện tại, không nhận ngày. Khả dụng = thực tế − giữ. variant_id tùy chọn, offset từ 0, limit mặc định 100 tối đa 500. |
 
-Theo hợp đồng #61 b8f563f, refunds_paid là tổng COMPLETED theo ngày refunded_at giờ Việt Nam, gồm hủy đã thu có return_id null và cả phí giao khi hủy. Không trừ lại khoản này khỏi net_revenue. Ngày chỉ chi hoàn có thể có doanh thu 0 và không có dòng ở orders. Thử 20 + 30 + 310 + 310 vào 17:00 UTC ngày 30/11 cho ra 670.00 ngày 01/12 và doanh thu 0.00. Trần hoàn min(tổng SUCCESS, total_amount) trừ các lần hoàn thành do #61 kiểm tra lúc ghi. Báo cáo dùng PAID như view 011, kể cả dữ liệu benchmark không có payments. Cần kiểm thử liên nhánh với #61 và thanh toán V3, xác nhận cách xếp hạng sản phẩm trả một phần với Tiến. Schema 015 không có phân tách phí trong refunds. Nếu trạng thái thay đổi cần điều chỉnh cả view và điều kiện bán trước khi nghiệm thu. Truy vấn 2/4/5 trong reports.sql chưa điều chỉnh hoàn tiền như API. Không đối chiếu trực tiếp chúng khi có hoàn.
+Theo hợp đồng #61 941daa5, refunds_paid là tổng COMPLETED theo ngày refunded_at giờ Việt Nam, gồm hủy đã thu có return_id null và cả phí giao khi hủy. Không trừ lại khoản này khỏi net_revenue. Ngày chỉ chi hoàn có thể có doanh thu 0 và không có dòng ở orders. Thử 20 + 30 + 310 + 310 vào 17:00 UTC ngày 30/11 cho ra 670.00 ngày 01/12 và doanh thu 0.00. Trần hoàn min(tổng SUCCESS, total_amount) trừ các lần hoàn thành do #61 kiểm tra lúc ghi. Báo cáo dùng PAID như view 011, kể cả dữ liệu benchmark không có payments. Cần kiểm thử liên nhánh với #61 và thanh toán V3, xác nhận cách xếp hạng sản phẩm trả một phần với Tiến. Schema 015 không có phân tách phí trong refunds. Nếu trạng thái thay đổi cần điều chỉnh cả view và điều kiện bán trước khi nghiệm thu. Truy vấn 2/4/5 trong reports.sql chưa điều chỉnh hoàn tiền như API. Giữ nguyên tám truy vấn bài tập. Đối chiếu riêng bằng [reconcile.sql](reconcile.sql) và [products.sql](products.sql), dùng cùng tham số SQLAlchemy với API tại một chi nhánh hoạt động. scripts.check_reports so sánh từng dòng doanh thu, hoàn, số đơn và bình quân với SQL tính từ bảng gốc, không dùng view. Có kỳ rỗng, nhiều dòng, nhiều giao dịch, hoàn một phần, hoàn hết, đơn hủy, ngày chỉ chi hoàn và mốc đổi ngày. So sánh cả best/slow trước và sau hoàn, cùng tồn thực tế/giữ/khả dụng với inventory_levels. Quy tắc tính lượng gốc khi hoàn một phần đang chờ Tiến duyệt.
 
 Trên develop chưa có màn báo cáo để thử. Tài dùng cùng bộ lọc trên để kiểm tra màn doanh thu và tồn, đối chiếu 1570.00 và 10, rồi kiểm tra đơn, sản phẩm và 403 khi chọn chi nhánh 2. Không dùng tài khoản benchmark để đăng nhập trực tiếp vì seed khóa chúng. Cần fixture đăng nhập riêng trên môi trường tích hợp.
 
@@ -50,6 +50,7 @@ alembic upgrade head
 psql -XAt -v ON_ERROR_STOP=1 -f "$d/counts.sql" > after.txt
 diff before.txt after.txt
 python -m scripts.seed_storefront --rbac-only
+psql -X -v ON_ERROR_STOP=1 -c ANALYZE
 python -m scripts.check_reports
 RETAIL_TEST_DATABASE_URL="$DATABASE_URL" python -m pytest -q tests/test_branch_daily_sales_report_view.py tests/test_purchase_receipt_transaction.py
 psql -X -v ON_ERROR_STOP=1 -f ../docs/database/reports.sql
@@ -62,7 +63,28 @@ PGDATABASE=restored64 psql -XAt -v ON_ERROR_STOP=1 -f "$d/counts.sql" > restored
 diff original.txt restored.txt
 ```
 
-Giữ dump và bản sao tệp ngoài Git. Nếu migration lỗi dừng ghi, kiểm tra alembic current, khôi phục bản trước nâng cấp vào DB mới và so sánh trước khi chuyển. Dựng mới bằng alembic upgrade head trên DB trống khác rồi python -m scripts.seed_storefront (nhập mật khẩu tạm). Chạy truy vấn 7 riêng trên mỗi DB. Trên 015 với seed develop có **108** dòng lệch. DB trống khác cùng 015 dùng seed worktree #56 tại 14c5aded0d1033d5cbcc8938a634fac0b59e2c77 có **0**. Không gộp #56 vào đây.
+Giữ dump và bản sao tệp ngoài Git. Nếu migration lỗi dừng ghi, kiểm tra alembic current, khôi phục bản trước nâng cấp vào DB mới và so sánh trước khi chuyển. Dựng mới bằng alembic upgrade head trên DB trống khác rồi python -m scripts.seed_storefront (nhập mật khẩu tạm). Chạy truy vấn 7 riêng trên mỗi DB. Mốc lịch sử trước #56 tại develop ab9aaf2 có **108** dòng lệch. DB trống khác cùng 015 dùng seed worktree #56 tại 14c5aded0d1033d5cbcc8938a634fac0b59e2c77 có **0**. #56 đã được gộp trên develop tại 0faf956.
+
+### Kiểm tra lại sau #56
+
+Worktree develop `7afdddf2fa34265d63499dbf3997e471b1dc208d`, PostgreSQL 16.2 riêng, alembic current = 015 (head). Chạy trên DB demo mới, dùng cùng mật khẩu tạm cho hai lần và đối chiếu sau mỗi lần. Không chạy seed cũ của nhánh #64 để tái tạo kết quả này.
+
+```bash
+set -eo pipefail
+alembic upgrade head
+for run in 1 2; do
+  python -m scripts.seed_storefront
+  psql -X -v ON_ERROR_STOP=1 -c 'SELECT count(*), sum(on_hand_qty), sum(reserved_qty) FROM inventory_levels' -c 'SELECT count(*), sum(qty_change) FROM stock_movements'
+  sed -n '/^-- 7[.]/,/^-- 8[.]/p' ../docs/database/reports.sql | psql -X -v ON_ERROR_STOP=1
+done
+```
+
+| Lần | Dòng tồn | Thực tế | Giữ | Dòng sổ | Tổng biến động | Truy vấn 7 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 135 | 1350 | 0 | 108 | 1350 | 0 |
+| 2 | 135 | 1350 | 0 | 108 | 1350 | 0 |
+
+108 hiện là số bút toán đầu kỳ. Không có chênh lệch và không sinh thêm bút toán ở lần hai.
 
 ## Kết quả
 
@@ -96,6 +118,14 @@ ERD và khóa xem [schema.dbml](../schema.dbml), [ERD](../ERD.png). scripts/chec
 
 
 Đã chạy DB mới tới 015 và nâng 013 có seed lớn qua 014 tới 015. Hai bản counts.sql trước/sau nâng cấp khớp. pg_dump -Fc và pg_restore -e vào restored64 cho kết quả counts.sql trùng counts.txt sau RBAC. Bản sao thư mục minh chứng kiểm tra bằng tar -df. Chưa thử cùng Tài, chưa kiểm chứng schema sau khi tích hợp V3.
+
+## Phục hồi ảnh qua API trong môi trường cô lập
+
+Thử riêng #61 `941daa5bea84de9d995d3db5ea447da8379a8a68` với fixture Returns.test_flow của tests/test_returns.py trên PostgreSQL 16.2. Bản này lưu JPEG base64 trong returns.evidence_images. Ảnh nằm trong bản sao DB. Nếu phiên bản cuối chuyển sang kho tệp ngoài, phải sao lưu cả kho tại cùng mốc và đối chiếu lại tham chiếu.
+
+1. Dùng DB thử trống và schema riêng do StockFixture tạo. Chạy setUpClass, setUp và test_flow với ảnh PNG tổng hợp 2×2. Trước khi fixture dọn schema, đọc GET /api/v1/returns/1 và GET /api/v1/staff/returns?return_id=1 qua TestClient. Giữ dữ liệu JPEG đã giải mã trong bộ nhớ.
+2. Chạy pg_dump -Fc -n "$SCHEMA" -f "$DUMP" và pg_restore -e -1 -d "$DB_MOI" "$DUMP" trên DB mới. Giữ search_path của fixture, chuyển engine của session thử sang DB mới, kiểm tra current_database() và gọi lại hai API. Không chạy lại setUp vì sẽ tạo lại dữ liệu.
+3. Kết quả trước và sau đều HTTP 200 cho chủ đơn và nhân viên đúng chi nhánh, 404 cho khách khác và nhân viên khác chi nhánh. Pillow mở được JPEG 2×2, 631 byte trùng từng byte. Sau phục hồi có 2 khoản hoàn tổng 29.00 và tổng biến động +1. Dọn fixture sau kiểm tra. Chưa thử qua trình duyệt hoặc VM thật.
 
 ## Diễn tập VM3 ngày 02/01/2027 · #64, #65, #66 · chưa chạy
 

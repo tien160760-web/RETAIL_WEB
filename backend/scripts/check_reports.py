@@ -1,5 +1,6 @@
 """Run with python -m scripts.check_reports on a disposable seeded benchmark."""
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 from fastapi.testclient import TestClient
@@ -38,6 +39,32 @@ def check(db):
         assert response.status_code == status, (path, response.status_code, response.text[:300])
         return response.json()
 
+    audit = Path(__file__).resolve().parents[2] / "docs/database/uc25/reconcile.sql"
+
+    def compare_daily(period):
+        params = dict(period, branch_id=1)
+        expected = db.execute(text(audit.read_text(encoding="utf-8")), params).mappings().all()
+        revenue = get("revenue", **params)
+        orders = get("orders", **params)
+        assert [(r["branch_id"], r["report_date"], r["net_revenue"], r["refunds_paid"])
+                for r in revenue] == [
+            (r.branch_id, r.report_date.isoformat(), str(r.net_revenue), str(r.refunds_paid))
+            for r in expected
+        ]
+        assert [(r["branch_id"], r["report_date"], r["total_orders"], r["average_order_value"])
+                for r in orders] == [
+            (r.branch_id, r.report_date.isoformat(), r.total_orders, str(r.average_order_value))
+            for r in expected if r.total_orders
+        ]
+
+    def compare_products():
+        query = text(audit.with_name("products.sql").read_text(encoding="utf-8"))
+        for ranking in ("best", "slow"):
+            params = dict(day, branch_id=1, ranking=ranking, limit=10)
+            expected = db.execute(query, params).all()
+            actual = get("products", **params)
+            assert [(r["product_id"], r["units_sold"]) for r in actual] == expected
+
     for path in ("orders", "revenue", "products", "inventory"):
         params = {} if path == "inventory" else day
         get(path, user=None, status=401, **params)
@@ -56,8 +83,16 @@ def check(db):
         print(path, result)
         assert len(result) == 1 and result[0]["branch_id"] == 1
     assert get("products", ranking="slow", limit=1, **day)[0]["units_sold"] == 0
-    assert get("inventory", variant_id=1)[0]["available_qty"] == 10
+    level = get("inventory", variant_id=1)[0]
+    assert level["available_qty"] == 10
+    assert (level["on_hand_qty"], level["reserved_qty"], level["available_qty"]) == sql(
+        "SELECT on_hand_qty,reserved_qty,on_hand_qty-reserved_qty FROM inventory_levels "
+        "WHERE branch_id=1 AND variant_id=1"
+    ).one()
     assert get("revenue", **day)[0]["net_revenue"] == "1570.00"
+    compare_daily(day)
+    compare_products()
+    compare_daily(dict(date_from="2000-01-01", date_to="2000-01-01"))
     sql("""UPDATE orders SET shipping_fee=15,discount_amount=10,total_amount=315 WHERE order_id=10""")
     sql("""INSERT INTO payments(order_id,payment_method,amount,status)
            VALUES(10,'COD',315,'SUCCESS'),(10,'COD',315,'FAILED')""")
@@ -70,6 +105,9 @@ def check(db):
     sql("UPDATE refunds SET refunded_at='2026-11-30 17:00+00' WHERE order_id IN (10,20)")
     sql("""INSERT INTO refunds(order_id,amount,refund_method,status,refunded_at)
            VALUES(30,310,'BANK_TRANSFER','COMPLETED','2026-11-30 17:00+00')""")
+    compare_daily(day)
+    compare_products()
+    compare_daily(dict(date_from="2026-12-01", date_to="2026-12-01"))
     payout = get("revenue", date_from="2026-12-01", date_to="2026-12-01")[0]
     assert payout["refunds_paid"] == "670.00" and payout["net_revenue"] == "0.00"
     assert get("revenue", **day)[0]["net_revenue"] == "570.00"
@@ -78,6 +116,7 @@ def check(db):
     assert sum(row["units_sold"] for row in get("products", **day)) == 6
     sql("UPDATE orders SET created_at='2026-01-01 17:00+00' WHERE order_id=47")
     assert get("revenue", **day)[0]["net_revenue"] == "250.00"
+    compare_daily(dict(date_from="2026-01-01", date_to="2026-01-02"))
     for invalid in (
         "UPDATE orders SET total_amount=0 WHERE order_id=10",
         "UPDATE order_items SET quantity=-1 WHERE order_id=10",
