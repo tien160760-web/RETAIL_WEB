@@ -77,6 +77,14 @@ trường. Ví dụ `{"is_active":false}` để ngừng áp dụng, hoặc
 Chỉ trần giảm và giới hạn lượt được phép đặt lại bằng null. Không gửi used_count,
 coupon_id hoặc giá trị do máy chủ quản lý. Đơn cũ giữ nguyên số tiền đã chốt.
 
+Nếu dữ liệu cũ có nhiều mã trùng sau khi bỏ khoảng trắng và chuyển sang chữ hoa
+(ví dụ `sale` và `SALE`), danh sách quản trị vẫn hiển thị từng ID. Admin có thể
+khóa từng mã bằng `{"is_active":false}` và đổi tên mã trùng sang mã riêng.
+Danh sách khách ẩn cả nhóm trước khi phân trang. Kiểm tra mã, xem trước và đặt
+hàng trả `409 COUPON_AMBIGUOUS` đến khi mã phân biệt được, kể cả khi chỉ một mã
+còn hoạt động. Khóa một mã không tự chuyển khách sang mức giảm của mã khác.
+Chỉ kích hoạt lại sau khi xử lý trùng. Không tự sửa mã hoặc lượt sử dụng cũ.
+
 ## 3. Frontend Customer – UC21
 
 1. GET `/api/v1/coupons/available` trả các mã đang hoạt động, đúng thời gian và còn
@@ -151,6 +159,7 @@ Không có thông tin người mua, mã đơn hoặc mã dòng đơn trong phả
 | 401 / 403 | HTTP_401, HTTP_403 | Đăng nhập lại hoặc kiểm tra vai trò |
 | 404 | COUPON_NOT_FOUND, PRODUCT_NOT_FOUND, PURCHASE_NOT_FOUND | Kiểm tra mã, sản phẩm hoặc dòng đã mua của tài khoản hiện tại |
 | 409 | COUPON_DUPLICATE, COUPON_LIMIT | Đổi mã hoặc chọn giới hạn từ số lượt đã dùng trở lên |
+| 409 | COUPON_AMBIGUOUS | Mã trùng giữa nhiều chương trình. Khách bỏ mã hoặc chọn mã khác, Admin kiểm tra từng ID và đổi tên |
 | 409 | COUPON_INACTIVE, COUPON_NOT_STARTED, COUPON_EXPIRED, COUPON_EXHAUSTED | Mã bị khóa, chưa đến ngày, hết hạn hoặc hết lượt |
 | 409 | COUPON_MINIMUM, COUPON_NO_DISCOUNT | Chưa đủ mức tối thiểu hoặc không phát sinh giảm giá |
 | 409 | UNAVAILABLE, AMOUNT_TOO_LARGE | Kiểm tra lại mặt hàng hoặc tổng giỏ |

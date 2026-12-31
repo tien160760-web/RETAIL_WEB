@@ -26,6 +26,64 @@ class CouponTests(SalesCase):
     def validate(self, code="SAVE10", status=200):
         return self.call("POST", "coupons/validate", {"coupon_code": code}, status=status)
 
+    def legacy_codes(self):
+        # Existing UNIQUE(code) allows both spellings with different discounts.
+        self.sql("""
+            INSERT INTO coupons(code,discount_type,discount_value,start_date,end_date)
+            VALUES ('sale','PERCENTAGE',90,now()-interval '1 day',now()+interval '1 day'),
+                   ('SALE','PERCENTAGE',10,now()-interval '1 day',now()+interval '1 day')
+        """)
+
+    def test_ambiguous_coupon_rejected_at_all_checkout_steps(self):
+        self.legacy_codes()
+        self.add()
+        preview = self.checkout_data(code="Sale")
+        for response in (self.validate("sale", status=409),
+                         self.call("POST", "orders/checkout-preview", preview, status=409),
+                         self.submit(code="SALE", status=409)):
+            self.assertEqual(response["error"]["code"], "COUPON_AMBIGUOUS")
+        self.assertEqual(self.rows("SELECT used_count FROM coupons ORDER BY coupon_id"), [(0,), (0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM coupon_usages"), [(0,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM orders"), [(0,)])
+        self.assertEqual(self.rows("SELECT quantity FROM cart_items"), [(1,)])
+        self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"), [(0,)])
+
+    def test_ambiguous_codes_excluded_before_pagination_but_visible_to_admin(self):
+        self.legacy_codes()
+        self.create("OTHER")
+        page = self.call("GET", "coupons/available?page_size=1")
+        self.assertEqual(page["total"], 1)
+        self.assertEqual(page["items"][0]["code"], "OTHER")
+        self.assertEqual(self.call("GET", "coupons/available?page_size=1&page=2")["items"], [])
+        self.assertEqual(self.call("GET", "admin/coupons", actor=3)["total"], 3)
+        self.create("SaLe", status=409)
+        self.call("PATCH", "admin/coupons/3", {"code": "sale", "is_active": False}, actor=3, status=409)
+
+    def test_admin_can_disable_duplicates_without_falling_back_to_another_discount(self):
+        self.legacy_codes()
+        self.add()
+        disabled = self.call("PATCH", "admin/coupons/2", {"is_active": False}, actor=3)
+        self.assertFalse(disabled["is_active"])
+        self.assertEqual(self.call("GET", "coupons/available")["total"], 0)
+        self.assertEqual(self.submit(code="SALE", status=409)["error"]["code"], "COUPON_AMBIGUOUS")
+        self.call("PATCH", "admin/coupons/2", {"is_active": True}, actor=3, status=409)
+        self.call("PATCH", "admin/coupons/1", {"code": "sale", "is_active": False}, actor=3)
+        self.assertEqual(self.rows("SELECT code,is_active FROM coupons ORDER BY coupon_id"),
+                         [("sale", False), ("SALE", False)])
+        self.call("PATCH", "admin/coupons/1", {"code": "ARCHIVED90"}, actor=3)
+        self.call("PATCH", "admin/coupons/2", {"is_active": True}, actor=3)
+        self.assertEqual(self.validate("sale")["total_amount"], "9.00")
+        self.assertEqual(self.submit(code="SALE")["total_amount"], "9.00")
+        self.assertEqual(self.rows("SELECT coupon_id,discount_amount FROM coupon_usages"), [(2, 1)])
+
+    def test_legacy_lowercase_code_still_works_when_unique(self):
+        self.create()
+        self.sql("UPDATE coupons SET code='save10'")
+        self.create("SAVE10", status=409)
+        self.add()
+        self.assertEqual(self.validate("  SaVe10  ")["discount_amount"], "1.00")
+        self.assertEqual(self.submit(code="SAVE10")["coupon_id"], 1)
+
     def test_admin_and_customer_scope(self):
         self.call("GET", "admin/coupons", actor=None, status=401)
         self.call("GET", "admin/coupons", status=403)
