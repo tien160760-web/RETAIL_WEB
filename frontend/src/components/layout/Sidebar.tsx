@@ -16,7 +16,9 @@ import {
   PlusCircle,
   RotateCcw,
   ShieldCheck,
+  ShoppingBag,
   Store,
+  TicketPercent,
   Truck,
   Users,
   Warehouse,
@@ -101,6 +103,13 @@ export function Sidebar({
           icon: FolderTree,
           allowedRoles: ['ADMIN'],
         },
+        {
+          id: 'coupons',
+          label: 'Mã giảm giá',
+          path: '/coupons',
+          icon: TicketPercent,
+          allowedRoles: ['ADMIN'],
+        },
       ],
     },
     {
@@ -155,6 +164,13 @@ export function Sidebar({
       id: 'sales-aftersales',
       heading: 'Bán hàng & Sau bán',
       items: [
+        {
+          id: 'orders',
+          label: 'Đơn bán & Giao hàng',
+          path: '/orders',
+          icon: ShoppingBag,
+          allowedRoles: ['SALES_STAFF'],
+        },
         {
           id: 'returns',
           label: 'Trả hàng & Hoàn tiền',

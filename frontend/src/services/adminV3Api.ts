@@ -2,8 +2,11 @@ import { apiRequest, ApiErrorResult } from '../config/api';
 import type { ServiceResult } from './adminV2Api';
 import type { PaginatedResult } from '../types/adminV2';
 import type {
+  AdminCouponItem,
   CancelledOrderRefundItem,
+  CouponDiscountType,
   CreateAdjustmentInput,
+  CreateCouponInput,
   CreateTransferInput,
   ReceiveTransferInput,
   RefundRecord,
@@ -11,6 +14,11 @@ import type {
   ReportOrdersRow,
   ReportProductRow,
   ReportRevenueRow,
+  ShipmentInfo,
+  ShippingStatus,
+  StaffOrderDetail,
+  StaffOrderLineItem,
+  StaffOrderSummary,
   StaffReturnItem,
   StaffReturnLineItem,
   StaffReturnsListing,
@@ -20,6 +28,7 @@ import type {
   StockTransferItem,
   StockTransferLineItem,
   StockTransferStatus,
+  UpdateCouponInput,
 } from '../types/adminV3';
 
 type RawRecord = Record<string, unknown>;
@@ -568,4 +577,269 @@ export async function getInventoryReport(params: {
       };
     }),
   };
+}
+
+function mapShipment(raw: unknown): ShipmentInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as RawRecord;
+  return {
+    shipmentId: toNumber(r.shipment_id),
+    orderId: toNumber(r.order_id),
+    carrierName: r.carrier_name ? toStringVal(r.carrier_name) : null,
+    trackingNumber: r.tracking_number ? toStringVal(r.tracking_number) : null,
+    shippingStatus: toStringVal(r.shipping_status),
+    shippedAt: r.shipped_at ? toStringVal(r.shipped_at) : null,
+    deliveredAt: r.delivered_at ? toStringVal(r.delivered_at) : null,
+  };
+}
+
+function mapOrderLine(raw: RawRecord): StaffOrderLineItem {
+  return {
+    orderItemId: toNumber(raw.order_item_id),
+    productId: toNumber(raw.product_id),
+    variantId: toNumber(raw.variant_id),
+    sku: toStringVal(raw.sku),
+    productName: toStringVal(raw.product_name),
+    quantity: toNumber(raw.quantity),
+    unitPrice: toNumber(raw.unit_price),
+    lineTotal: toNumber(raw.line_total),
+  };
+}
+
+function mapOrderSummary(raw: RawRecord): StaffOrderSummary {
+  return {
+    orderId: toNumber(raw.order_id),
+    orderNumber: toStringVal(raw.order_number, `ORD-${toNumber(raw.order_id)}`),
+    branchId: toNumber(raw.branch_id),
+    paymentMethod: toStringVal(raw.payment_method),
+    paymentStatus: toStringVal(raw.payment_status),
+    orderStatus: toStringVal(raw.order_status),
+    subtotalAmount: toNumber(raw.subtotal_amount),
+    discountAmount: toNumber(raw.discount_amount),
+    shippingFee: toNumber(raw.shipping_fee),
+    totalAmount: toNumber(raw.total_amount),
+    createdAt: toStringVal(raw.created_at),
+  };
+}
+
+function mapOrderDetail(raw: RawRecord): StaffOrderDetail {
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+  return {
+    ...mapOrderSummary(raw),
+    recipientName: toStringVal(raw.recipient_name),
+    recipientPhone: toStringVal(raw.recipient_phone),
+    shippingAddress: toStringVal(raw.shipping_address),
+    cancelReason: raw.cancel_reason ? toStringVal(raw.cancel_reason) : null,
+    couponId: raw.coupon_id != null ? toNumber(raw.coupon_id) : null,
+    items: rawItems.map((it: unknown) => mapOrderLine((it ?? {}) as RawRecord)),
+    shipment: mapShipment(raw.shipment),
+  };
+}
+
+export async function listStaffOrders(params: {
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<ServiceResult<PaginatedResult<StaffOrderSummary>>> {
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 20;
+  const qs = buildQuery({ page, page_size: pageSize });
+  const res = await safeRequest<unknown>(`/staff/orders${qs}`);
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    data: unwrapPaginated(res.data, mapOrderSummary, page, pageSize),
+  };
+}
+
+export async function listAllStaffOrders(): Promise<ServiceResult<StaffOrderSummary[]>> {
+  const first = await listStaffOrders({ page: 1, pageSize: 100 });
+  if (!first.ok) return first;
+
+  const seen = new Set<number>();
+  const merged: StaffOrderSummary[] = [];
+  const appendUnique = (items: StaffOrderSummary[]) => {
+    for (const item of items) {
+      if (!seen.has(item.orderId)) {
+        seen.add(item.orderId);
+        merged.push(item);
+      }
+    }
+  };
+
+  appendUnique(first.data.items);
+  const effectiveSize = Math.max(1, first.data.pageSize || 100);
+  const totalPages = Math.max(1, Math.ceil(first.data.total / effectiveSize));
+  for (let p = 2; p <= totalPages; p += 1) {
+    const next = await listStaffOrders({ page: p, pageSize: effectiveSize });
+    if (!next.ok) return next;
+    appendUnique(next.data.items);
+    if (next.data.items.length === 0) break;
+  }
+  return { ok: true, data: merged };
+}
+
+export async function getStaffOrderDetail(
+  orderId: number
+): Promise<ServiceResult<StaffOrderDetail>> {
+  const res = await safeRequest<RawRecord>(`/staff/orders/${orderId}`);
+  if (!res.ok) return res;
+  return { ok: true, data: mapOrderDetail(res.data) };
+}
+
+export async function confirmStaffOrder(
+  orderId: number
+): Promise<ServiceResult<StaffOrderDetail>> {
+  const res = await safeRequest<RawRecord>(`/staff/orders/${orderId}/confirm`, {
+    method: 'PATCH',
+  });
+  if (!res.ok) return res;
+  return { ok: true, data: mapOrderDetail(res.data) };
+}
+
+export async function prepareStaffOrder(
+  orderId: number
+): Promise<ServiceResult<StaffOrderDetail>> {
+  const res = await safeRequest<RawRecord>(`/staff/orders/${orderId}/prepare`, {
+    method: 'PATCH',
+  });
+  if (!res.ok) return res;
+  return { ok: true, data: mapOrderDetail(res.data) };
+}
+
+export async function cancelStaffOrder(
+  orderId: number,
+  reason: string
+): Promise<ServiceResult<StaffOrderDetail>> {
+  const res = await safeRequest<RawRecord>(`/staff/orders/${orderId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason.trim() }),
+  });
+  if (!res.ok) return res;
+  return { ok: true, data: mapOrderDetail(res.data) };
+}
+
+export async function createShipment(payload: {
+  order_id: number;
+  carrier_name: string;
+  tracking_number: string;
+}): Promise<ServiceResult<ShipmentInfo>> {
+  const res = await safeRequest<RawRecord>('/shipments', {
+    method: 'POST',
+    body: JSON.stringify({
+      order_id: payload.order_id,
+      carrier_name: payload.carrier_name.trim(),
+      tracking_number: payload.tracking_number.trim(),
+    }),
+  });
+  if (!res.ok) return res;
+  const mapped = mapShipment(res.data);
+  if (!mapped) {
+    return {
+      ok: false,
+      error: {
+        status: 500,
+        code: 'INVALID_RESPONSE',
+        message: 'Phản hồi tạo vận đơn không hợp lệ.',
+      },
+    };
+  }
+  return { ok: true, data: mapped };
+}
+
+export async function updateShipment(
+  shipmentId: number,
+  payload: {
+    shipping_status: Exclude<ShippingStatus, 'WAITING_PICKUP'>;
+    cod_collected?: boolean;
+    note?: string;
+  }
+): Promise<ServiceResult<ShipmentInfo>> {
+  const body: Record<string, unknown> = {
+    shipping_status: payload.shipping_status,
+    cod_collected: Boolean(payload.cod_collected),
+  };
+  if (payload.note && payload.note.trim()) {
+    body.note = payload.note.trim();
+  }
+  const res = await safeRequest<RawRecord>(`/shipments/${shipmentId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) return res;
+  const mapped = mapShipment(res.data);
+  if (!mapped) {
+    return {
+      ok: false,
+      error: {
+        status: 500,
+        code: 'INVALID_RESPONSE',
+        message: 'Phản hồi cập nhật vận đơn không hợp lệ.',
+      },
+    };
+  }
+  return { ok: true, data: mapped };
+}
+
+function mapCoupon(raw: RawRecord): AdminCouponItem {
+  return {
+    couponId: toNumber(raw.coupon_id),
+    code: toStringVal(raw.code),
+    discountType: toStringVal(raw.discount_type, 'PERCENTAGE') as CouponDiscountType,
+    discountValue: toNumber(raw.discount_value),
+    minOrderAmount: toNumber(raw.min_order_amount),
+    maxDiscountAmount:
+      raw.max_discount_amount != null ? toNumber(raw.max_discount_amount) : null,
+    usageLimit: raw.usage_limit != null ? toNumber(raw.usage_limit) : null,
+    usedCount: toNumber(raw.used_count),
+    startDate: toStringVal(raw.start_date),
+    endDate: toStringVal(raw.end_date),
+    isActive: raw.is_active !== false,
+    createdAt: toStringVal(raw.created_at),
+  };
+}
+
+export async function listAdminCoupons(params: {
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<ServiceResult<PaginatedResult<AdminCouponItem>>> {
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 20;
+  const qs = buildQuery({ page, page_size: pageSize });
+  const res = await safeRequest<unknown>(`/admin/coupons${qs}`);
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    data: unwrapPaginated(res.data, mapCoupon, page, pageSize),
+  };
+}
+
+export async function getAdminCouponById(
+  couponId: number
+): Promise<ServiceResult<AdminCouponItem>> {
+  const res = await safeRequest<RawRecord>(`/admin/coupons/${couponId}`);
+  if (!res.ok) return res;
+  return { ok: true, data: mapCoupon(res.data) };
+}
+
+export async function createAdminCoupon(
+  payload: CreateCouponInput
+): Promise<ServiceResult<AdminCouponItem>> {
+  const res = await safeRequest<RawRecord>('/admin/coupons', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) return res;
+  return { ok: true, data: mapCoupon(res.data) };
+}
+
+export async function updateAdminCoupon(
+  couponId: number,
+  payload: UpdateCouponInput
+): Promise<ServiceResult<AdminCouponItem>> {
+  const res = await safeRequest<RawRecord>(`/admin/coupons/${couponId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) return res;
+  return { ok: true, data: mapCoupon(res.data) };
 }

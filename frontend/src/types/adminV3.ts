@@ -278,3 +278,230 @@ export interface ReportInventoryRow {
   availableQty: number;
   stockStatus: string;
 }
+
+export type SalesOrderStatus =
+  | 'PENDING_PAYMENT'
+  | 'PENDING_CONFIRMATION'
+  | 'CONFIRMED'
+  | 'PREPARING'
+  | 'SHIPPING'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type OrderPaymentStatus =
+  | 'UNPAID'
+  | 'PAID'
+  | 'REFUND_PENDING'
+  | 'REFUNDED';
+
+export type ShippingStatus =
+  | 'WAITING_PICKUP'
+  | 'HANDED_TO_CARRIER'
+  | 'IN_TRANSIT'
+  | 'DELIVERED'
+  | 'DELIVERY_FAILED';
+
+export const ORDER_STATUS_META: Record<
+  string,
+  { label: string; bg: string; border: string; text: string }
+> = {
+  PENDING_PAYMENT: {
+    label: 'Chờ thanh toán',
+    bg: '#FFFBEB',
+    border: '#FDE68A',
+    text: '#B45309',
+  },
+  PENDING_CONFIRMATION: {
+    label: 'Chờ xác nhận',
+    bg: '#FEF3C7',
+    border: '#FCD34D',
+    text: '#92400E',
+  },
+  CONFIRMED: {
+    label: 'Đã xác nhận',
+    bg: '#EFF6FF',
+    border: '#BFDBFE',
+    text: '#1D4ED8',
+  },
+  PREPARING: {
+    label: 'Đang chuẩn bị hàng',
+    bg: '#EEF2FF',
+    border: '#C7D2FE',
+    text: '#4338CA',
+  },
+  SHIPPING: {
+    label: 'Đang giao hàng',
+    bg: '#ECFEFF',
+    border: '#A5F3FC',
+    text: '#0E7490',
+  },
+  COMPLETED: {
+    label: 'Hoàn thành',
+    bg: '#F0FDF4',
+    border: '#BBF7D0',
+    text: '#15803D',
+  },
+  CANCELLED: {
+    label: 'Đã hủy',
+    bg: '#FEF2F2',
+    border: '#FECACA',
+    text: '#B91C1C',
+  },
+};
+
+export const PAYMENT_STATUS_META: Record<
+  string,
+  { label: string; bg: string; border: string; text: string }
+> = {
+  UNPAID: {
+    label: 'Chưa thanh toán',
+    bg: '#F4F4F5',
+    border: '#E4E4E7',
+    text: '#52525B',
+  },
+  PAID: {
+    label: 'Đã thanh toán',
+    bg: '#F0FDF4',
+    border: '#BBF7D0',
+    text: '#15803D',
+  },
+  REFUND_PENDING: {
+    label: 'Cần hoàn tiền',
+    bg: '#FFFBEB',
+    border: '#F59E0B',
+    text: '#B45309',
+  },
+  REFUNDED: {
+    label: 'Đã hoàn tiền',
+    bg: '#EFF6FF',
+    border: '#BFDBFE',
+    text: '#1D4ED8',
+  },
+};
+
+export const SHIPPING_STATUS_META: Record<
+  string,
+  { label: string; bg: string; border: string; text: string }
+> = {
+  WAITING_PICKUP: {
+    label: 'Chờ bàn giao ĐVVC',
+    bg: '#F4F4F5',
+    border: '#D4D4D8',
+    text: '#3F3F46',
+  },
+  HANDED_TO_CARRIER: {
+    label: 'Đã bàn giao ĐVVC',
+    bg: '#EFF6FF',
+    border: '#BFDBFE',
+    text: '#1D4ED8',
+  },
+  IN_TRANSIT: {
+    label: 'Đang vận chuyển',
+    bg: '#ECFEFF',
+    border: '#A5F3FC',
+    text: '#0E7490',
+  },
+  DELIVERED: {
+    label: 'Giao thành công',
+    bg: '#F0FDF4',
+    border: '#BBF7D0',
+    text: '#15803D',
+  },
+  DELIVERY_FAILED: {
+    label: 'Giao thất bại',
+    bg: '#FEF2F2',
+    border: '#FECACA',
+    text: '#B91C1C',
+  },
+};
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  COD: 'COD (Thu hộ)',
+  ONLINE_PAYMENT: 'Thanh toán trực tuyến',
+};
+
+export interface ShipmentInfo {
+  shipmentId: number;
+  orderId: number;
+  carrierName: string | null;
+  trackingNumber: string | null;
+  shippingStatus: string;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+}
+
+export interface StaffOrderLineItem {
+  orderItemId: number;
+  productId: number;
+  variantId: number;
+  sku: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface StaffOrderSummary {
+  orderId: number;
+  orderNumber: string;
+  branchId: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  orderStatus: string;
+  subtotalAmount: number;
+  discountAmount: number;
+  shippingFee: number;
+  totalAmount: number;
+  createdAt: string;
+}
+
+export interface StaffOrderDetail extends StaffOrderSummary {
+  recipientName: string;
+  recipientPhone: string;
+  shippingAddress: string;
+  cancelReason: string | null;
+  couponId: number | null;
+  items: StaffOrderLineItem[];
+  shipment: ShipmentInfo | null;
+}
+
+export type CouponDiscountType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+export interface AdminCouponItem {
+  couponId: number;
+  code: string;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount: number | null;
+  usageLimit: number | null;
+  usedCount: number;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreateCouponInput {
+  code: string;
+  discount_type: CouponDiscountType;
+  discount_value: string;
+  min_order_amount: string;
+  max_discount_amount: string | null;
+  usage_limit: number | null;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+}
+
+export interface UpdateCouponInput {
+  code?: string;
+  discount_type?: CouponDiscountType;
+  discount_value?: string;
+  min_order_amount?: string;
+  max_discount_amount?: string | null;
+  usage_limit?: number | null;
+  start_date?: string;
+  end_date?: string;
+  is_active?: boolean;
+}
