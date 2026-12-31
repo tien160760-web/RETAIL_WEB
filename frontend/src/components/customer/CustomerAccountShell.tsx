@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, MapPin, ShieldAlert, ShoppingBag, UserRound } from 'lucide-react';
+import {
+  LogOut,
+  MapPin,
+  MessageSquareText,
+  PackageCheck,
+  RotateCcw,
+  ShieldAlert,
+  ShoppingBag,
+  ShoppingCart,
+  UserRound,
+} from 'lucide-react';
 import { useAdminContext } from '../../context/AdminContext';
 
 type CustomerAccountShellProps = {
@@ -81,13 +91,48 @@ export function CustomerAccountShell({
               <span>Thông tin cá nhân</span>
             </Link>
             {isCustomer ? (
-              <Link
-                href="/customer/addresses"
-                className={pathname === '/customer/addresses' ? 'is-active' : ''}
-              >
-                <MapPin size={16} />
-                <span>Sổ địa chỉ nhận hàng</span>
-              </Link>
+              <>
+                <Link
+                  href="/customer/addresses"
+                  className={pathname === '/customer/addresses' ? 'is-active' : ''}
+                >
+                  <MapPin size={16} />
+                  <span>Sổ địa chỉ nhận hàng</span>
+                </Link>
+                <Link
+                  href="/customer/orders"
+                  className={
+                    pathname === '/customer/orders' ||
+                    pathname.startsWith('/customer/orders/')
+                      ? 'is-active'
+                      : ''
+                  }
+                >
+                  <PackageCheck size={16} />
+                  <span>Đơn hàng của tôi</span>
+                </Link>
+                <Link
+                  href="/customer/reviews"
+                  className={pathname === '/customer/reviews' ? 'is-active' : ''}
+                >
+                  <MessageSquareText size={16} />
+                  <span>Đánh giá của tôi</span>
+                </Link>
+                <Link
+                  href="/customer/returns"
+                  className={pathname === '/customer/returns' ? 'is-active' : ''}
+                >
+                  <RotateCcw size={16} />
+                  <span>Trả hàng &amp; hoàn tiền</span>
+                </Link>
+                <Link
+                  href="/shop/cart"
+                  className={pathname === '/shop/cart' ? 'is-active' : ''}
+                >
+                  <ShoppingCart size={16} />
+                  <span>Giỏ hàng</span>
+                </Link>
+              </>
             ) : (
               <Link href="/products">
                 <ShieldAlert size={16} />
@@ -109,7 +154,7 @@ export function CustomerAccountShell({
           </nav>
         </aside>
 
-        <section className="customer-account-content">
+        <section key={currentUser.id} className="customer-account-content">
           {isBlockedNonCustomer ? (
             <div className="customer-account-card">
               <div className="customer-error-state" role="alert">
@@ -117,7 +162,7 @@ export function CustomerAccountShell({
                 <span className="customer-eyebrow">PHÂN QUYỀN TRUY CẬP</span>
                 <h1>Chỉ dành cho tài khoản khách hàng</h1>
                 <p>
-                  Sổ địa chỉ nhận hàng chỉ áp dụng cho tài khoản khách hàng (CUSTOMER).
+                  Khu vực này chỉ áp dụng cho tài khoản khách hàng (CUSTOMER).
                   Tài khoản nội bộ không thể truy cập hoặc gọi API này.
                 </p>
                 <div className="customer-state-actions">

@@ -82,6 +82,12 @@ npm run start
 | `fe_customer` | Đăng ký khách hàng | `http://localhost:3000/customer/register` |
 | `fe_customer` | Thông tin cá nhân khách hàng | `http://localhost:3000/customer/account` |
 | `fe_customer` | Sổ địa chỉ nhận hàng (UC03) | `http://localhost:3000/customer/addresses` |
+| `fe_customer` | Giỏ hàng *(v3.0.0 – UC13)* | `http://localhost:3000/shop/cart` |
+| `fe_customer` | Đặt hàng & thanh toán *(v3.0.0 – UC14, UC15, UC21)* | `http://localhost:3000/shop/checkout` |
+| `fe_customer` | Lịch sử đơn hàng *(v3.0.0 – UC16)* | `http://localhost:3000/customer/orders` |
+| `fe_customer` | Chi tiết, theo dõi, hủy, đánh giá & trả hàng *(v3.0.0)* | `http://localhost:3000/customer/orders/{id}` |
+| `fe_customer` | Đánh giá của tôi *(v3.0.0 – UC22)* | `http://localhost:3000/customer/reviews` |
+| `fe_customer` | Trả hàng & hoàn tiền *(v3.0.0 – UC23, UC24)* | `http://localhost:3000/customer/returns` |
 
 Kiểm tra nhanh trực tiếp Backend (`8012`) và qua Next.js rewrites proxy (`3000`):
 
@@ -264,6 +270,18 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | `GET` | `/api/v1/categories` | Lấy danh sách danh mục đang hoạt động |
 | `GET` | `/api/v1/products?page=1&page_size=20&category_id=&q=&sort=` | Danh sách sản phẩm phân trang, lọc danh mục, tìm kiếm `q`, sắp xếp `sort` |
 | `GET` | `/api/v1/products/{product_id}` | Chi tiết sản phẩm, ảnh và biến thể đang hoạt động |
+| `GET/POST/DELETE` | `/api/v1/cart`, `/api/v1/cart/items` | Xem giỏ, thêm biến thể, xóa toàn bộ giỏ (UC13 – PR #69) |
+| `PATCH/DELETE` | `/api/v1/cart/items/{id}` | Cập nhật số lượng / xóa dòng giỏ hàng (UC13 – PR #69) |
+| `GET` | `/api/v1/customer/branches` | Lấy danh sách chi nhánh đang phục vụ (UC14 – PR #69) |
+| `GET/POST` | `/api/v1/coupons/available`, `/api/v1/coupons/validate` | Danh sách mã khả dụng & kiểm tra mã trên giỏ hàng (UC21 – PR #70) |
+| `POST` | `/api/v1/orders/checkout-preview`, `/api/v1/orders` | Xem trước báo giá/tồn kho & đặt đơn có `Idempotency-Key` (UC14 – PR #69) |
+| `GET` | `/api/v1/orders`, `/api/v1/orders/{id}`, `/api/v1/orders/{id}/tracking` | Lịch sử phân trang, chi tiết & tiến trình đơn hàng (UC16 – PR #69) |
+| `GET/POST` | `/api/v1/orders/{id}/payments`, `/api/v1/payments/callback` | Lịch sử thanh toán, khởi tạo & mô phỏng thanh toán online (UC15 – PR #69) |
+| `POST` | `/api/v1/orders/{id}/cancel` | Khách hàng hủy đơn hợp lệ kèm lý do (UC19 – PR #69) |
+| `GET/POST` | `/api/v1/products/{id}/reviews`, `/api/v1/users/me/reviews` | Đánh giá công khai sản phẩm, gửi đánh giá & lịch sử đánh giá cá nhân (UC22 – PR #70) |
+| `GET/POST` | `/api/v1/returns`, `/api/v1/returns/{id}` | Danh sách hoàn/trả (`offset`), chi tiết kèm ảnh base64 & tạo yêu cầu trả (UC23–24 – PR #68) |
+
+> **Cấu hình mẫu VM1 (Nginx Reverse Proxy):** xem [docs/frontend/vm1-nginx.conf.example](../docs/frontend/vm1-nginx.conf.example) (đã đặt `client_max_body_size 10m;` để hỗ trợ tối đa 3 ảnh minh chứng trả hàng base64).
 
 ### 3.2. Kết quả kiểm thử tích hợp thực tế (`fe_customer` – Issue #13 & Issue #40)
 
@@ -279,3 +297,15 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | 6 | Chi tiết sản phẩm, chọn biến thể Màu × Size, tổ hợp không tồn tại & tồn kho | `/shop/products/1` (`Apple iPhone 13 Pro`) đổi biến thể khớp đúng SKU/giá (`IP13P-256-BL` `15.490.000 ₫` ↔ `IP13P-512-SL` `17.990.000 ₫`); `/shop/products/999999` trả `404` sạch. *Lưu ý:* API `GET /api/v1/products/{id}` ở PR `#47` chưa trả trường `stock`, nên trên Backend thật phần tồn kho được ẩn (không hiển thị badge giả định) | **PASS** |
 | 7 | Admin ẩn sản phẩm / hồi quy `fe_admin` | Admin `/products` tải đủ 16 SP (`15` đang bán, `1` ẩn, `45` SKU, `4` danh mục); SP ẩn không xuất hiện trên storefront; chi tiết SP trả `404` tự chuyển **"Không tìm thấy sản phẩm"** | **PASS** |
 | 8 | Responsive desktop/tablet/mobile & không có lỗi Console | Đã kiểm thử `1280px`, tablet `768×1024` và mobile `390×844`: `0` tràn ngang (`scrollWidth <= clientWidth`), nút **Tiếp tục mua sắm** cách đều `22px`, **0 Console/page error** ngoài các call `404` cố ý test | **PASS** |
+
+### 3.3. Kết quả kiểm thử v3.0.0 (`fe_customer` – Issue #62: UC13–UC16, UC19, UC21–UC24)
+
+> **Môi trường kiểm thử:** Next.js 15 (`localhost:3000`, `next build` `25/25` route + `next start`) ↔ Mock Backend mô phỏng chặt chẽ contract **PR #69 (#58)**, **PR #70 (#59)** và **PR #68 (#61)** *(các nhánh Backend v3 hiện chưa merge vào `develop` và Docker Desktop đang tắt)*.
+
+| STT | Kịch bản kiểm thử | Kết quả kiểm thử | Trạng thái |
+| :---: | :--- | :--- | :---: |
+| 1 | `npm run typecheck`, `npm run build` | 0 lỗi TypeScript; build đủ **25/25** route (gồm 6 route mới `/shop/cart`, `/shop/checkout`, `/customer/orders`, `/customer/orders/[id]`, `/customer/reviews`, `/customer/returns`) | **PASS** |
+| 2 | Hành trình COD → Giao xong → Đánh giá → Trả hàng 1 phần kèm ảnh PNG → Hoàn tiền | Thêm `AT-DEN-M` qty `2` → sửa qty `3` (`600.000 ₫`); chi nhánh HCM hết hàng bị chặn; mã `EXPIRED` báo từ chối; mã `SALE10` giảm `−50.000 ₫` còn `550.000 ₫`; tạo đơn `ORD-2026-0001` (`Chưa thu tiền`); giao xong (`GHN Express`) → gửi đánh giá 5 sao hiện ở `/customer/reviews` và `/shop/products/1` → gửi trả 1/3 chiếc kèm `return_evidence.png` (`RET-2026-0001`) → hoàn tiền `200.000 ₫` & hiển thị đúng ảnh base64 trong modal | **PASS** |
+| 3 | Thanh toán online mô phỏng `FAILED` → thử lại `SUCCESS` → hủy đơn đã trả | Tạo `ORD-2026-0002` (`450.000 ₫`), `SIM-2-2` thất bại → thử lại sinh `SIM-2-3` trên **cùng đơn** thành công (`PAID`, `Chờ xác nhận`) → hủy đơn chuyển `Đã hủy` / `Chờ hoàn tiền` (`REFUND_PENDING`) và hiện trong bảng **Hoàn tiền đơn đã hủy** tại `/customer/returns` | **PASS** |
+| 4 | Đổi tài khoản, phân quyền `ADMIN` & hồi quy `fe_admin` | Đổi `khachhang01` → `khachhang02`: badge giỏ `0`, `0` đơn/đánh giá/phiếu trả rò rỉ. `ADMIN` vào 5 route mới đều hiện màn phân quyền và `0` request `403`; `/products` tải bình thường | **PASS** |
+| 5 | Responsive mobile `390×844` & Console errors | Đã sửa `min-width: 0; max-width: 100%` trên grid item chứa bảng: `/shop/cart`, `/shop/checkout`, `/customer/orders`, `/customer/returns` đều **`0px` tràn ngang**, **0 Console/page error** | **PASS** |

@@ -1,10 +1,15 @@
 'use client';
 
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Search, Store, UserRound } from 'lucide-react';
+import { LogOut, Search, ShoppingCart, Store, UserRound } from 'lucide-react';
 import { useAdminContext } from '../../context/AdminContext';
+import {
+  countCartItems,
+  fetchCart,
+  subscribeCartUpdated,
+} from '../../services/customerSales';
 
 type CustomerLayoutProps = {
   children: ReactNode;
@@ -15,9 +20,42 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
   const pathname = usePathname();
   const { currentUser, logout } = useAdminContext();
   const [search, setSearch] = useState('');
+  const [cartCount, setCartCount] = useState(0);
 
   const isCustomer = currentUser?.role === 'CUSTOMER';
+  const currentUserId = currentUser?.id ?? null;
   const isAuthPage = pathname === '/customer/login' || pathname === '/customer/register';
+
+  useEffect(() => {
+    setCartCount(0);
+    if (!currentUserId || !isCustomer) {
+      return;
+    }
+
+    let cancelled = false;
+    void fetchCart()
+      .then((cart) => {
+        if (!cancelled) {
+          setCartCount(countCartItems(cart));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCartCount(0);
+        }
+      });
+
+    const unsubscribe = subscribeCartUpdated((count) => {
+      if (!cancelled) {
+        setCartCount(count);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [currentUserId, isCustomer]);
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,6 +64,7 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
   }
 
   function handleLogout() {
+    setCartCount(0);
     logout();
     router.replace('/shop');
   }
@@ -45,6 +84,7 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
           <nav className="customer-nav" aria-label="Điều hướng chính">
             <Link href="/shop">Trang chủ</Link>
             <Link href="/shop/products">Sản phẩm</Link>
+            {isCustomer && <Link href="/customer/orders">Đơn hàng</Link>}
             {isCustomer && <Link href="/customer/account">Tài khoản</Link>}
             {isCustomer && <Link href="/customer/addresses">Địa chỉ</Link>}
             <a href="/shop#about">Về chúng tôi</a>
@@ -62,6 +102,21 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
           </form>
 
           <div className="customer-header-actions">
+            {(!currentUser || isCustomer) && (
+              <Link
+                href="/shop/cart"
+                className="customer-icon-button customer-cart-button"
+                title="Giỏ hàng"
+                aria-label={`Giỏ hàng (${cartCount} sản phẩm)`}
+              >
+                <ShoppingCart size={18} />
+                {isCustomer && cartCount > 0 && (
+                  <span className="customer-cart-badge">
+                    {cartCount > 99 ? '99+' : cartCount}
+                  </span>
+                )}
+              </Link>
+            )}
             {currentUser ? (
               <>
                 {isCustomer ? (
@@ -113,6 +168,10 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
             <Link href="/shop/products">Khám phá sản phẩm</Link>
             {isCustomer ? (
               <>
+                <Link href="/shop/cart">Giỏ hàng</Link>
+                <Link href="/customer/orders">Đơn hàng của tôi</Link>
+                <Link href="/customer/reviews">Đánh giá của tôi</Link>
+                <Link href="/customer/returns">Trả hàng &amp; hoàn tiền</Link>
                 <Link href="/customer/account">Thông tin cá nhân</Link>
                 <Link href="/customer/addresses">Sổ địa chỉ nhận hàng</Link>
               </>
