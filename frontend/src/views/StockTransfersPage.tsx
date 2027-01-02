@@ -19,13 +19,16 @@ import {
 } from 'lucide-react';
 import { useAdminContext } from '../context/AdminContext';
 import {
+  listAllInventory,
   listAllProcurementBranches,
   listInventory,
+  searchVariantsForProcurement,
 } from '../services/adminV2Api';
 import {
   approveStockTransfer,
   createStockTransfer,
   getStockTransferById,
+  listAllStockTransfers,
   listStockTransfers,
   receiveStockTransfer,
 } from '../services/adminV3Api';
@@ -77,8 +80,15 @@ export function StockTransfersPage() {
   const [pageSize, setPageSize] = useState(15);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [skuFilterInput, setSkuFilterInput] = useState('');
+  const [debouncedSku, setDebouncedSku] = useState('');
+  const [fromBranchFilter, setFromBranchFilter] = useState<string>('all');
+  const [toBranchFilter, setToBranchFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [variantMetaMap, setVariantMetaMap] = useState<
+    Record<number, { sku: string; productName: string }>
+  >({});
+  const variantMetaRef = useRef<Record<number, { sku: string; productName: string }>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -124,11 +134,70 @@ export function StockTransfersPage() {
     [branchNameMap]
   );
 
-  const resolvedBranchId = useMemo(() => {
-    if (branchFilter !== 'all') return Number(branchFilter);
+  const mergeVariantMeta = useCallback(
+    (entries: Array<{ variantId: number; sku: string; productName: string }>) => {
+      if (entries.length === 0) return;
+      let changed = false;
+      const next = { ...variantMetaRef.current };
+      for (const entry of entries) {
+        if (!entry.variantId || !entry.sku) continue;
+        const prev = next[entry.variantId];
+        if (!prev || prev.sku !== entry.sku || prev.productName !== entry.productName) {
+          next[entry.variantId] = {
+            sku: entry.sku,
+            productName: entry.productName,
+          };
+          changed = true;
+        }
+      }
+      if (changed) {
+        variantMetaRef.current = next;
+        setVariantMetaMap(next);
+      }
+    },
+    []
+  );
+
+  const branchOptions = useMemo(() => {
+    const map = new Map<number, string>();
+    branches.forEach((b) => {
+      map.set(
+        b.branchId,
+        b.branchCode ? `${b.branchCode} - ${b.branchName}` : b.branchName
+      );
+    });
+    transfers.forEach((tr) => {
+      if (!map.has(tr.fromBranchId)) {
+        map.set(tr.fromBranchId, `Chi nhánh #${tr.fromBranchId}`);
+      }
+      if (!map.has(tr.toBranchId)) {
+        map.set(tr.toBranchId, `Chi nhánh #${tr.toBranchId}`);
+      }
+    });
+    return Array.from(map.entries()).map(([branchId, label]) => ({
+      branchId,
+      label,
+    }));
+  }, [branches, transfers]);
+
+  const safeServerBranchId = useMemo(() => {
+    const canQueryBranch = (id: number) => isAdmin || userBranchIds.includes(id);
+    if (fromBranchFilter !== 'all') {
+      const id = Number(fromBranchFilter);
+      if (canQueryBranch(id)) return id;
+    }
+    if (toBranchFilter !== 'all') {
+      const id = Number(toBranchFilter);
+      if (canQueryBranch(id)) return id;
+    }
     if (!isAdmin && userBranchIds.length === 1) return userBranchIds[0];
     return null;
-  }, [branchFilter, isAdmin, userBranchIds]);
+  }, [fromBranchFilter, toBranchFilter, isAdmin, userBranchIds]);
+
+  const needsClientFilter =
+    Boolean(debouncedSku) ||
+    fromBranchFilter !== 'all' ||
+    toBranchFilter !== 'all';
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -139,13 +208,34 @@ export function StockTransfersPage() {
   }, [searchInput]);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSku(skuFilterInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [skuFilterInput]);
+
+  useEffect(() => {
     const loadBranches = async () => {
       const res = await listAllProcurementBranches({ silentAuth: true });
       if (res.ok) setBranches(res.data);
       else setBranchError(res.error.message);
     };
+    const loadVariantDirectory = async () => {
+      const res = await listAllInventory();
+      if (res.ok) {
+        mergeVariantMeta(
+          res.data.map((inv) => ({
+            variantId: inv.variantId,
+            sku: inv.sku,
+            productName: inv.productName,
+          }))
+        );
+      }
+    };
     void loadBranches();
-  }, []);
+    void loadVariantDirectory();
+  }, [mergeVariantMeta]);
 
   const listRequestRef = useRef(0);
   const detailRequestRef = useRef(0);
@@ -154,29 +244,144 @@ export function StockTransfersPage() {
     const request = ++listRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
-    const res = await listStockTransfers({
-      branchId: resolvedBranchId,
-      status: statusFilter,
-      q: debouncedQuery,
-      page,
-      pageSize,
-    });
-    if (request !== listRequestRef.current) return;
-    if (res.ok) {
-      if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
-        setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
+
+    if (!needsClientFilter) {
+      const res = await listStockTransfers({
+        branchId: safeServerBranchId,
+        status: statusFilter,
+        q: debouncedQuery,
+        page,
+        pageSize,
+      });
+      if (request !== listRequestRef.current) return;
+      if (res.ok) {
+        if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
+          setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
+          setIsLoading(false);
+          return;
+        }
+        setTransfers(res.data.items);
+        setTotal(res.data.total);
+      } else {
+        setTransfers([]);
+        setTotal(0);
+        setLoadError(res.error.message);
+      }
+      setIsLoading(false);
+      return;
+    }
+
+    let matchedVariantIds: Set<number> | null = null;
+    if (debouncedSku) {
+      const normSku = debouncedSku.toLowerCase();
+      const [invRes, varRes] = await Promise.all([
+        listAllInventory({ q: debouncedSku }),
+        searchVariantsForProcurement(debouncedSku, isAdmin),
+      ]);
+      if (request !== listRequestRef.current) return;
+
+      if (!invRes.ok && !varRes.ok) {
+        setTransfers([]);
+        setTotal(0);
+        setLoadError(invRes.error.message);
         setIsLoading(false);
         return;
       }
-      setTransfers(res.data.items);
-      setTotal(res.data.total);
-    } else {
+
+      const discovered: Array<{ variantId: number; sku: string; productName: string }> = [];
+      matchedVariantIds = new Set<number>();
+
+      if (invRes.ok) {
+        for (const inv of invRes.data) {
+          discovered.push({
+            variantId: inv.variantId,
+            sku: inv.sku,
+            productName: inv.productName,
+          });
+          if (inv.sku.toLowerCase().includes(normSku)) {
+            matchedVariantIds.add(inv.variantId);
+          }
+        }
+      }
+      if (varRes.ok) {
+        for (const v of varRes.data) {
+          discovered.push({
+            variantId: v.variantId,
+            sku: v.sku,
+            productName: v.productName,
+          });
+          if (v.sku.toLowerCase().includes(normSku)) {
+            matchedVariantIds.add(v.variantId);
+          }
+        }
+      }
+      for (const [idStr, meta] of Object.entries(variantMetaRef.current)) {
+        if (meta.sku.toLowerCase().includes(normSku)) {
+          matchedVariantIds.add(Number(idStr));
+        }
+      }
+
+      mergeVariantMeta(discovered);
+
+      if (matchedVariantIds.size === 0) {
+        setTransfers([]);
+        setTotal(0);
+        setIsLoading(false);
+        return;
+      }
+    }
+
+    const res = await listAllStockTransfers({
+      branchId: safeServerBranchId,
+      status: statusFilter,
+      q: debouncedQuery,
+    });
+    if (request !== listRequestRef.current) return;
+    if (!res.ok) {
       setTransfers([]);
       setTotal(0);
       setLoadError(res.error.message);
+      setIsLoading(false);
+      return;
     }
+
+    const fromIdFilter = fromBranchFilter !== 'all' ? Number(fromBranchFilter) : null;
+    const toIdFilter = toBranchFilter !== 'all' ? Number(toBranchFilter) : null;
+
+    const filtered = res.data.filter((tr) => {
+      if (fromIdFilter !== null && tr.fromBranchId !== fromIdFilter) return false;
+      if (toIdFilter !== null && tr.toBranchId !== toIdFilter) return false;
+      if (
+        matchedVariantIds !== null &&
+        !tr.items.some((line) => matchedVariantIds.has(line.variantId))
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const maxPage = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const safePage = Math.min(page, maxPage);
+    if (safePage !== page) {
+      setPage(safePage);
+    }
+    const start = (safePage - 1) * pageSize;
+    setTransfers(filtered.slice(start, start + pageSize));
+    setTotal(filtered.length);
     setIsLoading(false);
-  }, [resolvedBranchId, statusFilter, debouncedQuery, page, pageSize]);
+  }, [
+    needsClientFilter,
+    safeServerBranchId,
+    statusFilter,
+    debouncedQuery,
+    debouncedSku,
+    fromBranchFilter,
+    toBranchFilter,
+    isAdmin,
+    mergeVariantMeta,
+    page,
+    pageSize,
+  ]);
 
   useEffect(() => {
     void fetchTransfers();
@@ -235,6 +440,13 @@ export function StockTransfersPage() {
   };
 
   const handleAddLine = (inv: InventoryLevelItem) => {
+    mergeVariantMeta([
+      {
+        variantId: inv.variantId,
+        sku: inv.sku,
+        productName: inv.productName,
+      },
+    ]);
     if (draftLines.some((l) => l.variantId === inv.variantId)) return;
     setDraftLines((prev) => [
       ...prev,
@@ -311,6 +523,16 @@ export function StockTransfersPage() {
     void fetchTransfers();
   };
 
+  const closeDetailModal = () => {
+    if (isSubmittingAction) return;
+    detailRequestRef.current += 1;
+    setIsLoadingDetail(false);
+    setDetailTransfer(null);
+    setActionMode(null);
+    setActionError(null);
+    setConfirmApprove(null);
+  };
+
   const openDetailModal = async (transfer: StockTransferItem) => {
     const request = ++detailRequestRef.current;
     setDetailTransfer(transfer);
@@ -328,39 +550,51 @@ export function StockTransfersPage() {
   };
 
   const refreshDetailAndList = async (transferId: number) => {
+    const request = ++detailRequestRef.current;
+    setIsLoadingDetail(true);
     const [detailRes] = await Promise.all([
       getStockTransferById(transferId),
       fetchTransfers(),
     ]);
+    if (request !== detailRequestRef.current) return;
+    setIsLoadingDetail(false);
     if (detailRes.ok) {
       setDetailTransfer(detailRes.data);
     }
   };
 
   const handleConfirmApprove = async () => {
-    if (!confirmApprove || isSubmittingAction) return;
+    if (!confirmApprove || isSubmittingAction || isLoadingDetail) return;
+    const targetTransfer = confirmApprove.transfer;
+    const targetAction = confirmApprove.action;
+    const actionRequest = ++detailRequestRef.current;
     setIsSubmittingAction(true);
     const res = await approveStockTransfer(
-      confirmApprove.transfer.transferId,
-      confirmApprove.action
+      targetTransfer.transferId,
+      targetAction
     );
     setIsSubmittingAction(false);
 
     if (!res.ok) {
       setToast({ tone: 'error', message: res.error.message });
-      if (res.error.code === 'TRANSFER_STATE' || res.error.status === 409) {
-        await refreshDetailAndList(confirmApprove.transfer.transferId);
-      }
       setConfirmApprove(null);
+      if (
+        actionRequest === detailRequestRef.current &&
+        (res.error.code === 'TRANSFER_STATE' || res.error.status === 409)
+      ) {
+        await refreshDetailAndList(targetTransfer.transferId);
+      }
       return;
     }
 
-    setDetailTransfer(res.data);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailTransfer(res.data);
+    }
     setConfirmApprove(null);
     setToast({
       tone: 'success',
       message:
-        confirmApprove.action === 'ship'
+        targetAction === 'ship'
           ? `Đã duyệt xuất kho phiếu ${res.data.transferNumber}. Phiếu chuyển sang Đang vận chuyển.`
           : `Đã hủy phiếu ${res.data.transferNumber} và giải phóng tồn giữ tại kho nguồn.`,
     });
@@ -368,6 +602,7 @@ export function StockTransfersPage() {
   };
 
   const startReceiveAction = (mode: 'receive' | 'return', transfer: StockTransferItem) => {
+    if (isLoadingDetail || isSubmittingAction) return;
     const init: Record<number, string> = {};
     transfer.items.forEach((it) => {
       init[it.variantId] = String(it.shippedQty);
@@ -380,7 +615,7 @@ export function StockTransfersPage() {
 
   const handleSubmitReceive = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailTransfer || !actionMode || isSubmittingAction) return;
+    if (!detailTransfer || !actionMode || isSubmittingAction || isLoadingDetail) return;
     setActionError(null);
 
     const payloadItems: Array<{ variant_id: number; received_qty: number }> = [];
@@ -389,13 +624,14 @@ export function StockTransfersPage() {
     for (const item of detailTransfer.items) {
       const raw = (receiveQtyMap[item.variantId] ?? '').trim();
       const qty = Number(raw);
+      const skuLabel = variantMetaMap[item.variantId]?.sku ?? `Biến thể #${item.variantId}`;
       if (raw === '' || !Number.isInteger(qty) || qty < 0) {
-        setActionError(`Số lượng nhận của biến thể #${item.variantId} phải là số nguyên >= 0.`);
+        setActionError(`Số lượng nhận của ${skuLabel} phải là số nguyên >= 0.`);
         return;
       }
       if (qty > item.shippedQty) {
         setActionError(
-          `Biến thể #${item.variantId} không được nhận vượt quá số lượng xuất (${item.shippedQty}).`
+          `${skuLabel} không được nhận vượt quá số lượng xuất (${item.shippedQty}).`
         );
         return;
       }
@@ -410,28 +646,34 @@ export function StockTransfersPage() {
       return;
     }
 
+    const targetTransferId = detailTransfer.transferId;
+    const currentActionMode = actionMode;
+    const actionRequest = ++detailRequestRef.current;
     setIsSubmittingAction(true);
-    const res = await receiveStockTransfer(detailTransfer.transferId, {
-      action: actionMode,
+    const res = await receiveStockTransfer(targetTransferId, {
+      action: currentActionMode,
       items: payloadItems,
-      reason: actionMode === 'receive' && hasShortage ? receiveReason.trim() : undefined,
+      reason: currentActionMode === 'receive' && hasShortage ? receiveReason.trim() : undefined,
     });
     setIsSubmittingAction(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setActionError(res.error.message);
       if (res.error.code === 'TRANSFER_STATE' || res.error.status === 409) {
-        await refreshDetailAndList(detailTransfer.transferId);
+        await refreshDetailAndList(targetTransferId);
       }
       return;
     }
 
-    setDetailTransfer(res.data);
-    setActionMode(null);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailTransfer(res.data);
+      setActionMode(null);
+    }
     setToast({
       tone: 'success',
       message:
-        actionMode === 'receive'
+        currentActionMode === 'receive'
           ? `Đã xác nhận nhận hàng phiếu ${res.data.transferNumber}. Tồn kho đích đã được cập nhật.`
           : `Đã ghi nhận hoàn hàng về kho nguồn và hủy phiếu ${res.data.transferNumber}.`,
     });
@@ -527,36 +769,66 @@ export function StockTransfersPage() {
         />
       </div>
 
-      <div className="polaris-card p-3.5 flex flex-col md:flex-row md:items-center gap-2.5">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchInput}
-            maxLength={120}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm theo mã phiếu điều chuyển..."
-            className="w-full h-[36px] pl-9 pr-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-          />
+      <div className="polaris-card p-3.5 flex flex-col gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="relative min-w-0">
+            <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchInput}
+              maxLength={120}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm theo mã phiếu điều chuyển..."
+              aria-label="Tìm theo mã phiếu điều chuyển"
+              className="w-full h-[36px] pl-9 pr-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+            />
+          </div>
+
+          <div className="relative min-w-0">
+            <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={skuFilterInput}
+              maxLength={120}
+              onChange={(e) => setSkuFilterInput(e.target.value)}
+              placeholder="Tra cứu theo mã SKU..."
+              aria-label="Tra cứu theo mã SKU"
+              className="w-full h-[36px] pl-9 pr-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] font-mono outline-none focus:border-[#18181B]"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            value={branchFilter}
+            value={fromBranchFilter}
             onChange={(e) => {
-              setBranchFilter(e.target.value);
+              setFromBranchFilter(e.target.value);
               setPage(1);
             }}
-            aria-label="Lọc theo chi nhánh"
+            aria-label="Lọc theo kho nguồn"
             className="h-[36px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] text-[#18181B] outline-none focus:border-[#18181B]"
           >
-            <option value="all">
-              {isAdmin ? 'Tất cả chi nhánh' : 'Chi nhánh được phân công'}
-            </option>
-            {branches.map((b) => (
+            <option value="all">Tất cả kho nguồn</option>
+            {branchOptions.map((b) => (
               <option key={b.branchId} value={String(b.branchId)}>
-                {b.branchCode ? `${b.branchCode} - ` : ''}
-                {b.branchName}
+                Nguồn: {b.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={toBranchFilter}
+            onChange={(e) => {
+              setToBranchFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Lọc theo kho đích"
+            className="h-[36px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] text-[#18181B] outline-none focus:border-[#18181B]"
+          >
+            <option value="all">Tất cả kho đích</option>
+            {branchOptions.map((b) => (
+              <option key={b.branchId} value={String(b.branchId)}>
+                Đích: {b.label}
               </option>
             ))}
           </select>
@@ -596,8 +868,16 @@ export function StockTransfersPage() {
         ) : transfers.length === 0 ? (
           <StatePanel
             kind="empty"
-            title="Chưa có phiếu điều chuyển nào"
-            description="Tạo phiếu mới để chuyển hàng giữa hai chi nhánh đang hoạt động."
+            title={
+              debouncedQuery || debouncedSku || fromBranchFilter !== 'all' || toBranchFilter !== 'all' || statusFilter !== 'all'
+                ? 'Không tìm thấy phiếu điều chuyển phù hợp'
+                : 'Chưa có phiếu điều chuyển nào'
+            }
+            description={
+              debouncedSku
+                ? `Không có phiếu điều chuyển nào chứa SKU "${debouncedSku}" với bộ lọc hiện tại.`
+                : 'Tạo phiếu mới để chuyển hàng giữa hai chi nhánh đang hoạt động.'
+            }
             action={
               <button
                 type="button"
@@ -633,6 +913,21 @@ export function StockTransfersPage() {
                           <p className="font-mono font-bold text-[#09090B]">
                             {tr.transferNumber}
                           </p>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {tr.items.slice(0, 2).map((line) => (
+                              <span
+                                key={line.variantId}
+                                className="px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[11px] font-mono text-[#3F3F46]"
+                              >
+                                {variantMetaMap[line.variantId]?.sku ?? `#${line.variantId}`}
+                              </span>
+                            ))}
+                            {tr.items.length > 2 && (
+                              <span className="text-[11px] text-[#71717A]">
+                                +{tr.items.length - 2} SKU
+                              </span>
+                            )}
+                          </div>
                           {tr.note && (
                             <p className="text-[11.5px] text-[#B45309] mt-0.5 line-clamp-1">
                               {tr.note}
@@ -958,7 +1253,7 @@ export function StockTransfersPage() {
             : 'Chi tiết phiếu điều chuyển'
         }
         maxWidthClass="max-w-[740px]"
-        onClose={() => !isSubmittingAction && setDetailTransfer(null)}
+        onClose={closeDetailModal}
         footer={
           detailTransfer && (
             <div className="flex flex-wrap items-center justify-end gap-2 w-full">
@@ -966,22 +1261,22 @@ export function StockTransfersPage() {
                 <>
                   <button
                     type="button"
-                    disabled={isSubmittingAction}
+                    disabled={isSubmittingAction || isLoadingDetail}
                     onClick={() =>
                       setConfirmApprove({ transfer: detailTransfer, action: 'cancel' })
                     }
-                    className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <XCircle className="w-4 h-4" />
                     <span>Hủy (kho đích ngừng)</span>
                   </button>
                   <button
                     type="button"
-                    disabled={isSubmittingAction}
+                    disabled={isSubmittingAction || isLoadingDetail}
                     onClick={() =>
                       setConfirmApprove({ transfer: detailTransfer, action: 'ship' })
                     }
-                    className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Duyệt xuất kho</span>
@@ -992,9 +1287,9 @@ export function StockTransfersPage() {
               {!actionMode && canReturnToSource(detailTransfer) && (
                 <button
                   type="button"
-                  disabled={isSubmittingAction}
+                  disabled={isSubmittingAction || isLoadingDetail}
                   onClick={() => startReceiveAction('return', detailTransfer)}
-                  className="h-[36px] px-3.5 rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#B45309] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-[36px] px-3.5 rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#B45309] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Hoàn về kho nguồn</span>
@@ -1004,9 +1299,9 @@ export function StockTransfersPage() {
               {!actionMode && canReceiveTarget(detailTransfer) && (
                 <button
                   type="button"
-                  disabled={isSubmittingAction}
+                  disabled={isSubmittingAction || isLoadingDetail}
                   onClick={() => startReceiveAction('receive', detailTransfer)}
-                  className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <PackageCheck className="w-4 h-4" />
                   <span>Xác nhận nhận hàng</span>
@@ -1016,7 +1311,7 @@ export function StockTransfersPage() {
               <button
                 type="button"
                 disabled={isSubmittingAction}
-                onClick={() => setDetailTransfer(null)}
+                onClick={closeDetailModal}
                 className="h-[36px] px-4 rounded-[8px] btn-glass text-[13px] font-medium cursor-pointer"
               >
                 Đóng
@@ -1127,8 +1422,15 @@ export function StockTransfersPage() {
                         const diff = Number.isFinite(qty) ? qty - item.shippedQty : 0;
                         return (
                           <tr key={item.variantId}>
-                            <td className="px-3 py-2 font-mono font-semibold text-[#09090B]">
-                              Biến thể #{item.variantId}
+                            <td className="px-3 py-2 text-[#09090B]">
+                              <p className="font-mono font-semibold">
+                                {variantMetaMap[item.variantId]?.sku ?? `Biến thể #${item.variantId}`}
+                              </p>
+                              {variantMetaMap[item.variantId]?.productName && (
+                                <p className="text-[11.5px] text-[#71717A]">
+                                  {variantMetaMap[item.variantId].productName}
+                                </p>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right font-mono tabular-nums">
                               {item.shippedQty}
@@ -1217,8 +1519,15 @@ export function StockTransfersPage() {
                         item.receivedQty != null ? item.receivedQty - item.shippedQty : null;
                       return (
                         <tr key={item.variantId}>
-                          <td className="px-3 py-2 font-mono font-semibold text-[#09090B]">
-                            Biến thể #{item.variantId}
+                          <td className="px-3 py-2 text-[#09090B]">
+                            <p className="font-mono font-semibold">
+                              {variantMetaMap[item.variantId]?.sku ?? `Biến thể #${item.variantId}`}
+                            </p>
+                            {variantMetaMap[item.variantId]?.productName && (
+                              <p className="text-[11.5px] text-[#71717A]">
+                                {variantMetaMap[item.variantId].productName}
+                              </p>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums">
                             {formatNumber(item.shippedQty)}

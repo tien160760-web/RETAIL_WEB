@@ -858,6 +858,25 @@ export async function listInventory(params: {
   };
 }
 
+export async function listAllInventory(params: {
+  branchId?: number | null;
+  q?: string;
+  stockStatus?: 'all' | 'in_stock' | 'low_stock' | 'out_of_stock';
+} = {}): Promise<ServiceResult<InventoryLevelItem[]>> {
+  return fetchAllPages(
+    (page, pageSize) =>
+      listInventory({
+        branchId: params.branchId,
+        q: params.q,
+        stockStatus: params.stockStatus,
+        page,
+        pageSize,
+      }),
+    (item) => `${item.branchId}:${item.variantId}`,
+    100
+  );
+}
+
 export async function getVariantInventory(
   variantId: number
 ): Promise<ServiceResult<VariantInventoryLookup>> {

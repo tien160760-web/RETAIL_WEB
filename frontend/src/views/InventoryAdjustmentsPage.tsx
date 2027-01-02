@@ -285,6 +285,18 @@ export function InventoryAdjustmentsPage() {
     void fetchAdjustments();
   };
 
+  const closeDetailModal = () => {
+    if (isSubmittingDecision) return;
+    detailRequestRef.current += 1;
+    setIsLoadingDetail(false);
+    setDetailAdj(null);
+    setConflictHint(null);
+    setRejectOpen(false);
+    setRejectReason('');
+    setRejectError(null);
+    setApproveConfirmOpen(false);
+  };
+
   const openDetailModal = async (adj: StockAdjustmentItem) => {
     const request = ++detailRequestRef.current;
     setDetailAdj(adj);
@@ -304,23 +316,30 @@ export function InventoryAdjustmentsPage() {
   };
 
   const refreshDetailAndList = async (adjustmentId: number) => {
+    const request = ++detailRequestRef.current;
+    setIsLoadingDetail(true);
     const [detailRes] = await Promise.all([
       getInventoryAdjustmentById(adjustmentId),
       fetchAdjustments(),
     ]);
+    if (request !== detailRequestRef.current) return;
+    setIsLoadingDetail(false);
     if (detailRes.ok) {
       setDetailAdj(detailRes.data);
     }
   };
 
   const handleApprove = async () => {
-    if (!detailAdj || isSubmittingDecision) return;
+    if (!detailAdj || isSubmittingDecision || isLoadingDetail) return;
+    const targetAdjId = detailAdj.adjustmentId;
+    const actionRequest = ++detailRequestRef.current;
     setIsSubmittingDecision(true);
-    const res = await decideInventoryAdjustment(detailAdj.adjustmentId, 'APPROVED');
+    const res = await decideInventoryAdjustment(targetAdjId, 'APPROVED');
     setIsSubmittingDecision(false);
     setApproveConfirmOpen(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       const code = res.error.code;
       if (code === 'STALE_STOCK' || code === 'RESERVED_STOCK') {
         setConflictHint(
@@ -330,13 +349,15 @@ export function InventoryAdjustmentsPage() {
         setToast({ tone: 'error', message: res.error.message });
       }
       if (res.error.status === 409) {
-        await refreshDetailAndList(detailAdj.adjustmentId);
+        await refreshDetailAndList(targetAdjId);
       }
       return;
     }
 
-    setDetailAdj(res.data);
-    setConflictHint(null);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailAdj(res.data);
+      setConflictHint(null);
+    }
     setToast({
       tone: 'success',
       message: `Đã phê duyệt phiếu ${res.data.adjustmentNumber}. Tồn kho và sổ biến động đã được cập nhật.`,
@@ -346,31 +367,36 @@ export function InventoryAdjustmentsPage() {
 
   const handleReject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailAdj || isSubmittingDecision) return;
+    if (!detailAdj || isSubmittingDecision || isLoadingDetail) return;
     if (!rejectReason.trim()) {
       setRejectError('Vui lòng nhập lý do từ chối phiếu kiểm kê.');
       return;
     }
+    const targetAdjId = detailAdj.adjustmentId;
+    const actionRequest = ++detailRequestRef.current;
     setRejectError(null);
     setIsSubmittingDecision(true);
     const res = await decideInventoryAdjustment(
-      detailAdj.adjustmentId,
+      targetAdjId,
       'REJECTED',
       rejectReason.trim()
     );
     setIsSubmittingDecision(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setRejectError(res.error.message);
       if (res.error.status === 409) {
-        await refreshDetailAndList(detailAdj.adjustmentId);
+        await refreshDetailAndList(targetAdjId);
       }
       return;
     }
 
-    setDetailAdj(res.data);
-    setRejectOpen(false);
-    setConflictHint(null);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailAdj(res.data);
+      setRejectOpen(false);
+      setConflictHint(null);
+    }
     setToast({
       tone: 'success',
       message: `Đã từ chối phiếu kiểm kê ${res.data.adjustmentNumber}. Tồn kho giữ nguyên.`,
@@ -871,7 +897,7 @@ export function InventoryAdjustmentsPage() {
             : 'Chi tiết phiếu kiểm kê'
         }
         maxWidthClass="max-w-[740px]"
-        onClose={() => !isSubmittingDecision && setDetailAdj(null)}
+        onClose={closeDetailModal}
         footer={
           detailAdj && (
             <div className="flex flex-wrap items-center justify-end gap-2 w-full">
@@ -879,21 +905,21 @@ export function InventoryAdjustmentsPage() {
                 <>
                   <button
                     type="button"
-                    disabled={isSubmittingDecision}
+                    disabled={isSubmittingDecision || isLoadingDetail}
                     onClick={() => {
                       setRejectOpen(true);
                       setRejectError(null);
                     }}
-                    className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <XCircle className="w-4 h-4" />
                     <span>Từ chối</span>
                   </button>
                   <button
                     type="button"
-                    disabled={isSubmittingDecision}
+                    disabled={isSubmittingDecision || isLoadingDetail}
                     onClick={() => setApproveConfirmOpen(true)}
-                    className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Phê duyệt điều chỉnh</span>
@@ -903,7 +929,7 @@ export function InventoryAdjustmentsPage() {
               <button
                 type="button"
                 disabled={isSubmittingDecision}
-                onClick={() => setDetailAdj(null)}
+                onClick={closeDetailModal}
                 className="h-[36px] px-4 rounded-[8px] btn-glass text-[13px] font-medium cursor-pointer"
               >
                 Đóng
