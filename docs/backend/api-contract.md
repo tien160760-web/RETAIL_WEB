@@ -3635,6 +3635,7 @@ Content-Type: application/json
 - Thay đổi trạng thái hoạt động không xóa bản ghi chi nhánh.
 - Khi chuyển từ hoạt động sang ngừng hoạt động, nếu còn đơn nhập `DRAFT`, `PENDING_RECEIPT` hoặc `PARTIALLY_RECEIVED`, API trả `409 BRANCH_HAS_OPEN_PURCHASE_ORDERS` và không lưu bất kỳ trường nào của PATCH. Đơn `CANCELLED` và `COMPLETED` không chặn.
 - Hủy đơn chưa nhận theo quy tắc UC08 hoặc nhận đủ các dòng còn lại trước khi tắt. Nếu dữ liệu cũ có đơn mở ở chi nhánh đã tắt, Admin cần kích hoạt lại chi nhánh để tiếp tục xử lý.
+- Kho nguồn còn phiếu điều chuyển `PENDING` bị chặn với `409 BRANCH_HAS_PENDING_TRANSFERS`; cả nguồn và đích còn phiếu `IN_TRANSIT` bị chặn với `409 BRANCH_HAS_IN_TRANSIT_TRANSFERS`. Phiếu kiểm kê `PENDING_APPROVAL` chặn chi nhánh tương ứng với `409 BRANCH_HAS_PENDING_ADJUSTMENTS`. Xử lý các phiếu trước khi tắt; kho đích có phiếu chưa xuất vẫn có thể tắt và kho nguồn hủy phiếu theo UC11.
 - Khi chỉ cập nhật trạng thái, thông tin chi nhánh và người quản lý được giữ nguyên.
 - Admin vẫn có thể xem, chỉnh sửa và kích hoạt lại chi nhánh đã ngừng hoạt động.
 - Mã chi nhánh đã ngừng hoạt động vẫn được giữ lại và không được sử dụng để tạo chi nhánh khác.

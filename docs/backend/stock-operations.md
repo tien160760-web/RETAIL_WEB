@@ -79,12 +79,19 @@ TRANSFER_IN / +4 / 4. Trong test_decisions chỉ có ADJUSTMENT / -2 / 8.
 Có thể truy vấn GET /inventory/movements theo branch_id và variant_id rồi đối chiếu
 reference_type (stock_transfers hoặc inventory_adjustments) và reference_id.
 
-### Ngừng hoạt động kho nguồn
+### Ngừng hoạt động chi nhánh
 
-PATCH /branches/{id} với `{"is_active":false}` trả 409
-`BRANCH_HAS_PENDING_TRANSFERS` nếu kho nguồn còn phiếu PENDING. Toàn bộ
-thay đổi trong PATCH bị hủy, lượng giữ không đổi. Tra cứu phiếu theo branch_id
-và status=PENDING, lọc from_branch_id đúng kho nguồn. Xử lý xuất theo thực tế
-hoặc hủy nếu đích đã ngừng hoạt động, rồi thử lại. Phiếu đến không chặn tắt
-kho đích. Với dữ liệu cũ đã tắt nguồn khi còn phiếu chờ, ADMIN cần kích hoạt
-lại nguồn trước khi xử lý. Không sửa tay lượng giữ.
+PATCH /branches/{id} với `{"is_active":false}`:
+
+- `409 BRANCH_HAS_PENDING_TRANSFERS`: kho nguồn còn phiếu `PENDING`. Có thể
+  tắt kho đích khi phiếu chưa xuất; khi đó hủy phiếu tại nguồn để giải phóng tồn giữ.
+- `409 BRANCH_HAS_IN_TRANSIT_TRANSFERS`: kho nguồn hoặc đích còn phiếu
+  `IN_TRANSIT`. Cần nhận hàng hoặc hoàn hàng hợp lệ về nguồn trước khi tắt.
+- `409 BRANCH_HAS_PENDING_ADJUSTMENTS`: chi nhánh còn phiếu kiểm kê
+  `PENDING_APPROVAL`. Cần duyệt hoặc từ chối phiếu trước khi tắt.
+
+Các phiếu ở trạng thái kết thúc không chặn. Toàn bộ PATCH bị hủy nếu có
+nghiệp vụ dở dang; tồn kho, lượng giữ và lịch sử không đổi. Khóa chi nhánh
+đồng bộ kiểm tra với thao tác tạo, xuất, nhận và duyệt phiếu. Với dữ liệu cũ
+đã tắt chi nhánh khi còn phiếu chờ, ADMIN cần kích hoạt lại chi nhánh cần
+thao tác trước khi xử lý. Không sửa tay lượng giữ.

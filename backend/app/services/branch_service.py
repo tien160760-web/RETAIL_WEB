@@ -4,7 +4,11 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppException
 from app.repositories.branch_repository import BranchRepository
 from app.repositories.purchase_orders import has_open_orders
-from app.repositories.stock_operations import has_pending_outbound
+from app.repositories.stock_operations import (
+    has_in_transit_transfer,
+    has_pending_adjustment,
+    has_pending_outbound,
+)
 from app.schemas.branch_schema import (
     BranchCreateRequest,
     BranchUpdateRequest,
@@ -240,6 +244,20 @@ class BranchService:
                     raise AppException(
                         "BRANCH_HAS_PENDING_TRANSFERS",
                         "Không thể ngừng hoạt động kho nguồn còn phiếu điều chuyển chờ xuất",
+                        409,
+                    )
+
+                if has_in_transit_transfer(self.db, branch_id):
+                    raise AppException(
+                        "BRANCH_HAS_IN_TRANSIT_TRANSFERS",
+                        "Không thể ngừng hoạt động chi nhánh còn phiếu điều chuyển đang vận chuyển",
+                        409,
+                    )
+
+                if has_pending_adjustment(self.db, branch_id):
+                    raise AppException(
+                        "BRANCH_HAS_PENDING_ADJUSTMENTS",
+                        "Không thể ngừng hoạt động chi nhánh còn phiếu kiểm kê chờ duyệt",
                         409,
                     )
 
