@@ -1,0 +1,121 @@
+name: PostgreSQL VM3 role and restore rehearsal
+
+on:
+  push:
+    branches: [fix/vm3-db-acceptance-v3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: retail_ci
+      PGUSER: ci_dba
+      PGPASSWORD: ci_dba_ephemeral
+      DATABASE_URL: postgresql+psycopg://retail_migrator:ci_migrator_ephemeral@127.0.0.1:5432/retail_ci
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install PostgreSQL 16 client and application requirements
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          python -m pip install -r requirements-test.txt
+      - name: Create isolated PostgreSQL with persistent named volume
+        run: |
+          set -euo pipefail
+          docker volume create retail-vm3-ci-data
+          docker run -d --name retail-vm3-ci \
+            --mount source=retail-vm3-ci-data,target=/var/lib/postgresql/data \
+            -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=ci_dba -e POSTGRES_PASSWORD=ci_dba_ephemeral \
+            -e POSTGRES_DB=retail_ci postgres:16-alpine \
+            -c shared_preload_libraries=pg_stat_statements
+          for i in $(seq 1 40); do
+            if psql -X -Atqc 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          psql -X -Atqc 'SELECT version()'
+          psql -X -f scripts/ops/bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER ROLE retail_migrator PASSWORD 'ci_migrator_ephemeral';
+          ALTER ROLE retail_app PASSWORD 'ci_app_ephemeral';
+          SQL
+          python - <<'PY' >> "$GITHUB_ENV"
+          from secrets import token_urlsafe
+          print(f"SECRET_KEY={token_urlsafe(32)}")
+          PY
+      - name: Migrate as restricted migrator and grant runtime access
+        run: |
+          python -m alembic upgrade head
+          PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral psql -X -f scripts/ops/grants.sql
+          PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral psql -X -Atqc "SELECT version_num FROM alembic_version"
+          PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral psql -X -f scripts/ops/preflight.sql
+      - name: Runtime-role CRUD, application read and denied privileges
+        env:
+          DATABASE_URL: postgresql+psycopg://retail_app:ci_app_ephemeral@127.0.0.1:5432/retail_ci
+          PGUSER: retail_app
+          PGPASSWORD: ci_app_ephemeral
+        run: |
+          python -m scripts.ops.verify_ci_role --insert
+      - name: Backup original using migrator account
+        env:
+          PGUSER: retail_migrator
+          PGPASSWORD: ci_migrator_ephemeral
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/retail-vm3-backup"
+          python scripts/ops/backup.py backup "$RUNNER_TEMP/retail-vm3-backup"
+          python scripts/ops/backup.py verify "$(find "$RUNNER_TEMP/retail-vm3-backup" -name '*.dump' -print -quit)"
+      - name: Recreate PostgreSQL container and retain named-volume data
+        run: |
+          set -euo pipefail
+          docker rm -f retail-vm3-ci
+          docker run -d --name retail-vm3-ci \
+            --mount source=retail-vm3-ci-data,target=/var/lib/postgresql/data \
+            -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=ci_dba -e POSTGRES_PASSWORD=ci_dba_ephemeral \
+            -e POSTGRES_DB=retail_ci postgres:16-alpine \
+            -c shared_preload_libraries=pg_stat_statements
+          for i in $(seq 1 40); do
+            if psql -X -Atqc 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral psql -X -Atqc "SELECT version_num FROM alembic_version"
+          PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral python scripts/ops/backup.py verify "$(find "$RUNNER_TEMP/retail-vm3-backup" -name '*.dump' -print -quit)"
+          PGUSER=retail_app PGPASSWORD=ci_app_ephemeral DATABASE_URL=postgresql+psycopg://retail_app:ci_app_ephemeral@127.0.0.1:5432/retail_ci python -m scripts.ops.verify_ci_role
+      - name: Restore into separate DB and restore DB-level privileges
+        run: |
+          set -euo pipefail
+          createdb -T template0 retail_ci_restore
+          pg_restore --exit-on-error --single-transaction -d retail_ci_restore "$(find "$RUNNER_TEMP/retail-vm3-backup" -name '*.dump' -print -quit)"
+          PGDATABASE=retail_ci_restore psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          REVOKE ALL ON DATABASE retail_ci_restore FROM PUBLIC;
+          GRANT CONNECT ON DATABASE retail_ci_restore TO retail_migrator, retail_app;
+          SQL
+          PGDATABASE=retail_ci_restore PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral psql -X -f scripts/ops/grants.sql
+          PGDATABASE=retail_ci_restore PGUSER=retail_migrator PGPASSWORD=ci_migrator_ephemeral python scripts/ops/backup.py verify "$(find "$RUNNER_TEMP/retail-vm3-backup" -name '*.dump' -print -quit)"
+      - name: Verify restored restricted connection and application
+        env:
+          PGDATABASE: retail_ci_restore
+          PGUSER: retail_app
+          PGPASSWORD: ci_app_ephemeral
+          DATABASE_URL: postgresql+psycopg://retail_app:ci_app_ephemeral@127.0.0.1:5432/retail_ci_restore
+        run: python -m scripts.ops.verify_ci_role
+      - name: Clean ephemeral test resources
+        if: always()
+        run: |
+          docker rm -f retail-vm3-ci || true
+          docker volume rm retail-vm3-ci-data || true
