@@ -21,9 +21,9 @@ import {
   confirmPurchaseOrder,
   createPurchaseOrder,
   getPurchaseOrderById,
-  listProcurementBranches,
+  listAllProcurementBranches,
+  listAllSuppliers,
   listPurchaseOrders,
-  listSuppliers,
   searchVariantsForProcurement,
   updatePurchaseOrder,
 } from '../services/adminV2Api';
@@ -113,6 +113,9 @@ export function PurchaseOrdersPage() {
   const [variantResults, setVariantResults] = useState<VariantSearchOption[]>([]);
   const [isSearchingVariants, setIsSearchingVariants] = useState(false);
   const [variantSearchError, setVariantSearchError] = useState<string | null>(null);
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const [searchedSuppliers, setSearchedSuppliers] = useState<SupplierItem[] | null>(null);
+  const [isSearchingSuppliers, setIsSearchingSuppliers] = useState(false);
 
   // Confirm / Cancel actions
   const [confirmTarget, setConfirmTarget] = useState<PurchaseOrderItem | null>(null);
@@ -136,15 +139,44 @@ export function PurchaseOrdersPage() {
   useEffect(() => {
     const loadRefs = async () => {
       const [brRes, supRes] = await Promise.all([
-        listProcurementBranches({ page: 1, pageSize: 100, silentAuth: true }),
-        listSuppliers({ page: 1, pageSize: 100, silentAuth: true }),
+        listAllProcurementBranches({ silentAuth: true }),
+        listAllSuppliers({ silentAuth: true }),
       ]);
-      if (brRes.ok) setBranches(brRes.data.items);
+      if (brRes.ok) setBranches(brRes.data);
       else setToast({ tone: 'error', message: brRes.error.message });
-      if (supRes.ok) setSuppliers(supRes.data.items);
+      if (supRes.ok) setSuppliers(supRes.data);
+      else setToast({ tone: 'error', message: supRes.error.message });
     };
     void loadRefs();
   }, []);
+
+  useEffect(() => {
+    if (!formMode) return;
+    const query = supplierSearch.trim();
+    if (!query) {
+      setSearchedSuppliers(null);
+      setIsSearchingSuppliers(false);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      setIsSearchingSuppliers(true);
+      const res = await listAllSuppliers({
+        q: query,
+        isActive: 'active',
+        silentAuth: true,
+      });
+      if (!active) return;
+      if (res.ok) setSearchedSuppliers(res.data);
+      setIsSearchingSuppliers(false);
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [formMode, supplierSearch]);
+
+  const modalSuppliers = searchedSuppliers ?? activeSuppliers;
 
   const fetchOrders = useCallback(async () => {
     setIsLoading(true);
@@ -235,6 +267,8 @@ export function PurchaseOrdersPage() {
     setExpectedDate('');
     setNote('');
     setDraftLines([]);
+    setSupplierSearch('');
+    setSearchedSuppliers(null);
     setSkuSearch('');
     setFieldErrors({});
     setFormServerError(null);
@@ -275,6 +309,8 @@ export function PurchaseOrdersPage() {
         unitCost: String(it.unitCost),
       }))
     );
+    setSupplierSearch('');
+    setSearchedSuppliers(null);
     setSkuSearch('');
     setFieldErrors({});
     setFormServerError(null);
@@ -991,81 +1027,109 @@ export function PurchaseOrdersPage() {
             />
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="block text-[12.5px] font-semibold text-[#18181B]">
                 Nhà cung cấp <span className="text-[#DC2626]">*</span>
               </label>
-              <select
-                value={supplierId}
-                onChange={(e) => {
-                  setSupplierId(e.target.value);
-                  setFieldErrors((f) => ({ ...f, supplierId: '' }));
-                }}
-                className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-              >
-                <option value="">-- Chọn nhà cung cấp --</option>
-                {supplierId &&
-                  !activeSuppliers.some((s) => String(s.supplierId) === supplierId) && (
-                    <option value={supplierId}>
-                      {editingOrder?.supplierName
-                        ? `${editingOrder.supplierName} (hiện tại)`
-                        : `NCC #${supplierId} (hiện tại)`}
-                    </option>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={supplierSearch}
+                    onChange={(e) => setSupplierSearch(e.target.value)}
+                    placeholder="Tìm mã hoặc tên nhà cung cấp..."
+                    className="w-full h-[38px] pl-8 pr-8 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                  />
+                  {isSearchingSuppliers && (
+                    <Loader2 className="w-3.5 h-3.5 text-[#71717A] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
                   )}
-                {activeSuppliers.map((sup) => (
-                  <option key={sup.supplierId} value={String(sup.supplierId)}>
-                    {sup.supplierCode} - {sup.supplierName}
-                  </option>
-                ))}
-              </select>
+                </div>
+                <select
+                  value={supplierId}
+                  onChange={(e) => {
+                    setSupplierId(e.target.value);
+                    setFieldErrors((f) => ({ ...f, supplierId: '' }));
+                  }}
+                  className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                >
+                  <option value="">-- Chọn nhà cung cấp --</option>
+                  {supplierId &&
+                    !modalSuppliers.some((s) => String(s.supplierId) === supplierId) && (
+                      <option value={supplierId}>
+                        {(() => {
+                          const existing = suppliers.find(
+                            (s) => String(s.supplierId) === supplierId
+                          );
+                          if (existing) {
+                            return `${existing.supplierCode} - ${existing.supplierName}`;
+                          }
+                          return editingOrder?.supplierName
+                            ? `${editingOrder.supplierName} (hiện tại)`
+                            : `NCC #${supplierId} (hiện tại)`;
+                        })()}
+                      </option>
+                    )}
+                  {modalSuppliers.map((sup) => (
+                    <option key={sup.supplierId} value={String(sup.supplierId)}>
+                      {sup.supplierCode} - {sup.supplierName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {supplierSearch.trim() && !isSearchingSuppliers && modalSuppliers.length === 0 && (
+                <p className="text-[12px] text-[#71717A]">Không tìm thấy nhà cung cấp phù hợp.</p>
+              )}
               <FieldError message={fieldErrors.supplierId} />
             </div>
 
-            <div>
-              <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
-                Chi nhánh nhận hàng <span className="text-[#DC2626]">*</span>
-              </label>
-              <select
-                value={branchId}
-                onChange={(e) => {
-                  setBranchId(e.target.value);
-                  setFieldErrors((f) => ({ ...f, branchId: '' }));
-                }}
-                className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-              >
-                <option value="">-- Chọn chi nhánh nhận --</option>
-                {formMode === 'edit' && branchId &&
-                  !branches
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
+                  Chi nhánh nhận hàng <span className="text-[#DC2626]">*</span>
+                </label>
+                <select
+                  value={branchId}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    setFieldErrors((f) => ({ ...f, branchId: '' }));
+                  }}
+                  className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                >
+                  <option value="">-- Chọn chi nhánh nhận --</option>
+                  {formMode === 'edit' && branchId &&
+                    !branches
+                      .filter((b) => b.isActive)
+                      .some((b) => String(b.branchId) === branchId) && (
+                      <option value={branchId}>
+                        {editingOrder?.branchName
+                          ? `${editingOrder.branchName} (hiện tại)`
+                          : `Chi nhánh #${branchId} (hiện tại)`}
+                      </option>
+                    )}
+                  {branches
                     .filter((b) => b.isActive)
-                    .some((b) => String(b.branchId) === branchId) && (
-                    <option value={branchId}>
-                      {editingOrder?.branchName
-                        ? `${editingOrder.branchName} (hiện tại)`
-                        : `Chi nhánh #${branchId} (hiện tại)`}
-                    </option>
-                  )}
-                {branches
-                  .filter((b) => b.isActive)
-                  .map((b) => (
-                    <option key={b.branchId} value={String(b.branchId)}>
-                      {b.branchCode} - {b.branchName}
-                    </option>
-                  ))}
-              </select>
-              <FieldError message={fieldErrors.branchId} />
-            </div>
+                    .map((b) => (
+                      <option key={b.branchId} value={String(b.branchId)}>
+                        {b.branchCode} - {b.branchName}
+                      </option>
+                    ))}
+                </select>
+                <FieldError message={fieldErrors.branchId} />
+              </div>
 
-            <div>
-              <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
-                Ngày dự kiến giao
-              </label>
-              <input
-                type="date"
-                value={expectedDate}
-                onChange={(e) => setExpectedDate(e.target.value)}
-                className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-              />
+              <div>
+                <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
+                  Ngày dự kiến giao
+                </label>
+                <input
+                  type="date"
+                  value={expectedDate}
+                  onChange={(e) => setExpectedDate(e.target.value)}
+                  className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                />
+              </div>
             </div>
           </div>
 
