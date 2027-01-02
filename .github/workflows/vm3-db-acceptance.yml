@@ -32,7 +32,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/retail-pg-client" "$RUNNER_TEMP/retail-vm3-backup"
           cat > "$RUNNER_TEMP/retail-pg-client/pg-tool" <<'SH'
           #!/bin/sh
-          exec docker exec -i --user "$(id -u):$(id -g)" \
+          exec docker exec -i --user "$(id -u):$(id -g)" -w "$PWD" \
             -e PGHOST=127.0.0.1 -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD \
             retail-vm3-ci "$(basename "$0")" "$@"
           SH
@@ -48,6 +48,7 @@ jobs:
           docker volume create retail-vm3-ci-data
           docker run -d --name retail-vm3-ci \
             --mount source=retail-vm3-ci-data,target=/var/lib/postgresql/data \
+            --mount type=bind,source="$GITHUB_WORKSPACE",target="$GITHUB_WORKSPACE",readonly \
             --mount type=bind,source="$RUNNER_TEMP/retail-vm3-backup",target="$RUNNER_TEMP/retail-vm3-backup" \
             -p 127.0.0.1:5432:5432 \
             -e POSTGRES_USER=ci_dba -e POSTGRES_PASSWORD=ci_dba_ephemeral \
@@ -95,6 +96,7 @@ jobs:
           docker rm -f retail-vm3-ci
           docker run -d --name retail-vm3-ci \
             --mount source=retail-vm3-ci-data,target=/var/lib/postgresql/data \
+            --mount type=bind,source="$GITHUB_WORKSPACE",target="$GITHUB_WORKSPACE",readonly \
             --mount type=bind,source="$RUNNER_TEMP/retail-vm3-backup",target="$RUNNER_TEMP/retail-vm3-backup" \
             -p 127.0.0.1:5432:5432 \
             -e POSTGRES_USER=ci_dba -e POSTGRES_PASSWORD=ci_dba_ephemeral \
