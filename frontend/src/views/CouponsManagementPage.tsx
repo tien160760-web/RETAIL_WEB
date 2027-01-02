@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
@@ -120,10 +120,14 @@ export function CouponsManagementPage() {
   const [toggleTarget, setToggleTarget] = useState<AdminCouponItem | null>(null);
   const [isToggling, setIsToggling] = useState(false);
 
+  const listRequestRef = useRef(0);
+
   const fetchCoupons = useCallback(async () => {
+    const request = ++listRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
     const res = await listAdminCoupons({ page, pageSize });
+    if (request !== listRequestRef.current) return;
     if (res.ok) {
       if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
         setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));

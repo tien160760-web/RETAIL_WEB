@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -137,7 +137,11 @@ export function InventoryAdjustmentsPage() {
     void loadBranches();
   }, []);
 
+  const listRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
+
   const fetchAdjustments = useCallback(async () => {
+    const request = ++listRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
     const res = await listInventoryAdjustments({
@@ -147,6 +151,7 @@ export function InventoryAdjustmentsPage() {
       page,
       pageSize,
     });
+    if (request !== listRequestRef.current) return;
     if (res.ok) {
       if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
         setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
@@ -281,6 +286,7 @@ export function InventoryAdjustmentsPage() {
   };
 
   const openDetailModal = async (adj: StockAdjustmentItem) => {
+    const request = ++detailRequestRef.current;
     setDetailAdj(adj);
     setConflictHint(null);
     setRejectOpen(false);
@@ -288,6 +294,7 @@ export function InventoryAdjustmentsPage() {
     setRejectError(null);
     setIsLoadingDetail(true);
     const res = await getInventoryAdjustmentById(adj.adjustmentId);
+    if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailAdj(res.data);

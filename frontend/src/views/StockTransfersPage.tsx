@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
@@ -147,7 +147,11 @@ export function StockTransfersPage() {
     void loadBranches();
   }, []);
 
+  const listRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
+
   const fetchTransfers = useCallback(async () => {
+    const request = ++listRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
     const res = await listStockTransfers({
@@ -157,6 +161,7 @@ export function StockTransfersPage() {
       page,
       pageSize,
     });
+    if (request !== listRequestRef.current) return;
     if (res.ok) {
       if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
         setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
@@ -307,11 +312,13 @@ export function StockTransfersPage() {
   };
 
   const openDetailModal = async (transfer: StockTransferItem) => {
+    const request = ++detailRequestRef.current;
     setDetailTransfer(transfer);
     setActionMode(null);
     setActionError(null);
     setIsLoadingDetail(true);
     const res = await getStockTransferById(transfer.transferId);
+    if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailTransfer(res.data);
