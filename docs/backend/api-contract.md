@@ -1,6 +1,6 @@
 # API Backend – Retail Web
 
-Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12, #37, #38 và #58.
+Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12, #37, #38, #58 và #59.
 
 Phạm vi tài liệu bao gồm:
 
@@ -10,6 +10,7 @@ Phạm vi tài liệu bao gồm:
 - Xem, tìm kiếm và lựa chọn sản phẩm (UC05).
 - Quản lý danh mục, sản phẩm, biến thể và hình ảnh (UC06).
 - [Giỏ hàng, đặt hàng, thanh toán, giao hàng và hủy đơn (UC13–UC19)](orders.md).
+- [Quản lý mã giảm giá, áp mã và đánh giá sản phẩm (UC20–UC22)](coupons-reviews.md).
 - Quản lý thông tin chi nhánh (UC26).
 
 Các đường dẫn trong bảng endpoint sử dụng tiền tố `/api/v1`.

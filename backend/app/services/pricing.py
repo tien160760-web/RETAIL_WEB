@@ -9,6 +9,16 @@ from app.schemas.sales import Totals
 
 
 ZERO = Decimal("0.00")
+# PostgreSQL btrim(text) only removes ordinary spaces. Match Python str.strip()
+# on both ends of stored codes, independently of the database locale.
+_COUPON_WHITESPACE = (
+    "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+# The existing UNIQUE(code) is case-sensitive. Use the same key for lookup,
+# admin validation and the public list, including legacy rows.
+COUPON_KEY = func.upper(func.btrim(Coupon.code, _COUPON_WHITESPACE))
 
 
 def price_cart(db: Session, subtotal: Decimal, code: str | None, *, lock=False) -> tuple[Totals, Coupon | None]:
@@ -17,12 +27,18 @@ def price_cart(db: Session, subtotal: Decimal, code: str | None, *, lock=False) 
     coupon = None
     discount = ZERO
     if code is not None:
-        query = select(Coupon).where(Coupon.code == code.upper())
+        # Count inactive matches too: disabling one campaign must never silently
+        # redirect its customers to a different discount.
+        query = (select(Coupon).where(COUPON_KEY == code.strip().upper())
+                 .order_by(Coupon.coupon_id).limit(2))
         if lock:
             query = query.with_for_update().execution_options(populate_existing=True)
-        coupon = db.scalar(query)
-        if coupon is None:
+        matches = db.scalars(query).all()
+        if not matches:
             raise AppException("COUPON_NOT_FOUND", "Mã giảm giá không tồn tại", 404)
+        if len(matches) > 1:
+            raise AppException("COUPON_AMBIGUOUS", "Mã giảm giá trùng với chương trình khác", 409)
+        coupon = matches[0]
         discount = coupon_discount(coupon, subtotal, db.scalar(select(func.clock_timestamp())))
 
     # No delivery tariff is configured. Use the existing orders.shipping_fee default.

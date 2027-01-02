@@ -69,6 +69,7 @@ API `/branches` vẫn dành cho ADMIN. Chọn một địa chỉ đã lưu qua U
 ```
 
 - Nếu `in_stock=false`, đổi chi nhánh hoặc sửa giỏ. Xem trước không tiêu lượt.
+  Xem [điều kiện mã giảm, ví dụ tính tiền và đánh giá sau giao](coupons-reviews.md).
   Giá biến thể × số lượng tính trên máy chủ. Tiền dùng Decimal, API trả chuỗi.
   Phí giao hàng bằng 0 theo mặc định schema khi chưa có biểu phí.
   Tổng = tiền hàng − giảm + phí. Mã tính trên tiền hàng, làm tròn HALF_UP đến
@@ -148,7 +149,7 @@ Gửi lại cùng kết quả đã ghi với đúng mã và số tiền vẫn tr
 | 401 / 403 | HTTP_401, HTTP_403, FORBIDDEN, BRANCH_ACCESS_DENIED – kiểm tra đăng nhập và phân công |
 | 404 | CART_ITEM_NOT_FOUND, ADDRESS_NOT_FOUND, ORDER_NOT_FOUND, PAYMENT_NOT_FOUND, SHIPMENT_NOT_FOUND, COUPON_NOT_FOUND – sai ID hoặc ngoài phạm vi |
 | 409 | UNAVAILABLE, OUT_OF_STOCK, MISSING_STOCK, RESERVATION_CONFLICT, AMOUNT_TOO_LARGE – tải lại tồn và giỏ |
-| 409 | COUPON_INACTIVE, COUPON_NOT_STARTED, COUPON_EXPIRED, COUPON_EXHAUSTED, COUPON_MINIMUM, COUPON_NO_DISCOUNT, COUPON_CONFLICT – đổi mã hoặc bỏ mã |
+| 409 | COUPON_AMBIGUOUS, COUPON_INACTIVE, COUPON_NOT_STARTED, COUPON_EXPIRED, COUPON_EXHAUSTED, COUPON_MINIMUM, COUPON_NO_DISCOUNT, COUPON_CONFLICT – đổi mã hoặc bỏ mã |
 | 409 | NOT_PAYABLE, PAYMENT_EXPIRED, PAYMENT_CONFLICT, AMOUNT_MISMATCH, PAYMENT_REQUIRED, ZERO_PAYMENT – kiểm tra lịch sử, chọn COD nếu tổng bằng 0 |
 | 409 | BRANCH_HAS_OPEN_SALES_ORDERS – hoàn tất hoặc hủy hợp lệ trước khi tắt chi nhánh. BRANCH_INACTIVE – kiểm tra trạng thái chi nhánh trước khi thanh toán |
 | 409 | IDEMPOTENCY_CONFLICT, ORDER_STATE, TRACKING_CONFLICT, SHIPMENT_STATE, COD_COLLECTION, CANNOT_CANCEL, DATA_CONFLICT – tải lại trạng thái trước khi thao tác tiếp |

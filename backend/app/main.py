@@ -8,6 +8,7 @@ from app.api.v1.endpoints import reports
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
 from app.api.v1.endpoints import cart, fulfillment, orders
+from app.api.v1.endpoints import coupons, reviews
 from app.api.v1.endpoints.staff import router as staff_router
 from app.api.v1.endpoints import catalog
 from app.api.v1.endpoints.returns import router as returns_router
@@ -77,6 +78,9 @@ app.include_router(
 app.include_router(cart.router, prefix="/api/v1")
 app.include_router(orders.router, prefix="/api/v1")
 app.include_router(fulfillment.router, prefix="/api/v1")
+app.include_router(coupons.admin_router, prefix="/api/v1")
+app.include_router(coupons.router, prefix="/api/v1")
+app.include_router(reviews.router, prefix="/api/v1")
 
 # Đăng ký Staff Management Router
 app.include_router(
