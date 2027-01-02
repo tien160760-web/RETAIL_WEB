@@ -140,3 +140,43 @@ class BranchProcurementTests(ApiCase):
         move = lambda: self.client.patch(path, json={"branch_id": 2})
         self.assertEqual(self.race(lambda: self.disable(2), move), (200, 403))
         self.assertEqual(self.client.get(path).json()["branch_id"], 1)
+
+    def create_transfer(self):
+        return self.client.post("stock-transfers", json=dict(
+            from_branch_id=2, to_branch_id=1, items=[dict(variant_id=1, shipped_qty=5)]))
+
+    def test_transfer_reservation_wins_against_source_deactivation(self):
+        self.assertEqual(self.race(self.create_transfer, lambda: self.disable(2)), (201, 409))
+        self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"),
+                         [(5,)])
+
+    def test_source_deactivation_wins_against_transfer_creation(self):
+        self.assertEqual(self.race(lambda: self.disable(2), self.create_transfer), (200, 403))
+        self.assertFalse(self.rows("SELECT transfer_id FROM stock_transfers"))
+        self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"),
+                         [(0,)])
+
+    def test_cancel_releases_before_source_deactivation(self):
+        key = self.create_transfer().json()["transfer_id"]
+        self.assertEqual(self.client.post("purchase-orders/1/cancel").status_code, 200)
+        self.assertEqual(self.disable(1).status_code, 200)
+
+        def cancel():
+            return self.client.patch(f"stock-transfers/{key}/approve", json={"action": "cancel"})
+
+        # Force the source to go inactive before cancellation sends its response.
+        disabled = Event()
+
+        def wait_for_disable(session):
+            if session.get_bind() is self.engine and not disabled.is_set():
+                if not self.rows("SELECT is_active FROM branches WHERE branch_id=2")[0][0]:
+                    disabled.set()
+                elif not disabled.wait(5):
+                    raise TimeoutError("source deactivation")
+
+        event.listen(Session, "after_commit", wait_for_disable)
+        self.addCleanup(event.remove, Session, "after_commit", wait_for_disable)
+        self.assertEqual(self.race(cancel, lambda: self.disable(2)), (200, 200))
+        self.assertEqual(self.rows("SELECT status FROM stock_transfers"), [("CANCELLED",)])
+        self.assertEqual(self.rows("SELECT reserved_qty FROM inventory_levels WHERE branch_id=2"),
+                         [(0,)])

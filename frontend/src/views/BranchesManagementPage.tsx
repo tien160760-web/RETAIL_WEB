@@ -19,8 +19,8 @@ import {
 import {
   createBranch,
   getBranchById,
+  listAllStaff,
   listBranches,
-  listStaff,
   updateBranch,
 } from '../services/adminV2Api';
 import { BranchItem, StaffMember, UpdateBranchInput } from '../types/adminV2';
@@ -84,6 +84,9 @@ export function BranchesManagementPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formServerError, setFormServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [managerSearch, setManagerSearch] = useState('');
+  const [searchedManagers, setSearchedManagers] = useState<StaffMember[] | null>(null);
+  const [isSearchingManagers, setIsSearchingManagers] = useState(false);
 
   // Toggle active confirmation
   const [toggleTarget, setToggleTarget] = useState<BranchItem | null>(null);
@@ -123,16 +126,42 @@ export function BranchesManagementPage() {
   }, [debouncedQuery, statusFilter, page, pageSize]);
 
   const fetchManagerCandidates = useCallback(async () => {
-    const res = await listStaff({
+    const res = await listAllStaff({
       isActive: 'active',
-      page: 1,
-      pageSize: 100,
       silentAuth: true,
     });
     if (res.ok) {
-      setStaffOptions(res.data.items);
+      setStaffOptions(res.data);
     }
   }, []);
+
+  useEffect(() => {
+    if (formMode !== 'edit') return;
+    const query = managerSearch.trim();
+    if (!query) {
+      setSearchedManagers(null);
+      setIsSearchingManagers(false);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      setIsSearchingManagers(true);
+      const res = await listAllStaff({
+        search: query,
+        isActive: 'active',
+        silentAuth: true,
+      });
+      if (!active) return;
+      if (res.ok) setSearchedManagers(res.data);
+      setIsSearchingManagers(false);
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [formMode, managerSearch]);
+
+  const managerSelectOptions = searchedManagers ?? staffOptions;
 
   useEffect(() => {
     void fetchBranches();
@@ -167,6 +196,8 @@ export function BranchesManagementPage() {
   const openEditModal = (branch: BranchItem) => {
     setFormMode('edit');
     setEditingBranch(branch);
+    setManagerSearch('');
+    setSearchedManagers(null);
     setFormState({
       branchCode: branch.branchCode,
       branchName: branch.branchName,
@@ -800,36 +831,55 @@ export function BranchesManagementPage() {
           </div>
 
           {formMode === 'edit' ? (
-            <div>
-              <label className="block text-[12.5px] font-semibold text-[#18181B] mb-1">
+            <div className="space-y-1.5">
+              <label className="block text-[12.5px] font-semibold text-[#18181B]">
                 Người quản lý chi nhánh
               </label>
               {staffOptions.length > 0 ? (
-                <select
-                  value={formState.managerUserId}
-                  onChange={(e) =>
-                    setFormState((s) => ({ ...s, managerUserId: e.target.value }))
-                  }
-                  className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
-                >
-                  <option value="">-- Chưa gán người quản lý --</option>
-                  {formState.managerUserId &&
-                    !staffOptions.some(
-                      (st) => String(st.userId) === formState.managerUserId
-                    ) && (
-                      <option value={formState.managerUserId}>
-                        {editingBranch?.managerName
-                          ? `${editingBranch.managerName} (hiện tại)`
-                          : `Nhân viên #${formState.managerUserId} (hiện tại)`}
-                      </option>
+                <>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#71717A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={managerSearch}
+                      onChange={(e) => setManagerSearch(e.target.value)}
+                      placeholder="Tìm nhanh theo họ tên hoặc username..."
+                      className="w-full h-[34px] pl-8 pr-8 rounded-[8px] border border-[#E4E4E7] bg-white text-[12.5px] outline-none focus:border-[#18181B]"
+                    />
+                    {isSearchingManagers && (
+                      <Loader2 className="w-3.5 h-3.5 text-[#71717A] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
                     )}
-                  {staffOptions.map((st) => (
-                    <option key={st.userId} value={String(st.userId)}>
-                      {st.fullName} (@{st.username}) -{' '}
-                      {st.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ')}
-                    </option>
-                  ))}
-                </select>
+                  </div>
+                  <select
+                    value={formState.managerUserId}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, managerUserId: e.target.value }))
+                    }
+                    className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
+                  >
+                    <option value="">-- Chưa gán người quản lý --</option>
+                    {formState.managerUserId &&
+                      !managerSelectOptions.some(
+                        (st) => String(st.userId) === formState.managerUserId
+                      ) && (
+                        <option value={formState.managerUserId}>
+                          {staffNameById.get(Number(formState.managerUserId)) ||
+                            editingBranch?.managerName ||
+                            `Nhân viên #${formState.managerUserId}`}{' '}
+                          (hiện tại)
+                        </option>
+                      )}
+                    {managerSelectOptions.map((st) => (
+                      <option key={st.userId} value={String(st.userId)}>
+                        {st.fullName} (@{st.username}) -{' '}
+                        {st.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ')}
+                      </option>
+                    ))}
+                  </select>
+                  {managerSearch.trim() && !isSearchingManagers && managerSelectOptions.length === 0 && (
+                    <p className="text-[12px] text-[#71717A]">Không tìm thấy nhân viên phù hợp.</p>
+                  )}
+                </>
               ) : (
                 <input
                   type="text"

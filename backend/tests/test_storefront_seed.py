@@ -138,9 +138,28 @@ class StorefrontSeedPostgresTests(unittest.TestCase):
             """)), 0)
             self.assert_base_prices(conn)
             hashes = self.password_hashes(conn)
+            expected = conn.execute(text("""
+                SELECT branch_id, variant_id, inventory_id, on_hand_qty, on_hand_qty
+                FROM inventory_levels WHERE on_hand_qty > 0
+            """)).all()
+            self.assertTrue(expected)
+            self.assertCountEqual(conn.execute(text("""
+                SELECT branch_id, variant_id, reference_id, qty_change, balance_after
+                FROM stock_movements
+                WHERE movement_type='OPENING_BALANCE' AND reference_type='inventory_levels'
+            """)).all(), expected)
 
         with self.engine.begin() as conn:
-            inventory_id = conn.scalar(text("SELECT MIN(inventory_id) FROM inventory_levels"))
+            # One missing legacy balance, one changed quantity and one existing receipt.
+            legacy, inventory_id, receipt = sorted(row.inventory_id for row in expected)[:3]
+            conn.execute(text("""
+                DELETE FROM stock_movements WHERE reference_id IN (:legacy, :changed)
+            """), {"legacy": legacy, "changed": inventory_id})
+            conn.execute(text("""
+                UPDATE stock_movements SET movement_type='PO_RECEIPT',
+                    reference_type='purchase_receipts' WHERE reference_id=:id
+            """), {"id": receipt})
+            history = conn.execute(text("SELECT * FROM stock_movements")).all()
             conn.execute(
                 text("UPDATE inventory_levels SET on_hand_qty = 27 WHERE inventory_id = :id"),
                 {"id": inventory_id},
@@ -148,6 +167,13 @@ class StorefrontSeedPostgresTests(unittest.TestCase):
 
         seed_storefront_data(self.isolated_url, dict.fromkeys(groups, token_urlsafe(24)))
         with self.engine.connect() as conn:
+            self.assertCountEqual(conn.execute(text("""
+                SELECT * FROM stock_movements WHERE reference_id <> :legacy
+            """), {"legacy": legacy}).all(), history)
+            self.assertEqual(conn.execute(text("""
+                SELECT reference_id, qty_change, balance_after FROM stock_movements
+                WHERE reference_id=:legacy AND movement_type='OPENING_BALANCE'
+            """), {"legacy": legacy}).all(), [next(tuple(r)[2:] for r in expected if r.inventory_id == legacy)])
             for table, before in counts.items():
                 with self.subTest(table=table):
                     self.assertEqual(conn.scalar(text(f"SELECT COUNT(*) FROM {table}")), before)

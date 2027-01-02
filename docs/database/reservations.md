@@ -1,6 +1,6 @@
 # Giữ tồn và điều chuyển
 
-Các service nhận Session mới và ID từ người dùng đã xác thực. Chưa có route HTTP.
+Các service nhận Session mới và ID từ người dùng đã xác thực. Xem [API UC11–12](../backend/stock-operations.md) cho điều chuyển và kiểm kê.
 `place_order` giữ tồn cho đơn chờ thanh toán. Chạy `python -m scripts.expire_orders`
 từ backend để hủy tối đa 500 đơn chưa thanh toán quá 20 phút và hoàn lượng giữ.
 Luồng thanh toán khi tích hợp phải khóa cùng dòng đơn và kiểm tra lại trạng thái.

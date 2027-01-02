@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import {
   createStaff,
-  listBranches,
+  listAllBranches,
   listStaff,
   updateStaff,
   updateStaffAccess,
@@ -146,9 +146,9 @@ export function StaffManagementPage() {
   }, [searchInput]);
 
   const fetchBranchesList = useCallback(async () => {
-    const res = await listBranches({ page: 1, pageSize: 100, silentAuth: true });
+    const res = await listAllBranches({ silentAuth: true });
     if (res.ok) {
-      setBranches(res.data.items);
+      setBranches(res.data);
     }
   }, []);
 
