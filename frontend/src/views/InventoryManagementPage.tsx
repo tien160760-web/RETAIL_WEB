@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowDownUp,
@@ -71,6 +72,7 @@ function getStockBadge(item: InventoryLevelItem) {
 export function InventoryManagementPage() {
   const { currentUser } = useAdminContext();
   const isAdmin = currentUser?.role === 'ADMIN';
+  const canOperateStock = currentUser?.role !== 'SALES_STAFF';
 
   const [activeTab, setActiveTab] = useState<'levels' | 'movements'>('levels');
   const [branches, setBranches] = useState<BranchItem[]>([]);
@@ -321,6 +323,22 @@ export function InventoryManagementPage() {
         description="Theo dõi tồn kho theo từng chi nhánh và lịch sử nhập xuất kho."
         actions={
           <>
+            {canOperateStock && (
+              <>
+                <Link
+                  href="/stock-transfers"
+                  className="h-[36px] px-3.5 rounded-[8px] btn-glass text-[13px] font-medium inline-flex items-center gap-1.5"
+                >
+                  <span>Điều chuyển kho</span>
+                </Link>
+                <Link
+                  href="/inventory-adjustments"
+                  className="h-[36px] px-3.5 rounded-[8px] btn-glass text-[13px] font-medium inline-flex items-center gap-1.5"
+                >
+                  <span>Kiểm kê kho</span>
+                </Link>
+              </>
+            )}
             <button
               type="button"
               onClick={() => {

@@ -858,6 +858,25 @@ export async function listInventory(params: {
   };
 }
 
+export async function listAllInventory(params: {
+  branchId?: number | null;
+  q?: string;
+  stockStatus?: 'all' | 'in_stock' | 'low_stock' | 'out_of_stock';
+} = {}): Promise<ServiceResult<InventoryLevelItem[]>> {
+  return fetchAllPages(
+    (page, pageSize) =>
+      listInventory({
+        branchId: params.branchId,
+        q: params.q,
+        stockStatus: params.stockStatus,
+        page,
+        pageSize,
+      }),
+    (item) => `${item.branchId}:${item.variantId}`,
+    100
+  );
+}
+
 export async function getVariantInventory(
   variantId: number
 ): Promise<ServiceResult<VariantInventoryLookup>> {
@@ -958,19 +977,40 @@ export async function searchVariantsForProcurement(
   query: string,
   isAdmin = false
 ): Promise<ServiceResult<VariantSearchOption[]>> {
-  const qs = buildQuery({
-    q: query.trim() || undefined,
-    page: 1,
-    page_size: 30,
-  });
-  const endpoint = `${isAdmin ? '/admin/products' : '/products'}${qs}`;
-  const res = await safeRequest<RawRecord>(endpoint);
-  if (!res.ok) return res;
+  const endpointBase = isAdmin ? '/admin/products' : '/products';
+  const fetchProductPage = async (page: number, pageSize: number) => {
+    const qs = buildQuery({
+      q: query.trim() || undefined,
+      page,
+      page_size: pageSize,
+    });
+    return safeRequest<RawRecord>(`${endpointBase}${qs}`);
+  };
 
-  const products = Array.isArray(res.data?.items)
-    ? (res.data.items as RawRecord[])
+  const first = await fetchProductPage(1, 100);
+  if (!first.ok) return first;
+
+  const products: RawRecord[] = Array.isArray(first.data?.items)
+    ? (first.data.items as RawRecord[])
     : [];
+  const total = toNumber(first.data?.total ?? first.data?.total_count, products.length);
+  const effectiveSize = Math.max(
+    1,
+    toNumber(first.data?.page_size ?? first.data?.pageSize, 100)
+  );
+  const totalPages = Math.max(1, Math.ceil(total / effectiveSize));
 
+  for (let p = 2; p <= totalPages; p += 1) {
+    const next = await fetchProductPage(p, effectiveSize);
+    if (!next.ok) return next;
+    const nextItems = Array.isArray(next.data?.items)
+      ? (next.data.items as RawRecord[])
+      : [];
+    if (nextItems.length === 0) break;
+    products.push(...nextItems);
+  }
+
+  const seenVariants = new Set<number>();
   const options: VariantSearchOption[] = [];
   const normQ = query.trim().toLowerCase();
   for (const prod of products) {
@@ -978,12 +1018,15 @@ export async function searchVariantsForProcurement(
     const productName = toStringVal(prod.product_name);
     const variants = Array.isArray(prod.variants) ? (prod.variants as RawRecord[]) : [];
     for (const v of variants) {
+      const variantId = toNumber(v.variant_id);
+      if (seenVariants.has(variantId)) continue;
+      seenVariants.add(variantId);
       const costPrice =
         typeof v.cost_price === 'number' || typeof v.cost_price === 'string'
           ? toNumber(v.cost_price)
           : 0;
       options.push({
-        variantId: toNumber(v.variant_id),
+        variantId,
         productId,
         productName,
         sku: toStringVal(v.sku),

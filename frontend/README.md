@@ -75,6 +75,12 @@ npm run start
 | `fe_admin` | Quản lý đơn nhập hàng *(v2.0.0)* | `http://localhost:3000/purchase-orders` |
 | `fe_admin` | Nhận hàng & nhập kho *(v2.0.0)* | `http://localhost:3000/purchase-receipts` |
 | `fe_admin` | Tồn kho & lịch sử biến động *(v2.0.0)* | `http://localhost:3000/inventory` |
+| `fe_admin` | Đơn bán hàng & giao hàng *(v3.0.0)* | `http://localhost:3000/orders` |
+| `fe_admin` | Quản lý mã giảm giá *(v3.0.0)* | `http://localhost:3000/coupons` |
+| `fe_admin` | Điều chuyển kho liên chi nhánh *(v3.0.0)* | `http://localhost:3000/stock-transfers` |
+| `fe_admin` | Kiểm kê & điều chỉnh tồn kho *(v3.0.0)* | `http://localhost:3000/inventory-adjustments` |
+| `fe_admin` | Xử lý trả hàng & hoàn tiền *(v3.0.0)* | `http://localhost:3000/returns` |
+| `fe_admin` | Báo cáo & thống kê kinh doanh *(v3.0.0)* | `http://localhost:3000/reports` |
 | `fe_customer` | Trang chủ cửa hàng | `http://localhost:3000/shop` |
 | `fe_customer` | Danh sách sản phẩm | `http://localhost:3000/shop/products` |
 | `fe_customer` | Chi tiết sản phẩm | `http://localhost:3000/shop/products/{id}` |
@@ -189,6 +195,32 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 - [x] Kiểm tra tải danh mục từ `GET /api/v1/admin/categories` và tìm biến thể theo SKU từ `/api/v1/products`.
 - [x] Đã kiểm thử CRUD nhân viên, chi nhánh và danh mục với Backend thật (#37, #38) + PostgreSQL.
 - [x] Đã kiểm thử toàn luồng nhà cung cấp -> đơn nhập hàng -> nhận hàng (kèm `Idempotency-Key` và retry) -> tồn kho và lịch sử biến động với Backend thật (#39) + PostgreSQL.
+
+### 2.4. `fe_admin` v3.0.0 (Issue #63)
+
+**Phụ trách:** Phạm Ngọc Tài (Reviewer: Vũ Mạnh Hiếu)  
+**Phối hợp Backend/DB:** Dương Đức Tiến (Issue #58, #59), Phạm Đức Thắng (Issue #60, #61, #64)
+
+#### Phân quyền theo màn hình
+
+| Đường dẫn | Chức năng | Vai trò truy cập | Phạm vi dữ liệu |
+|---|---|---|---|
+| `/orders` | Xử lý đơn bán, giao hàng và hủy đơn (UC17–UC19) | `SALES_STAFF` | Theo chi nhánh được phân công |
+| `/coupons` | Quản lý mã giảm giá (UC20) | `ADMIN` | Toàn hệ thống |
+| `/stock-transfers` | Điều chuyển kho liên chi nhánh (UC11) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Theo chi nhánh nguồn/đích được phân công |
+| `/inventory-adjustments` | Kiểm kê và điều chỉnh tồn kho (UC12) | `ADMIN`, `BRANCH_MANAGER`, `WAREHOUSE_STAFF` | Kho lập phiếu; Quản lý/Admin duyệt hoặc từ chối |
+| `/returns` | Xử lý trả hàng và hoàn tiền (UC24, UC19) | `SALES_STAFF` | Theo chi nhánh được phân công |
+| `/reports` | Báo cáo doanh thu, đơn hàng, sản phẩm và tồn kho (UC25) | `ADMIN`, `BRANCH_MANAGER` | Admin lọc toàn hệ thống; Quản lý theo chi nhánh được gán |
+
+#### Các API tích hợp (`src/services/adminV3Api.ts`)
+
+| Nhóm chức năng | Issue | Endpoint |
+|---|---|---|
+| Đơn bán & vận đơn (UC17–UC19) | #58 | `GET /api/v1/staff/orders`, `GET /api/v1/staff/orders/{id}`, `PATCH /api/v1/staff/orders/{id}/confirm`, `PATCH /api/v1/staff/orders/{id}/prepare`, `POST /api/v1/staff/orders/{id}/cancel`, `POST /api/v1/shipments`, `PATCH /api/v1/shipments/{id}` |
+| Mã giảm giá (UC20) | #59 | `GET/POST /api/v1/admin/coupons`, `GET/PATCH /api/v1/admin/coupons/{id}` |
+| Điều chuyển & kiểm kê (UC11–UC12) | #60 | `GET/POST /api/v1/stock-transfers`, `GET /api/v1/stock-transfers/{id}`, `PATCH /api/v1/stock-transfers/{id}/approve`, `PATCH /api/v1/stock-transfers/{id}/receive`, `GET/POST /api/v1/inventory-adjustments`, `GET /api/v1/inventory-adjustments/{id}`, `PATCH /api/v1/inventory-adjustments/{id}/approve` |
+| Trả hàng & hoàn tiền (UC24, UC19) | #61 | `GET /api/v1/staff/returns`, `PATCH /api/v1/staff/returns/{id}/review`, `PATCH /api/v1/staff/returns/{id}/receive`, `POST /api/v1/staff/returns/{id}/refund` |
+| Báo cáo thống kê (UC25) | #64 | `GET /api/v1/reports/revenue`, `GET /api/v1/reports/orders`, `GET /api/v1/reports/products`, `GET /api/v1/reports/inventory` |
 
 ---
 
