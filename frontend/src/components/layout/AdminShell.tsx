@@ -84,7 +84,7 @@ export function RoleGuard({
           className="h-[36px] px-4 rounded-[8px] border border-[#E4E4E7] bg-white hover:bg-[#FEF2F2] hover:border-[#FCA5A5] text-[#18181B] hover:text-[#DC2626] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Đăng xuất &amp; Đổi tài khoản Admin</span>
+          <span>Đăng xuất &amp; Đổi tài khoản</span>
         </button>
       </div>
     </div>
