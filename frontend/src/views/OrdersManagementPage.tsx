@@ -70,6 +70,8 @@ export function OrdersManagementPage() {
   } | null>(null);
 
   const [detailOrder, setDetailOrder] = useState<StaffOrderDetail | null>(null);
+  const [loadedDetailId, setLoadedDetailId] = useState<number | null>(null);
+  const [detailLoadError, setDetailLoadError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -174,8 +176,27 @@ export function OrdersManagementPage() {
     setCancelReason('');
   };
 
+  const isDetailReady =
+    !isLoadingDetail &&
+    detailOrder !== null &&
+    loadedDetailId === detailOrder.orderId;
+
+  const closeDetailModal = () => {
+    if (isSubmitting) return;
+    detailRequestRef.current += 1;
+    setIsLoadingDetail(false);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
+    setDetailOrder(null);
+    setCancelOpen(false);
+    setCancelReason('');
+    setDetailError(null);
+  };
+
   const openDetailModal = async (order: StaffOrderSummary) => {
     const request = ++detailRequestRef.current;
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailError(null);
     setIsLoadingDetail(true);
     setDetailOrder({
@@ -193,38 +214,58 @@ export function OrdersManagementPage() {
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailOrder(res.data);
+      setLoadedDetailId(res.data.orderId);
+      setDetailLoadError(null);
       resetDetailForms(res.data);
     } else {
-      setDetailError(res.error.message);
+      setLoadedDetailId(null);
+      setDetailLoadError(res.error.message);
     }
   };
 
-  const reloadDetailAndList = async (orderId: number) => {
-    const [detailRes] = await Promise.all([
-      getStaffOrderDetail(orderId),
-      fetchOrders(),
-    ]);
+  const reloadDetailAndList = async (orderId: number, refreshList = true) => {
+    const request = ++detailRequestRef.current;
+    setIsLoadingDetail(true);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
+    const detailRes = refreshList
+      ? (await Promise.all([getStaffOrderDetail(orderId), fetchOrders()]))[0]
+      : await getStaffOrderDetail(orderId);
+    if (request !== detailRequestRef.current) return;
+    setIsLoadingDetail(false);
     if (detailRes.ok) {
       setDetailOrder(detailRes.data);
+      setLoadedDetailId(detailRes.data.orderId);
+      setDetailLoadError(null);
       resetDetailForms(detailRes.data);
+    } else {
+      setLoadedDetailId(null);
+      setDetailLoadError(detailRes.error.message);
     }
   };
 
   const handleConfirmOrder = async () => {
-    if (!detailOrder || isSubmitting) return;
+    if (!detailOrder || isSubmitting || !isDetailReady) return;
+    const targetOrderId = detailOrder.orderId;
+    const actionRequest = ++detailRequestRef.current;
     setDetailError(null);
     setIsSubmitting(true);
-    const res = await confirmStaffOrder(detailOrder.orderId);
+    const res = await confirmStaffOrder(targetOrderId);
     setIsSubmitting(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(detailOrder.orderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
       return;
     }
 
-    setDetailOrder(res.data);
-    resetDetailForms(res.data);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailOrder(res.data);
+      setLoadedDetailId(res.data.orderId);
+      setDetailLoadError(null);
+      resetDetailForms(res.data);
+    }
     setToast({
       tone: 'success',
       message: `Đã xác nhận đơn hàng ${res.data.orderNumber}.`,
@@ -233,20 +274,27 @@ export function OrdersManagementPage() {
   };
 
   const handlePrepareOrder = async () => {
-    if (!detailOrder || isSubmitting) return;
+    if (!detailOrder || isSubmitting || !isDetailReady) return;
+    const targetOrderId = detailOrder.orderId;
+    const actionRequest = ++detailRequestRef.current;
     setDetailError(null);
     setIsSubmitting(true);
-    const res = await prepareStaffOrder(detailOrder.orderId);
+    const res = await prepareStaffOrder(targetOrderId);
     setIsSubmitting(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(detailOrder.orderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
       return;
     }
 
-    setDetailOrder(res.data);
-    resetDetailForms(res.data);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailOrder(res.data);
+      setLoadedDetailId(res.data.orderId);
+      setDetailLoadError(null);
+      resetDetailForms(res.data);
+    }
     setToast({
       tone: 'success',
       message: `Đơn ${res.data.orderNumber} đã chuyển sang Đang chuẩn bị hàng.`,
@@ -256,7 +304,7 @@ export function OrdersManagementPage() {
 
   const handleCreateShipment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailOrder || isSubmitting) return;
+    if (!detailOrder || isSubmitting || !isDetailReady) return;
     setDetailError(null);
 
     const errors: Record<string, string> = {};
@@ -269,31 +317,39 @@ export function OrdersManagementPage() {
     setShipmentFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
+    const targetOrderId = detailOrder.orderId;
+    const targetOrderNumber = detailOrder.orderNumber;
+    const actionRequest = ++detailRequestRef.current;
     setIsSubmitting(true);
     const res = await createShipment({
-      order_id: detailOrder.orderId,
+      order_id: targetOrderId,
       carrier_name: carrierName,
       tracking_number: trackingNumber,
     });
     setIsSubmitting(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(detailOrder.orderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
       return;
     }
 
     setToast({
       tone: 'success',
-      message: `Đã tạo vận đơn ${res.data.trackingNumber ?? ''} cho đơn ${detailOrder.orderNumber}.`,
+      message: `Đã tạo vận đơn ${res.data.trackingNumber ?? ''} cho đơn ${targetOrderNumber}.`,
     });
-    await reloadDetailAndList(detailOrder.orderId);
+    if (actionRequest !== detailRequestRef.current) {
+      void fetchOrders();
+      return;
+    }
+    await reloadDetailAndList(targetOrderId);
   };
 
   const handleUpdateShipment = async (
     nextStatus: Exclude<ShippingStatus, 'WAITING_PICKUP'>
   ) => {
-    if (!detailOrder?.shipment || isSubmitting) return;
+    if (!detailOrder?.shipment || isSubmitting || !isDetailReady) return;
     setDetailError(null);
 
     const canCollectCod =
@@ -302,8 +358,11 @@ export function OrdersManagementPage() {
       detailOrder.paymentStatus !== 'PAID' &&
       detailOrder.totalAmount > 0;
 
+    const targetOrderId = detailOrder.orderId;
+    const shipmentId = detailOrder.shipment.shipmentId;
+    const actionRequest = ++detailRequestRef.current;
     setIsSubmitting(true);
-    const res = await updateShipment(detailOrder.shipment.shipmentId, {
+    const res = await updateShipment(shipmentId, {
       shipping_status: nextStatus,
       cod_collected: canCollectCod ? codCollected : false,
       note: shipmentNote.trim() || undefined,
@@ -311,8 +370,9 @@ export function OrdersManagementPage() {
     setIsSubmitting(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(detailOrder.orderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
       return;
     }
 
@@ -321,29 +381,40 @@ export function OrdersManagementPage() {
       tone: 'success',
       message: `Đã cập nhật trạng thái giao hàng sang "${label}".`,
     });
-    await reloadDetailAndList(detailOrder.orderId);
+    if (actionRequest !== detailRequestRef.current) {
+      void fetchOrders();
+      return;
+    }
+    await reloadDetailAndList(targetOrderId);
   };
 
   const handleCancelOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailOrder || isSubmitting) return;
+    if (!detailOrder || isSubmitting || !isDetailReady) return;
     if (!cancelReason.trim()) {
       setDetailError('Vui lòng nhập lý do hủy đơn hàng.');
       return;
     }
+    const targetOrderId = detailOrder.orderId;
+    const actionRequest = ++detailRequestRef.current;
     setDetailError(null);
     setIsSubmitting(true);
-    const res = await cancelStaffOrder(detailOrder.orderId, cancelReason);
+    const res = await cancelStaffOrder(targetOrderId, cancelReason);
     setIsSubmitting(false);
 
     if (!res.ok) {
+      if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(detailOrder.orderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
       return;
     }
 
-    setDetailOrder(res.data);
-    resetDetailForms(res.data);
+    if (actionRequest === detailRequestRef.current) {
+      setDetailOrder(res.data);
+      setLoadedDetailId(res.data.orderId);
+      setDetailLoadError(null);
+      resetDetailForms(res.data);
+    }
     setToast({
       tone: res.data.paymentStatus === 'REFUND_PENDING' ? 'warning' : 'success',
       message:
@@ -606,11 +677,7 @@ export function OrdersManagementPage() {
             : undefined
         }
         maxWidthClass="max-w-[820px]"
-        onClose={() => {
-          if (isSubmitting) return;
-          detailRequestRef.current += 1;
-          setDetailOrder(null);
-        }}
+        onClose={closeDetailModal}
         footer={
           detailOrder && (
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
@@ -618,12 +685,13 @@ export function OrdersManagementPage() {
                 {canCancelDetail && !cancelOpen && (
                   <button
                     type="button"
-                    disabled={isSubmitting || isLoadingDetail}
+                    disabled={isSubmitting || !isDetailReady}
                     onClick={() => {
+                      if (!isDetailReady) return;
                       setCancelOpen(true);
                       setDetailError(null);
                     }}
-                    className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <XCircle className="w-4 h-4" />
                     <span>Hủy đơn hàng</span>
@@ -637,9 +705,9 @@ export function OrdersManagementPage() {
                     detailOrder.paymentStatus === 'PAID') && (
                     <button
                       type="button"
-                      disabled={isSubmitting || isLoadingDetail}
+                      disabled={isSubmitting || !isDetailReady}
                       onClick={() => void handleConfirmOrder()}
-                      className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       <CheckCircle2 className="w-4 h-4" />
@@ -650,9 +718,9 @@ export function OrdersManagementPage() {
                 {detailOrder.orderStatus === 'CONFIRMED' && (
                   <button
                     type="button"
-                    disabled={isSubmitting || isLoadingDetail}
+                    disabled={isSubmitting || !isDetailReady}
                     onClick={() => void handlePrepareOrder()}
-                    className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <Package className="w-4 h-4" />
@@ -663,10 +731,7 @@ export function OrdersManagementPage() {
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() => {
-                    detailRequestRef.current += 1;
-                    setDetailOrder(null);
-                  }}
+                  onClick={closeDetailModal}
                   className="h-[36px] px-4 rounded-[8px] btn-glass text-[13px] font-medium cursor-pointer"
                 >
                   Đóng
@@ -682,6 +747,31 @@ export function OrdersManagementPage() {
               <div className="flex items-center gap-2 text-[12.5px] text-[#71717A]">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Đang tải chi tiết đơn hàng...</span>
+              </div>
+            )}
+
+            {detailLoadError && (
+              <ToastBanner
+                tone="error"
+                message={detailLoadError}
+                onDismiss={() => setDetailLoadError(null)}
+              />
+            )}
+
+            {!isLoadingDetail && !isDetailReady && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[8px] bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E]">
+                <span>
+                  Chưa tải được chi tiết mới nhất của đơn hàng. Các thao tác xử lý đang tạm khóa cho đến khi tải lại thành công.
+                </span>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void reloadDetailAndList(detailOrder.orderId, false)}
+                  className="h-[30px] px-3 rounded-[7px] border border-[#F59E0B] bg-white hover:bg-[#FEF3C7] text-[#92400E] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Tải lại chi tiết</span>
+                </button>
               </div>
             )}
 
@@ -866,8 +956,8 @@ export function OrdersManagementPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
-                    className="h-[32px] px-3.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    disabled={isSubmitting || !isDetailReady}
+                    className="h-[32px] px-3.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>Xác nhận hủy đơn</span>
@@ -921,8 +1011,8 @@ export function OrdersManagementPage() {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={isSubmitting}
-                    className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    disabled={isSubmitting || !isDetailReady}
+                    className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <Truck className="w-4 h-4" />
@@ -981,9 +1071,9 @@ export function OrdersManagementPage() {
                     {detailOrder.shipment.shippingStatus === 'WAITING_PICKUP' && (
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || !isDetailReady}
                         onClick={() => void handleUpdateShipment('HANDED_TO_CARRIER')}
-                        className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         <Truck className="w-4 h-4" />
@@ -994,9 +1084,9 @@ export function OrdersManagementPage() {
                     {detailOrder.shipment.shippingStatus === 'HANDED_TO_CARRIER' && (
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || !isDetailReady}
                         onClick={() => void handleUpdateShipment('IN_TRANSIT')}
-                        className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         <Truck className="w-4 h-4" />
@@ -1008,18 +1098,18 @@ export function OrdersManagementPage() {
                       <>
                         <button
                           type="button"
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || !isDetailReady}
                           onClick={() => void handleUpdateShipment('DELIVERY_FAILED')}
-                          className="h-[34px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                          className="h-[34px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <XCircle className="w-4 h-4" />
                           <span>Giao thất bại</span>
                         </button>
                         <button
                           type="button"
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || !isDetailReady}
                           onClick={() => void handleUpdateShipment('DELIVERED')}
-                          className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                           <CheckCircle2 className="w-4 h-4" />
@@ -1031,9 +1121,9 @@ export function OrdersManagementPage() {
                     {detailOrder.shipment.shippingStatus === 'DELIVERY_FAILED' && (
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || !isDetailReady}
                         onClick={() => void handleUpdateShipment('IN_TRANSIT')}
-                        className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         <RefreshCw className="w-4 h-4" />

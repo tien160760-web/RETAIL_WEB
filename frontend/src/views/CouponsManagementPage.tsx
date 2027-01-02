@@ -715,7 +715,7 @@ export function CouponsManagementPage() {
                   setFormState((s) => ({ ...s, maxDiscountAmount: e.target.value }));
                   setFieldErrors((f) => ({ ...f, maxDiscountAmount: '' }));
                 }}
-                placeholder="Để trống nếu không trần"
+                placeholder="Không giới hạn"
                 className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] font-mono outline-none focus:border-[#18181B]"
               />
               <FieldError message={fieldErrors.maxDiscountAmount} />

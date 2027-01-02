@@ -569,23 +569,23 @@ export function BranchesManagementPage() {
                             <button
                               type="button"
                               onClick={() => void openDetailModal(branch)}
-                              className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                              className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
                               <span>Chi tiết</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => openEditModal(branch)}
-                              className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                              className="h-[30px] px-2.5 rounded-[7px] btn-glass text-[12px] font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <Edit3 className="w-3.5 h-3.5 shrink-0" />
                               <span>Sửa</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setToggleTarget(branch)}
-                              className={`h-[30px] px-2.5 rounded-[7px] border text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                              className={`h-[30px] px-2.5 rounded-[7px] border text-[12px] font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                                 branch.isActive
                                   ? 'border-[#FECACA] bg-white hover:bg-[#FEF2F2] text-[#DC2626]'
                                   : 'border-[#BBF7D0] bg-white hover:bg-[#F0FDF4] text-[#15803D]'

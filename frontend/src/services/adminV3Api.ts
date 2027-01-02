@@ -169,6 +169,49 @@ export async function listStockTransfers(params: {
   };
 }
 
+export async function listAllStockTransfers(params: {
+  branchId?: number | null;
+  status?: string;
+  q?: string;
+} = {}): Promise<ServiceResult<StockTransferItem[]>> {
+  const first = await listStockTransfers({
+    branchId: params.branchId,
+    status: params.status,
+    q: params.q,
+    page: 1,
+    pageSize: 100,
+  });
+  if (!first.ok) return first;
+
+  const seen = new Set<number>();
+  const merged: StockTransferItem[] = [];
+  const appendUnique = (items: StockTransferItem[]) => {
+    for (const item of items) {
+      if (!seen.has(item.transferId)) {
+        seen.add(item.transferId);
+        merged.push(item);
+      }
+    }
+  };
+
+  appendUnique(first.data.items);
+  const effectiveSize = Math.max(1, first.data.pageSize || 100);
+  const totalPages = Math.max(1, Math.ceil(first.data.total / effectiveSize));
+  for (let p = 2; p <= totalPages; p += 1) {
+    const next = await listStockTransfers({
+      branchId: params.branchId,
+      status: params.status,
+      q: params.q,
+      page: p,
+      pageSize: effectiveSize,
+    });
+    if (!next.ok) return next;
+    appendUnique(next.data.items);
+    if (next.data.items.length === 0) break;
+  }
+  return { ok: true, data: merged };
+}
+
 export async function getStockTransferById(
   transferId: number
 ): Promise<ServiceResult<StockTransferItem>> {
