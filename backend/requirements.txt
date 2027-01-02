@@ -9,4 +9,4 @@ pydantic[email]==2.13.4
 PyJWT==2.15.1
 bcrypt==5.1.0
 python-multipart==0.0.32
-Pillow==13.0.0
+Pillow==13.1.0

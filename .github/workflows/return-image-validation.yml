@@ -2,7 +2,7 @@ name: Return image security validation
 
 on:
   push:
-    branches: [fix/pentest-return-images-v3, candidate/retail-v3-ready]
+    branches: [fix/pentest-return-images-v3, candidate/retail-v3-ready, fix/pillow-13-1-v3]
   workflow_dispatch:
 
 permissions:
