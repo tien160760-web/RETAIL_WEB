@@ -182,7 +182,7 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
               </>
             )}
           </div>
-          <div className="customer-footer-copy">© {new Date().getFullYear()} RETAIL.WEB · All rights reserved.</div>
+          <div className="customer-footer-copy">© <span suppressHydrationWarning>{new Date().getFullYear()}</span> RETAIL.WEB · All rights reserved.</div>
         </div>
       </footer>
     </div>
