@@ -4,6 +4,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.endpoints import inventory, procurement_branches, purchase_orders, receipts, suppliers
+from app.api.v1.endpoints import reports
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
 from app.api.v1.endpoints.staff import router as staff_router
@@ -86,6 +87,7 @@ app.include_router(
 
 app.include_router(catalog.router, prefix="/api/v1")
 app.include_router(catalog.admin_router, prefix="/api/v1")
+app.include_router(reports.router, prefix="/api/v1")
 
 for router in (
     stock_operations.router,
