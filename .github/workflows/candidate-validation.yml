@@ -2,7 +2,7 @@ name: V3 candidate validation (isolated)
 
 on:
   push:
-    branches: ['candidate/retail-v3-clean']
+    branches: ['candidate/retail-v3-clean', 'fix/catalog-open-prices-only']
   workflow_dispatch:
 
 permissions:
@@ -59,22 +59,28 @@ jobs:
         run: |
           python -m alembic upgrade head
           python -m alembic upgrade head
-          python -m scripts.import_real_catalog
-          python -m scripts.import_real_catalog --apply --origin http://127.0.0.1:3000
-          python -m scripts.import_real_catalog --apply --origin http://127.0.0.1:3000
+          python -m scripts.import_open_prices_catalog
+          python -m scripts.import_open_prices_catalog --apply
+          python -m scripts.import_open_prices_catalog --apply
           python - <<'PY'
           from sqlalchemy import create_engine, text
           from app.core.config import settings
-          from scripts.import_real_catalog import load_catalog
-          manifest = load_catalog()
+          from scripts.import_open_prices_catalog import load_catalog
+          from scripts.import_real_catalog import load_catalog as load_archived
+          meta, rows = load_catalog()
+          archived = load_archived()
           with create_engine(settings.DATABASE_URL).connect() as conn:
-              assert conn.scalar(text('select count(*) from products')) == len(manifest)
-              assert conn.scalar(text('select count(*) from product_images')) == sum(len(p['images']) for p in manifest)
-              assert conn.scalar(text('select count(*) from product_variants')) == len(manifest)
-              for table in ['users','orders','inventory_levels','stock_movements']:
+              assert len(rows) == 2000 and meta["images"] == 6000
+              assert conn.scalar(text('select count(*) from products')) == 2000
+              assert conn.scalar(text('select count(*) from product_variants')) == 2000
+              assert conn.scalar(text('select count(*) from product_images')) == 6000
+              assert set(conn.scalars(text('select slug from products'))) == {'off-' + r['code'] for r in rows}
+              assert set(conn.scalars(text('select slug from products'))).isdisjoint({r['slug'] for r in archived})
+              assert set(conn.scalars(text('select sku from product_variants'))) == {'OFF-' + r['code'] for r in rows}
+              for table in ['users','orders','inventory_levels','stock_movements','suppliers']:
                   assert conn.scalar(text('select count(*) from '+table)) == 0, table
               assert not conn.execute(text('''WITH ledger AS (SELECT branch_id,variant_id,sum(qty_change) balance FROM stock_movements GROUP BY 1,2) SELECT 1 FROM inventory_levels FULL JOIN ledger USING(branch_id,variant_id) WHERE coalesce(on_hand_qty,0)<>coalesce(balance,0)''')).first()
-          print('Real catalog metadata and images verified: import twice, no fabricated stock/orders/users; Q7 zero.')
+          print('Open Prices only: 2000 products, 2000 SKUs, 6000 URLs; import rerun idempotent, archived electronic products excluded, no fabricated business records; Q7 zero.')
           PY
       - name: Bootstrap temporary administrator on clean CI database
         run: |
@@ -120,27 +126,6 @@ jobs:
           curl -fsS "$BASE_URL/health" >/dev/null
           cd frontend
           export CHROME_PATH="$(node -p "require('playwright-core').chromium.executablePath()")"
-          node --test tests-live/real-catalog.test.cjs
-          (cd ../backend && python -m scripts.import_open_prices_catalog &&
-            python -m scripts.import_open_prices_catalog --apply &&
-            python -m scripts.import_open_prices_catalog --apply)
-          (cd ../backend && python - <<'PYTHON'
-          from sqlalchemy import create_engine, text
-          from app.core.config import settings
-          from scripts.import_open_prices_catalog import load_catalog
-          from scripts.import_real_catalog import load_catalog as load_small
-          meta, rows = load_catalog()
-          small = load_small()
-          with create_engine(settings.DATABASE_URL).connect() as conn:
-              assert conn.scalar(text("select count(*) from products")) == len(rows) + len(small)
-              assert conn.scalar(text("select count(*) from product_variants")) == len(rows) + len(small)
-              assert conn.scalar(text("select count(*) from product_images")) == meta["images"] + sum(len(p["images"]) for p in small)
-              assert conn.scalar(text("select count(*) from users")) == 1 # earlier temporary CI admin
-              for t in ("orders","inventory_levels","stock_movements","suppliers"):
-                  assert conn.scalar(text("select count(*) from " + t)) == 0, t
-          print("Large real catalog verified: 2000 imported, rerun idempotent, 6000 source-linked photos, no fake business records.")
-          PYTHON
-          )
           node --test tests-live/open-prices-catalog.test.cjs
       - name: Large-data benchmark in separate disposable database
         env:
