@@ -64,6 +64,8 @@ export function ReturnsManagementPage() {
   } | null>(null);
 
   const [detailReturn, setDetailReturn] = useState<StaffReturnItem | null>(null);
+  const [loadedDetailId, setLoadedDetailId] = useState<number | null>(null);
+  const [detailLoadError, setDetailLoadError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
@@ -116,10 +118,17 @@ export function ReturnsManagementPage() {
     setReceiveInputs(map);
   };
 
+  const isDetailReady =
+    !isLoadingDetail &&
+    detailReturn !== null &&
+    loadedDetailId === detailReturn.returnId;
+
   const closeDetailModal = () => {
     if (isSubmitting) return;
     detailRequestRef.current += 1;
     setIsLoadingDetail(false);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailReturn(null);
     setRejectOpen(false);
     setRejectReason('');
@@ -128,6 +137,8 @@ export function ReturnsManagementPage() {
 
   const openDetailModal = async (item: StaffReturnItem) => {
     const request = ++detailRequestRef.current;
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailReturn(item);
     setRejectOpen(false);
     setRejectReason('');
@@ -140,31 +151,38 @@ export function ReturnsManagementPage() {
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailReturn(res.data);
+      setLoadedDetailId(res.data.returnId);
+      setDetailLoadError(null);
       initReceiveInputs(res.data);
     } else {
-      setActionError(res.error.message);
+      setLoadedDetailId(null);
+      setDetailLoadError(res.error.message);
     }
   };
 
-  const reloadDetail = async (returnId: number) => {
+  const reloadDetail = async (returnId: number, refreshQueue = true) => {
     const request = ++detailRequestRef.current;
     setIsLoadingDetail(true);
-    const [detailRes] = await Promise.all([
-      getStaffReturnDetail(returnId),
-      fetchQueue(),
-    ]);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
+    const detailRes = refreshQueue
+      ? (await Promise.all([getStaffReturnDetail(returnId), fetchQueue()]))[0]
+      : await getStaffReturnDetail(returnId);
     if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (detailRes.ok) {
       setDetailReturn(detailRes.data);
+      setLoadedDetailId(detailRes.data.returnId);
+      setDetailLoadError(null);
       initReceiveInputs(detailRes.data);
     } else {
-      setActionError(detailRes.error.message);
+      setLoadedDetailId(null);
+      setDetailLoadError(detailRes.error.message);
     }
   };
 
   const handleReview = async (decision: 'APPROVED' | 'REJECTED') => {
-    if (!detailReturn || isSubmitting || isLoadingDetail) return;
+    if (!detailReturn || isSubmitting || !isDetailReady) return;
     if (decision === 'REJECTED' && !rejectReason.trim()) {
       setActionError('Vui lòng nhập lý do từ chối yêu cầu trả hàng.');
       return;
@@ -215,7 +233,7 @@ export function ReturnsManagementPage() {
 
   const handleReceiveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailReturn || isSubmitting || isLoadingDetail) return;
+    if (!detailReturn || isSubmitting || !isDetailReady) return;
     setActionError(null);
 
     const payloadItems: Array<{
@@ -296,7 +314,7 @@ export function ReturnsManagementPage() {
   };
 
   const handleRefundReturn = async () => {
-    if (!detailReturn || isSubmitting || isLoadingDetail) return;
+    if (!detailReturn || isSubmitting || !isDetailReady) return;
     const targetReturnId = detailReturn.returnId;
     const targetReturnNumber = detailReturn.returnNumber;
     const actionRequest = ++detailRequestRef.current;
@@ -749,8 +767,9 @@ export function ReturnsManagementPage() {
                 <>
                   <button
                     type="button"
-                    disabled={isSubmitting || isLoadingDetail}
+                    disabled={isSubmitting || !isDetailReady}
                     onClick={() => {
+                      if (!isDetailReady) return;
                       setRejectOpen(true);
                       setActionError(null);
                     }}
@@ -761,7 +780,7 @@ export function ReturnsManagementPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={isSubmitting || isLoadingDetail}
+                    disabled={isSubmitting || !isDetailReady}
                     onClick={() => void handleReview('APPROVED')}
                     className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -792,6 +811,31 @@ export function ReturnsManagementPage() {
               <div className="flex items-center gap-2 text-[12.5px] text-[#71717A]">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Đang tải chi tiết và ảnh minh chứng...</span>
+              </div>
+            )}
+
+            {detailLoadError && (
+              <ToastBanner
+                tone="error"
+                message={detailLoadError}
+                onDismiss={() => setDetailLoadError(null)}
+              />
+            )}
+
+            {!isLoadingDetail && !isDetailReady && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[8px] bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E]">
+                <span>
+                  Chưa tải được chi tiết mới nhất của phiếu trả hàng. Các thao tác đang tạm khóa cho đến khi tải lại thành công.
+                </span>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void reloadDetail(detailReturn.returnId, false)}
+                  className="h-[30px] px-3 rounded-[7px] border border-[#F59E0B] bg-white hover:bg-[#FEF3C7] text-[#92400E] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Tải lại chi tiết</span>
+                </button>
               </div>
             )}
 
@@ -909,7 +953,7 @@ export function ReturnsManagementPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={isSubmitting || isLoadingDetail}
+                    disabled={isSubmitting || !isDetailReady}
                     onClick={() => void handleReview('REJECTED')}
                     className="h-[32px] px-3.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -1023,7 +1067,7 @@ export function ReturnsManagementPage() {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={isSubmitting || isLoadingDetail}
+                    disabled={isSubmitting || !isDetailReady}
                     className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1142,7 +1186,7 @@ export function ReturnsManagementPage() {
                     </label>
                     <button
                       type="button"
-                      disabled={isSubmitting || isLoadingDetail}
+                      disabled={isSubmitting || !isDetailReady}
                       onClick={() => void handleRefundReturn()}
                       className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >

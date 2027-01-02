@@ -110,6 +110,8 @@ export function StockTransfersPage() {
   const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
 
   const [detailTransfer, setDetailTransfer] = useState<StockTransferItem | null>(null);
+  const [loadedDetailId, setLoadedDetailId] = useState<number | null>(null);
+  const [detailLoadError, setDetailLoadError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [actionMode, setActionMode] = useState<'receive' | 'return' | null>(null);
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<number, string>>({});
@@ -523,10 +525,17 @@ export function StockTransfersPage() {
     void fetchTransfers();
   };
 
+  const isDetailReady =
+    !isLoadingDetail &&
+    detailTransfer !== null &&
+    loadedDetailId === detailTransfer.transferId;
+
   const closeDetailModal = () => {
     if (isSubmittingAction) return;
     detailRequestRef.current += 1;
     setIsLoadingDetail(false);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailTransfer(null);
     setActionMode(null);
     setActionError(null);
@@ -535,6 +544,8 @@ export function StockTransfersPage() {
 
   const openDetailModal = async (transfer: StockTransferItem) => {
     const request = ++detailRequestRef.current;
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailTransfer(transfer);
     setActionMode(null);
     setActionError(null);
@@ -544,27 +555,36 @@ export function StockTransfersPage() {
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailTransfer(res.data);
+      setLoadedDetailId(res.data.transferId);
+      setDetailLoadError(null);
     } else {
-      setToast({ tone: 'error', message: res.error.message });
+      setLoadedDetailId(null);
+      setDetailLoadError(res.error.message);
     }
   };
 
-  const refreshDetailAndList = async (transferId: number) => {
+  const refreshDetailAndList = async (transferId: number, refreshList = true) => {
     const request = ++detailRequestRef.current;
     setIsLoadingDetail(true);
-    const [detailRes] = await Promise.all([
-      getStockTransferById(transferId),
-      fetchTransfers(),
-    ]);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
+    const detailRes = refreshList
+      ? (await Promise.all([getStockTransferById(transferId), fetchTransfers()]))[0]
+      : await getStockTransferById(transferId);
     if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (detailRes.ok) {
       setDetailTransfer(detailRes.data);
+      setLoadedDetailId(detailRes.data.transferId);
+      setDetailLoadError(null);
+    } else {
+      setLoadedDetailId(null);
+      setDetailLoadError(detailRes.error.message);
     }
   };
 
   const handleConfirmApprove = async () => {
-    if (!confirmApprove || isSubmittingAction || isLoadingDetail) return;
+    if (!confirmApprove || isSubmittingAction || !isDetailReady) return;
     const targetTransfer = confirmApprove.transfer;
     const targetAction = confirmApprove.action;
     const actionRequest = ++detailRequestRef.current;
@@ -589,6 +609,8 @@ export function StockTransfersPage() {
 
     if (actionRequest === detailRequestRef.current) {
       setDetailTransfer(res.data);
+      setLoadedDetailId(res.data.transferId);
+      setDetailLoadError(null);
     }
     setConfirmApprove(null);
     setToast({
@@ -602,7 +624,7 @@ export function StockTransfersPage() {
   };
 
   const startReceiveAction = (mode: 'receive' | 'return', transfer: StockTransferItem) => {
-    if (isLoadingDetail || isSubmittingAction) return;
+    if (!isDetailReady || isSubmittingAction) return;
     const init: Record<number, string> = {};
     transfer.items.forEach((it) => {
       init[it.variantId] = String(it.shippedQty);
@@ -615,7 +637,7 @@ export function StockTransfersPage() {
 
   const handleSubmitReceive = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailTransfer || !actionMode || isSubmittingAction || isLoadingDetail) return;
+    if (!detailTransfer || !actionMode || isSubmittingAction || !isDetailReady) return;
     setActionError(null);
 
     const payloadItems: Array<{ variant_id: number; received_qty: number }> = [];
@@ -668,6 +690,8 @@ export function StockTransfersPage() {
 
     if (actionRequest === detailRequestRef.current) {
       setDetailTransfer(res.data);
+      setLoadedDetailId(res.data.transferId);
+      setDetailLoadError(null);
       setActionMode(null);
     }
     setToast({
@@ -1261,10 +1285,11 @@ export function StockTransfersPage() {
                 <>
                   <button
                     type="button"
-                    disabled={isSubmittingAction || isLoadingDetail}
-                    onClick={() =>
-                      setConfirmApprove({ transfer: detailTransfer, action: 'cancel' })
-                    }
+                    disabled={isSubmittingAction || !isDetailReady}
+                    onClick={() => {
+                      if (!isDetailReady) return;
+                      setConfirmApprove({ transfer: detailTransfer, action: 'cancel' });
+                    }}
                     className="h-[36px] px-3.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <XCircle className="w-4 h-4" />
@@ -1272,10 +1297,11 @@ export function StockTransfersPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={isSubmittingAction || isLoadingDetail}
-                    onClick={() =>
-                      setConfirmApprove({ transfer: detailTransfer, action: 'ship' })
-                    }
+                    disabled={isSubmittingAction || !isDetailReady}
+                    onClick={() => {
+                      if (!isDetailReady) return;
+                      setConfirmApprove({ transfer: detailTransfer, action: 'ship' });
+                    }}
                     className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-4 h-4" />
@@ -1287,7 +1313,7 @@ export function StockTransfersPage() {
               {!actionMode && canReturnToSource(detailTransfer) && (
                 <button
                   type="button"
-                  disabled={isSubmittingAction || isLoadingDetail}
+                  disabled={isSubmittingAction || !isDetailReady}
                   onClick={() => startReceiveAction('return', detailTransfer)}
                   className="h-[36px] px-3.5 rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#B45309] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -1299,7 +1325,7 @@ export function StockTransfersPage() {
               {!actionMode && canReceiveTarget(detailTransfer) && (
                 <button
                   type="button"
-                  disabled={isSubmittingAction || isLoadingDetail}
+                  disabled={isSubmittingAction || !isDetailReady}
                   onClick={() => startReceiveAction('receive', detailTransfer)}
                   className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -1326,6 +1352,31 @@ export function StockTransfersPage() {
               <div className="flex items-center gap-2 text-[12.5px] text-[#71717A]">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Đang đồng bộ chi tiết phiếu...</span>
+              </div>
+            )}
+
+            {detailLoadError && (
+              <ToastBanner
+                tone="error"
+                message={detailLoadError}
+                onDismiss={() => setDetailLoadError(null)}
+              />
+            )}
+
+            {!isLoadingDetail && !isDetailReady && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[8px] bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E]">
+                <span>
+                  Chưa tải được chi tiết mới nhất của phiếu điều chuyển. Các thao tác duyệt/nhận hàng đang tạm khóa cho đến khi tải lại thành công.
+                </span>
+                <button
+                  type="button"
+                  disabled={isSubmittingAction}
+                  onClick={() => void refreshDetailAndList(detailTransfer.transferId, false)}
+                  className="h-[30px] px-3 rounded-[7px] border border-[#F59E0B] bg-white hover:bg-[#FEF3C7] text-[#92400E] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Tải lại chi tiết</span>
+                </button>
               </div>
             )}
 
@@ -1492,8 +1543,8 @@ export function StockTransfersPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmittingAction}
-                    className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    disabled={isSubmittingAction || !isDetailReady}
+                    className="h-[34px] px-4 rounded-[8px] btn-blue-glow text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmittingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>

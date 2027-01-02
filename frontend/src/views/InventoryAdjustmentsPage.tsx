@@ -93,6 +93,8 @@ export function InventoryAdjustmentsPage() {
   const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
 
   const [detailAdj, setDetailAdj] = useState<StockAdjustmentItem | null>(null);
+  const [loadedDetailId, setLoadedDetailId] = useState<number | null>(null);
+  const [detailLoadError, setDetailLoadError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [conflictHint, setConflictHint] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -285,10 +287,17 @@ export function InventoryAdjustmentsPage() {
     void fetchAdjustments();
   };
 
+  const isDetailReady =
+    !isLoadingDetail &&
+    detailAdj !== null &&
+    loadedDetailId === detailAdj.adjustmentId;
+
   const closeDetailModal = () => {
     if (isSubmittingDecision) return;
     detailRequestRef.current += 1;
     setIsLoadingDetail(false);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailAdj(null);
     setConflictHint(null);
     setRejectOpen(false);
@@ -299,6 +308,8 @@ export function InventoryAdjustmentsPage() {
 
   const openDetailModal = async (adj: StockAdjustmentItem) => {
     const request = ++detailRequestRef.current;
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
     setDetailAdj(adj);
     setConflictHint(null);
     setRejectOpen(false);
@@ -310,27 +321,36 @@ export function InventoryAdjustmentsPage() {
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailAdj(res.data);
+      setLoadedDetailId(res.data.adjustmentId);
+      setDetailLoadError(null);
     } else {
-      setToast({ tone: 'error', message: res.error.message });
+      setLoadedDetailId(null);
+      setDetailLoadError(res.error.message);
     }
   };
 
-  const refreshDetailAndList = async (adjustmentId: number) => {
+  const refreshDetailAndList = async (adjustmentId: number, refreshList = true) => {
     const request = ++detailRequestRef.current;
     setIsLoadingDetail(true);
-    const [detailRes] = await Promise.all([
-      getInventoryAdjustmentById(adjustmentId),
-      fetchAdjustments(),
-    ]);
+    setLoadedDetailId(null);
+    setDetailLoadError(null);
+    const detailRes = refreshList
+      ? (await Promise.all([getInventoryAdjustmentById(adjustmentId), fetchAdjustments()]))[0]
+      : await getInventoryAdjustmentById(adjustmentId);
     if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (detailRes.ok) {
       setDetailAdj(detailRes.data);
+      setLoadedDetailId(detailRes.data.adjustmentId);
+      setDetailLoadError(null);
+    } else {
+      setLoadedDetailId(null);
+      setDetailLoadError(detailRes.error.message);
     }
   };
 
   const handleApprove = async () => {
-    if (!detailAdj || isSubmittingDecision || isLoadingDetail) return;
+    if (!detailAdj || isSubmittingDecision || !isDetailReady) return;
     const targetAdjId = detailAdj.adjustmentId;
     const actionRequest = ++detailRequestRef.current;
     setIsSubmittingDecision(true);
@@ -356,6 +376,8 @@ export function InventoryAdjustmentsPage() {
 
     if (actionRequest === detailRequestRef.current) {
       setDetailAdj(res.data);
+      setLoadedDetailId(res.data.adjustmentId);
+      setDetailLoadError(null);
       setConflictHint(null);
     }
     setToast({
@@ -367,7 +389,7 @@ export function InventoryAdjustmentsPage() {
 
   const handleReject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailAdj || isSubmittingDecision || isLoadingDetail) return;
+    if (!detailAdj || isSubmittingDecision || !isDetailReady) return;
     if (!rejectReason.trim()) {
       setRejectError('Vui lòng nhập lý do từ chối phiếu kiểm kê.');
       return;
@@ -394,6 +416,8 @@ export function InventoryAdjustmentsPage() {
 
     if (actionRequest === detailRequestRef.current) {
       setDetailAdj(res.data);
+      setLoadedDetailId(res.data.adjustmentId);
+      setDetailLoadError(null);
       setRejectOpen(false);
       setConflictHint(null);
     }
@@ -905,8 +929,9 @@ export function InventoryAdjustmentsPage() {
                 <>
                   <button
                     type="button"
-                    disabled={isSubmittingDecision || isLoadingDetail}
+                    disabled={isSubmittingDecision || !isDetailReady}
                     onClick={() => {
+                      if (!isDetailReady) return;
                       setRejectOpen(true);
                       setRejectError(null);
                     }}
@@ -917,8 +942,11 @@ export function InventoryAdjustmentsPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={isSubmittingDecision || isLoadingDetail}
-                    onClick={() => setApproveConfirmOpen(true)}
+                    disabled={isSubmittingDecision || !isDetailReady}
+                    onClick={() => {
+                      if (!isDetailReady) return;
+                      setApproveConfirmOpen(true);
+                    }}
                     className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-4 h-4" />
@@ -944,6 +972,31 @@ export function InventoryAdjustmentsPage() {
               <div className="flex items-center gap-2 text-[12.5px] text-[#71717A]">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Đang tải chi tiết phiếu...</span>
+              </div>
+            )}
+
+            {detailLoadError && (
+              <ToastBanner
+                tone="error"
+                message={detailLoadError}
+                onDismiss={() => setDetailLoadError(null)}
+              />
+            )}
+
+            {!isLoadingDetail && !isDetailReady && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[8px] bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E]">
+                <span>
+                  Chưa tải được chi tiết mới nhất của phiếu kiểm kê. Các thao tác phê duyệt đang tạm khóa cho đến khi tải lại thành công.
+                </span>
+                <button
+                  type="button"
+                  disabled={isSubmittingDecision}
+                  onClick={() => void refreshDetailAndList(detailAdj.adjustmentId, false)}
+                  className="h-[30px] px-3 rounded-[7px] border border-[#F59E0B] bg-white hover:bg-[#FEF3C7] text-[#92400E] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Tải lại chi tiết</span>
+                </button>
               </div>
             )}
 
@@ -1057,8 +1110,8 @@ export function InventoryAdjustmentsPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmittingDecision}
-                    className="h-[32px] px-3.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    disabled={isSubmittingDecision || !isDetailReady}
+                    className="h-[32px] px-3.5 rounded-[7px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSubmittingDecision && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>Xác nhận từ chối</span>
