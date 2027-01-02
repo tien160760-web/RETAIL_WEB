@@ -1,6 +1,6 @@
 # API Backend – Retail Web
 
-Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12, Issue #37 và Issue #38.
+Tài liệu bàn giao API cho Frontend Customer và Frontend Admin theo Issue #12, #37, #38 và #58.
 
 Phạm vi tài liệu bao gồm:
 
@@ -9,6 +9,7 @@ Phạm vi tài liệu bao gồm:
 - Quản lý tài khoản nhân viên và phân quyền (UC04).
 - Xem, tìm kiếm và lựa chọn sản phẩm (UC05).
 - Quản lý danh mục, sản phẩm, biến thể và hình ảnh (UC06).
+- [Giỏ hàng, đặt hàng, thanh toán, giao hàng và hủy đơn (UC13–UC19)](orders.md).
 - Quản lý thông tin chi nhánh (UC26).
 
 Các đường dẫn trong bảng endpoint sử dụng tiền tố `/api/v1`.
@@ -3633,7 +3634,8 @@ Content-Type: application/json
 #### Quy tắc nghiệp vụ
 
 - Thay đổi trạng thái hoạt động không xóa bản ghi chi nhánh.
-- Khi chuyển từ hoạt động sang ngừng hoạt động, nếu còn đơn nhập `DRAFT`, `PENDING_RECEIPT` hoặc `PARTIALLY_RECEIVED`, API trả `409 BRANCH_HAS_OPEN_PURCHASE_ORDERS` và không lưu bất kỳ trường nào của PATCH. Đơn `CANCELLED` và `COMPLETED` không chặn.
+- Khi chuyển từ hoạt động sang ngừng hoạt động, nếu còn đơn bán chưa `CANCELLED` hoặc `COMPLETED`, API trả `409 BRANCH_HAS_OPEN_SALES_ORDERS`. Xử lý xong các đơn bán của chi nhánh rồi thử lại. Toàn bộ PATCH được hoàn tác khi có lỗi.
+- Nếu còn đơn nhập `DRAFT`, `PENDING_RECEIPT` hoặc `PARTIALLY_RECEIVED`, API trả `409 BRANCH_HAS_OPEN_PURCHASE_ORDERS` và không lưu bất kỳ trường nào của PATCH. Đơn `CANCELLED` và `COMPLETED` không chặn.
 - Nếu còn phiếu trả hàng `REQUESTED`/`APPROVED`, phiếu nhận hàng có tiền phải hoàn nhưng chưa hoàn thành, hoặc đơn hủy đã thu tiền đang chờ hoàn, API trả `409 BRANCH_HAS_UNSETTLED_RETURNS`. Hoàn tất nghiệp vụ trước khi ngừng hoạt động chi nhánh.
 - Hủy đơn chưa nhận theo quy tắc UC08 hoặc nhận đủ các dòng còn lại trước khi tắt. Nếu dữ liệu cũ có đơn mở ở chi nhánh đã tắt, Admin cần kích hoạt lại chi nhánh để tiếp tục xử lý.
 - Kho nguồn còn phiếu điều chuyển `PENDING` bị chặn với `409 BRANCH_HAS_PENDING_TRANSFERS`; cả nguồn và đích còn phiếu `IN_TRANSIT` bị chặn với `409 BRANCH_HAS_IN_TRANSIT_TRANSFERS`. Phiếu kiểm kê `PENDING_APPROVAL` chặn chi nhánh tương ứng với `409 BRANCH_HAS_PENDING_ADJUSTMENTS`. Xử lý các phiếu trước khi tắt; kho đích có phiếu chưa xuất vẫn có thể tắt và kho nguồn hủy phiếu theo UC11.
