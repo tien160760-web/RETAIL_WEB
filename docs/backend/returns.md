@@ -19,6 +19,12 @@ Dùng Bearer token và JSON dưới `/api/v1`. Cài lại requirements.txt để
 6. POST `/staff/returns/1/refund` gửi `{"simulate_failure":true}` để thử FAILED, gửi lại `{}` để hoàn mô phỏng trên cùng bản ghi. Đơn 3 sản phẩm giá 10 giảm tổng 1, nhận 2 trả kết quả rút gọn `{"return_id":1,"status":"COMPLETED","amount":"19.33"}`. Không gọi cổng thanh toán. Gửi lại sau thành công trả kết quả cũ.
 7. Với cancellations dùng POST `/staff/returns/1/refund?cancelled=true` và `{}`, 1 là order_id. Cả hai giao diện xem cancellations[].refund, null nếu chưa có bản ghi. Không tạo phiếu hay biến động kho.
 
+## Ngừng hoạt động chi nhánh
+
+- PATCH `/branches/{id}` chuyển `is_active` từ true sang false trả 409 `BRANCH_HAS_UNSETTLED_RETURNS` nếu còn phiếu REQUESTED/APPROVED, phiếu COMPLETED có tiền phải hoàn nhưng chưa có refund COMPLETED (gồm FAILED/PENDING), hoặc đơn hủy đã thu tiền đang chờ hoàn. Toàn bộ PATCH được rollback.
+- Phiếu REJECTED, phiếu đã hoàn thành và hoàn đủ tiền, phiếu hoàn giá trị 0, đơn hủy chưa thu tiền hoặc đã hoàn tiền không chặn. Chi nhánh khác không bị ảnh hưởng.
+- Kiểm tra dưới khóa chi nhánh; không khóa lại đơn/phiếu để tránh đảo thứ tự khóa với giao dịch trả hàng. Trường hợp dữ liệu cũ đã có chi nhánh ngừng hoạt động vẫn chặn thao tác nhân viên.
+
 ## Kiểm thử
 
 Từ backend, cấu hình DATABASE_URL và RETAIL_TEST_DATABASE_URL trỏ PostgreSQL thử nghiệm riêng, đặt SECRET_KEY thử nghiệm. Cài requirements-test.txt và chạy `python -m pytest -q tests/test_returns.py tests/test_checkout.py tests/test_stock_locking.py`. StockFixture tạo schema riêng bằng Alembic. Xem 7 thao tác trong /openapi.json của app.main:app.

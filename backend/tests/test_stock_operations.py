@@ -1,7 +1,7 @@
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 
 import jwt
 from fastapi.testclient import TestClient
@@ -211,8 +211,80 @@ class StockOperations(StockFixture, unittest.TestCase):
         self.assertFalse(self.rows("SELECT movement_id FROM stock_movements"))
         self.call(5, path + "/approve", method="PATCH")
         self.stock(5, 2)
-        self.call(3, "branches/2", dict(is_active=False), method="PATCH")
+        # Once shipped, both branches must remain available until receipt or return.
+        for branch_id in (2, 1):
+            branch_path = f"branches/{branch_id}"
+            before = self.call(3, branch_path)
+            error = self.call(3, branch_path, patch, 409, "PATCH")
+            self.assertEqual(error["error"]["code"], "BRANCH_HAS_IN_TRANSIT_TRANSFERS")
+            self.assertEqual(self.call(3, branch_path), before)
+        self.assertEqual(self.call(2, path)["status"], "IN_TRANSIT")
         self.call(1, path + "/receive", dict(items=[dict(variant_id=1, received_qty=5)]),
                   method="PATCH")
         self.assertEqual(self.rows("SELECT on_hand_qty,reserved_qty FROM inventory_levels "
                                    "ORDER BY branch_id"), [(5, 0), (5, 2)])
+        for branch_id in (2, 1):
+            result = self.call(3, f"branches/{branch_id}", dict(is_active=False), method="PATCH")
+            self.assertFalse(result["is_active"])
+
+    def test_pending_target_deactivation_allows_cancellation(self):
+        path = self.transfer()
+        self.assertFalse(self.call(3, "branches/1", dict(is_active=False), method="PATCH")["is_active"])
+        self.call(5, path + "/approve", dict(action="cancel"), method="PATCH")
+        self.stock(10, 2)
+        self.assertEqual(self.rows("SELECT status FROM stock_transfers"), [("CANCELLED",)])
+        self.assertFalse(self.call(3, "branches/2", dict(is_active=False), method="PATCH")["is_active"])
+
+    def test_pending_adjustment_blocks_deactivation_until_decision(self):
+        patch = dict(is_active=False, branch_name="Changed")
+        before = self.call(3, "branches/2")
+        for decision in ("APPROVED", "REJECTED"):
+            path = self.count(10)
+            error = self.call(3, "branches/2", patch, 409, "PATCH")
+            self.assertEqual(error["error"]["code"], "BRANCH_HAS_PENDING_ADJUSTMENTS")
+            self.assertEqual(self.call(3, "branches/2"), before)
+            self.assertEqual(self.call(5, path)["status"], "PENDING_APPROVAL")
+            self.stock(10, 2)
+            self.call(5, path + "/approve", dict(decision=decision, reason="Kiểm kê xong"),
+                      method="PATCH")
+            self.assertEqual(self.call(5, path)["status"], decision)
+        self.assertEqual(self.rows("SELECT count(*) FROM stock_movements"), [(0,)])
+        self.assertFalse(self.call(3, "branches/2", dict(is_active=False), method="PATCH")["is_active"])
+
+
+    def test_dispatch_commits_before_waiting_deactivation(self):
+        path = self.transfer()
+        dispatched, release = Event(), Event()
+        blocker = []
+
+        def wait_before_commit(conn, cursor, statement, parameters, context, executemany):
+            if statement.startswith("UPDATE stock_transfers SET"):
+                blocker.append(cursor.connection.info.backend_pid)
+                dispatched.set()
+                if not release.wait(10):
+                    raise RuntimeError("Timed out waiting to release dispatch")
+
+        event.listen(self.engine, "after_cursor_execute", wait_before_commit)
+        self.addCleanup(event.remove, self.engine, "after_cursor_execute", wait_before_commit)
+        with ThreadPoolExecutor(2) as pool:
+            dispatch = pool.submit(self.call, 5, path + "/approve", None, 200, "PATCH")
+            try:
+                self.assertTrue(dispatched.wait(5), "Dispatch did not reach the update")
+                disable = pool.submit(self.call, 3, "branches/1", dict(is_active=False), 409, "PATCH")
+                with self.engine.connect() as conn:
+                    deadline = time.monotonic() + 5
+                    while not conn.exec_driver_sql(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                        "WHERE NOT granted AND %s = ANY(pg_blocking_pids(pid)))", (blocker[0],)
+                    ).scalar_one():
+                        if disable.done() or time.monotonic() >= deadline:
+                            self.fail("Deactivation did not wait for the dispatch branch lock")
+                        time.sleep(0.02)
+            finally:
+                release.set()
+            dispatch.result(timeout=10)
+            result = disable.result(timeout=10)
+        self.assertEqual(result["error"]["code"], "BRANCH_HAS_IN_TRANSIT_TRANSFERS")
+        self.assertTrue(self.call(3, "branches/1")["is_active"])
+        self.assertEqual(self.call(2, path)["status"], "IN_TRANSIT")
+        self.stock(5, 2)

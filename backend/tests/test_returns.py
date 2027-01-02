@@ -23,7 +23,7 @@ class Returns(StockFixture, TestCase):
         with self.engine.begin() as c:
             c.exec_driver_sql("""
             TRUNCATE orders RESTART IDENTITY CASCADE;
-            UPDATE branches SET is_active=true WHERE branch_id=2;
+            UPDATE branches SET is_active=true;
             UPDATE user_branch_access SET branch_id=2 WHERE user_id=4;
             DELETE FROM user_roles WHERE user_id in (1,2,3);
             INSERT INTO roles(role_name) VALUES ('CUSTOMER') ON CONFLICT DO NOTHING;
@@ -250,7 +250,7 @@ class Returns(StockFixture, TestCase):
         self.data["items"].pop()
         assert self.call(2, "", self.data).status_code == 201
 
-    def deactivate(self):
+    def deactivate(self, branch_id=2, **fields):
         with self.engine.begin() as c:
             c.exec_driver_sql("""
                 INSERT INTO user_roles SELECT 3,role_id FROM roles WHERE role_name='ADMIN'
@@ -262,8 +262,8 @@ class Returns(StockFixture, TestCase):
             algorithm="HS256",
         )
         return self.client.patch(
-            "/api/v1/branches/2",
-            json={"is_active": False},
+            f"/api/v1/branches/{branch_id}",
+            json={"is_active": False, **fields},
             headers={"Authorization": f"Bearer {token}"},
         )
 
@@ -300,7 +300,12 @@ class Returns(StockFixture, TestCase):
 
     def test_deactivate_before_receive(self):
         self.approve()
-        result = self.while_order_locked("/1/receive", self.receive)
+        # Legacy data can predate the API guard. The staff transaction must
+        # still reject if it discovers the branch is already inactive.
+        result = self.while_order_locked(
+            "/1/receive", self.receive,
+            "UPDATE branches SET is_active=false WHERE branch_id=2",
+        )
         evidence = (
             result,
             self.rows(
@@ -324,10 +329,13 @@ class Returns(StockFixture, TestCase):
                 closing = pool.submit(self.deactivate)
                 self.wait_for_blocked(lock, receiver)
             assert receipt.result(timeout=10).status_code == 200
-            assert closing.result(timeout=10).status_code == 200
+            assert closing.result(timeout=10).status_code == 409
         assert self.rows("SELECT on_hand_qty FROM inventory_levels") == [(2,)]
         assert self.rows("SELECT qty_change FROM stock_movements") == [(1,)]
-        assert self.call(4, "/1/receive", self.receive).status_code == 403
+        assert self.rows("SELECT is_active FROM branches WHERE branch_id=2") == [(True,)]
+        assert self.call(4, "/1/receive", self.receive).status_code == 409
+        assert self.call(4, "/1/refund", {}).status_code == 200
+        assert self.deactivate().status_code == 200
 
     def test_reassign_before_review(self):
         assert self.call(2, "", self.data).status_code == 201
@@ -344,7 +352,9 @@ class Returns(StockFixture, TestCase):
     def test_deactivate_before_refund(self):
         self.approve()
         assert self.call(4, "/1/receive", self.receive).status_code == 200
-        assert self.while_order_locked("/1/refund", {}) == 403
+        assert self.while_order_locked(
+            "/1/refund", {}, "UPDATE branches SET is_active=false WHERE branch_id=2"
+        ) == 403
         assert self.rows("SELECT count(*) FROM refunds") == [(0,)]
 
     def test_deactivate_before_cancel_refund(self):
@@ -352,9 +362,71 @@ class Returns(StockFixture, TestCase):
             c.exec_driver_sql(
                 "UPDATE orders SET order_status='CANCELLED',payment_status='REFUND_PENDING'"
             )
-        assert self.while_order_locked("/1/refund?cancelled=true", {}) == 403
+        assert self.while_order_locked(
+            "/1/refund?cancelled=true", {},
+            "UPDATE branches SET is_active=false WHERE branch_id=2",
+        ) == 403
         assert self.rows("SELECT count(*) FROM refunds") == [(0,)]
         assert self.rows("SELECT payment_status FROM orders") == [("REFUND_PENDING",)]
+
+    def assert_shutdown_blocked(self):
+        response = self.deactivate(branch_name="Must not be saved")
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "BRANCH_HAS_UNSETTLED_RETURNS"
+        assert self.rows("SELECT is_active,branch_name FROM branches WHERE branch_id=2") == [
+            (True, "HCMC")
+        ]
+
+    def test_shutdown_blocked_until_return_refunded(self):
+        assert self.call(2, "", self.data).status_code == 201
+        self.assert_shutdown_blocked()  # REQUESTED
+        assert self.deactivate(branch_id=1).status_code == 200
+        assert self.call(4, "/1/review", {"status": "APPROVED"}).status_code == 200
+        self.assert_shutdown_blocked()  # APPROVED
+        assert self.call(4, "/1/receive", self.receive).status_code == 200
+        self.assert_shutdown_blocked()  # COMPLETED, refund missing
+        assert self.call(4, "/1/refund", {"simulate_failure": True}).json()["status"] == "FAILED"
+        self.assert_shutdown_blocked()
+        with self.engine.begin() as db:
+            db.exec_driver_sql("UPDATE refunds SET status='PENDING'")
+        self.assert_shutdown_blocked()
+        assert self.call(4, "/1/refund", {}).json()["status"] == "COMPLETED"
+        assert self.deactivate().status_code == 200
+        assert self.rows("SELECT status FROM refunds") == [("COMPLETED",)]
+        assert self.rows("SELECT qty_change FROM stock_movements") == [(1,)]
+
+    def test_shutdown_allowed_after_rejection(self):
+        assert self.call(2, "", self.data).status_code == 201
+        assert self.call(
+            4, "/1/review", {"status": "REJECTED", "rejection_reason": "test"}
+        ).status_code == 200
+        assert self.deactivate().status_code == 200
+
+    def test_shutdown_allowed_after_zero_value_return(self):
+        with self.engine.begin() as c:
+            c.exec_driver_sql("UPDATE orders SET discount_amount=30,shipping_fee=29,total_amount=29")
+        self.approve()
+        assert self.call(4, "/1/receive", self.receive).status_code == 200
+        assert self.rows("SELECT refund_amount FROM return_items") == [(0,)]
+        assert self.deactivate().status_code == 200
+
+    def test_shutdown_blocked_until_cancel_refunded(self):
+        with self.engine.begin() as c:
+            c.exec_driver_sql(
+                "UPDATE orders SET order_status='CANCELLED',payment_status='REFUND_PENDING'"
+            )
+        self.assert_shutdown_blocked()
+        assert self.call(4, "/1/refund?cancelled=true", {"simulate_failure": True}).json()["status"] == "FAILED"
+        self.assert_shutdown_blocked()
+        assert self.call(4, "/1/refund?cancelled=true", {}).json()["status"] == "COMPLETED"
+        assert self.deactivate().status_code == 200
+
+    def test_shutdown_allowed_unpaid_cancel(self):
+        with self.engine.begin() as c:
+            c.exec_driver_sql(
+                "UPDATE orders SET order_status='CANCELLED',payment_status='UNPAID'; DELETE FROM payments"
+            )
+        assert self.deactivate().status_code == 200
 
     def test_inactive_create(self):
         assert self.deactivate().status_code == 200

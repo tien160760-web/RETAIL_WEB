@@ -41,11 +41,11 @@ def check(db):
 
     audit = Path(__file__).resolve().parents[2] / "docs/database/uc25/reconcile.sql"
 
-    def compare_daily(period):
+    def compare_daily(period, user=2):
         params = dict(period, branch_id=1)
         expected = db.execute(text(audit.read_text(encoding="utf-8")), params).mappings().all()
-        revenue = get("revenue", **params)
-        orders = get("orders", **params)
+        revenue = get("revenue", user=user, **params)
+        orders = get("orders", user=user, **params)
         assert [(r["branch_id"], r["report_date"], r["net_revenue"], r["refunds_paid"])
                 for r in revenue] == [
             (r.branch_id, r.report_date.isoformat(), str(r.net_revenue), str(r.refunds_paid))
@@ -57,12 +57,12 @@ def check(db):
             for r in expected if r.total_orders
         ]
 
-    def compare_products():
+    def compare_products(user=2):
         query = text(audit.with_name("products.sql").read_text(encoding="utf-8"))
         for ranking in ("best", "slow"):
             params = dict(day, branch_id=1, ranking=ranking, limit=10)
             expected = db.execute(query, params).all()
-            actual = get("products", **params)
+            actual = get("products", user=user, **params)
             assert [(r["product_id"], r["units_sold"]) for r in actual] == expected
 
     for path in ("orders", "revenue", "products", "inventory"):
@@ -117,6 +117,31 @@ def check(db):
     sql("UPDATE orders SET created_at='2026-01-01 17:00+00' WHERE order_id=47")
     assert get("revenue", **day)[0]["net_revenue"] == "250.00"
     compare_daily(dict(date_from="2026-01-01", date_to="2026-01-02"))
+    # Received quantities are independent of the refund cash-flow. One
+    # completed return line now removes one sold unit in both SQL and API.
+    sql("""INSERT INTO returns(return_number,order_id,customer_user_id,return_branch_id,reason,status)
+           SELECT 'UC25-CHECK-RET',order_id,customer_user_id,branch_id,'Test','COMPLETED'
+           FROM orders WHERE order_id=10""")
+    sql("""INSERT INTO return_items(return_id,order_item_id,variant_id,requested_qty,received_qty,
+                                    restock_qty,refund_amount)
+           SELECT r.return_id,i.order_item_id,i.variant_id,1,1,0,20
+           FROM returns r JOIN order_items i USING(order_id)
+           WHERE r.return_number='UC25-CHECK-RET' ORDER BY i.order_item_id LIMIT 1""")
+    compare_products()
+    assert sum(row["units_sold"] for row in get("products", **day)) == 2
+
+    # Closing a branch must not change historical totals for ADMIN, while
+    # current-stock reporting and the manager's operational scope stay closed.
+    prior = {path: get(path, user=1, **day) for path in ("revenue", "orders", "products")}
+    sql("UPDATE branches SET is_active=false WHERE branch_id=1")
+    for path, expected in prior.items():
+        assert get(path, user=1, **day) == expected
+        assert get(path, user=1, branch_id=1, **day) == [r for r in expected if r["branch_id"] == 1]
+        get(path, status=403, **day)
+    compare_daily(day, user=1)
+    compare_products(user=1)
+    get("inventory", user=1, branch_id=1, status=403)
+    sql("UPDATE branches SET is_active=true WHERE branch_id=1")
     for invalid in (
         "UPDATE orders SET total_amount=0 WHERE order_id=10",
         "UPDATE order_items SET quantity=-1 WHERE order_id=10",

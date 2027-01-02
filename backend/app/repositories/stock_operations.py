@@ -16,6 +16,23 @@ def has_pending_outbound(db, branch_id):
     )))
 
 
+def has_in_transit_transfer(db, branch_id):
+    # The branch lock serializes this check with dispatch, receipt and return.
+    # Read without locking documents to preserve their document-first lock order.
+    return db.scalar(select(exists().where(
+        or_(StockTransfer.from_branch_id == branch_id, StockTransfer.to_branch_id == branch_id),
+        StockTransfer.status == "IN_TRANSIT",
+    )))
+
+
+def has_pending_adjustment(db, branch_id):
+    # Creation and decision hold FOR SHARE on the branch until they commit.
+    return db.scalar(select(exists().where(
+        InventoryAdjustment.branch_id == branch_id,
+        InventoryAdjustment.status == "PENDING_APPROVAL",
+    )))
+
+
 def transfer_query(db, actor, branch_id=None):
     scope = branches(db, actor, "TRANSFER_CREATE", "TRANSFER_APPROVE", "TRANSFER_RECEIVE",
                      branch_id=branch_id)
