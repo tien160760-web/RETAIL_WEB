@@ -94,6 +94,7 @@ export function ReportsPage() {
   const [productsError, setProductsError] = useState<string | null>(null);
 
   const [inventoryRows, setInventoryRows] = useState<ReportInventoryRow[]>([]);
+  const [inventoryHasMore, setInventoryHasMore] = useState(false);
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
 
@@ -188,6 +189,7 @@ export function ReportsPage() {
     if (trimmed && variantId === null) {
       setInventoryLoading(false);
       setInventoryRows([]);
+      setInventoryHasMore(false);
       setInventoryError('ID biến thể phải là số nguyên dương.');
       return;
     }
@@ -197,13 +199,17 @@ export function ReportsPage() {
     const res = await getInventoryReport({
       branchId: resolvedBranchId,
       variantId,
-      limit: STOCK_PAGE_SIZE,
+      limit: STOCK_PAGE_SIZE + 1,
       offset: stockOffset,
     });
     if (request !== inventoryRequest.current) return;
-    if (res.ok) setInventoryRows(res.data);
-    else {
+    if (res.ok) {
+      const hasMore = res.data.length > STOCK_PAGE_SIZE;
+      setInventoryRows(hasMore ? res.data.slice(0, STOCK_PAGE_SIZE) : res.data);
+      setInventoryHasMore(hasMore);
+    } else {
       setInventoryRows([]);
+      setInventoryHasMore(false);
       setInventoryError(res.error.message);
     }
     setInventoryLoading(false);
@@ -715,87 +721,93 @@ export function ReportsPage() {
         ) : inventoryRows.length === 0 ? (
           <StatePanel
             kind="empty"
-            title="Không có dòng tồn kho nào phù hợp"
-            description="Thử xóa bộ lọc biến thể hoặc kiểm tra lại chi nhánh đã chọn."
+            title={
+              stockOffset > 0
+                ? 'Trang này không còn dòng tồn kho nào'
+                : 'Không có dòng tồn kho nào phù hợp'
+            }
+            description={
+              stockOffset > 0
+                ? 'Bấm Trước để quay lại trang dữ liệu liền trước.'
+                : 'Thử xóa bộ lọc biến thể hoặc kiểm tra lại chi nhánh đã chọn.'
+            }
           />
         ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-[13px]">
-                <thead>
-                  <tr className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-[11.5px] font-semibold uppercase tracking-wider text-[#71717A]">
-                    <th className="px-4 py-2.5">Chi nhánh</th>
-                    <th className="px-4 py-2.5">SKU / Sản phẩm</th>
-                    <th className="px-4 py-2.5 text-right">Thực tế</th>
-                    <th className="px-4 py-2.5 text-right">Đang giữ</th>
-                    <th className="px-4 py-2.5 text-right">Khả dụng</th>
-                    <th className="px-4 py-2.5">Trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E4E7]">
-                  {inventoryRows.map((row) => {
-                    const pill = stockStatusPill(row.stockStatus);
-                    return (
-                      <tr key={`${row.branchId}-${row.variantId}`}>
-                        <td className="px-4 py-2.5 text-[12.5px] text-[#52525B]">
-                          {row.branchName}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <p className="font-mono font-semibold text-[#09090B]">{row.sku}</p>
-                          <p className="text-[12px] text-[#71717A]">{row.productName}</p>
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                          {formatNumber(row.onHandQty)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#71717A]">
-                          {formatNumber(row.reservedQty)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[#09090B]">
-                          {formatNumber(row.availableQty)}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <StatusPill
-                            label={pill.label}
-                            bg={pill.bg}
-                            border={pill.border}
-                            text={pill.text}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[13px]">
+              <thead>
+                <tr className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-[11.5px] font-semibold uppercase tracking-wider text-[#71717A]">
+                  <th className="px-4 py-2.5">Chi nhánh</th>
+                  <th className="px-4 py-2.5">SKU / Sản phẩm</th>
+                  <th className="px-4 py-2.5 text-right">Thực tế</th>
+                  <th className="px-4 py-2.5 text-right">Đang giữ</th>
+                  <th className="px-4 py-2.5 text-right">Khả dụng</th>
+                  <th className="px-4 py-2.5">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E4E7]">
+                {inventoryRows.map((row) => {
+                  const pill = stockStatusPill(row.stockStatus);
+                  return (
+                    <tr key={`${row.branchId}-${row.variantId}`}>
+                      <td className="px-4 py-2.5 text-[12.5px] text-[#52525B]">
+                        {row.branchName}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <p className="font-mono font-semibold text-[#09090B]">{row.sku}</p>
+                        <p className="text-[12px] text-[#71717A]">{row.productName}</p>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {formatNumber(row.onHandQty)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#71717A]">
+                        {formatNumber(row.reservedQty)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[#09090B]">
+                        {formatNumber(row.availableQty)}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusPill
+                          label={pill.label}
+                          bg={pill.bg}
+                          border={pill.border}
+                          text={pill.text}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-            {(stockOffset > 0 || inventoryRows.length >= STOCK_PAGE_SIZE) && (
-              <div className="px-4 py-3 border-t border-[#E4E4E7] flex items-center justify-between text-[12.5px] text-[#52525B]">
-                <span>
-                  Trang {Math.floor(stockOffset / STOCK_PAGE_SIZE) + 1} ({inventoryRows.length} dòng)
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={stockOffset === 0}
-                    onClick={() => setStockOffset((o) => Math.max(0, o - STOCK_PAGE_SIZE))}
-                    className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-45 disabled:cursor-not-allowed text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>Trước</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={inventoryRows.length < STOCK_PAGE_SIZE}
-                    onClick={() => setStockOffset((o) => o + STOCK_PAGE_SIZE)}
-                    className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-45 disabled:cursor-not-allowed text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Sau</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
+        {!inventoryLoading && !inventoryError && (stockOffset > 0 || inventoryHasMore) && (
+          <div className="px-4 py-3 border-t border-[#E4E4E7] flex items-center justify-between text-[12.5px] text-[#52525B]">
+            <span>
+              Trang {Math.floor(stockOffset / STOCK_PAGE_SIZE) + 1} ({inventoryRows.length} dòng)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={stockOffset === 0}
+                onClick={() => setStockOffset((o) => Math.max(0, o - STOCK_PAGE_SIZE))}
+                className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-45 disabled:cursor-not-allowed text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Trước</span>
+              </button>
+              <button
+                type="button"
+                disabled={!inventoryHasMore}
+                onClick={() => setStockOffset((o) => o + STOCK_PAGE_SIZE)}
+                className="h-[30px] px-2.5 rounded-[7px] border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-45 disabled:cursor-not-allowed text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Sau</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>
