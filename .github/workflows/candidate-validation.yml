@@ -1,0 +1,111 @@
+name: V3 candidate validation (isolated)
+
+on:
+  push:
+    branches: ['candidate/retail-v3-clean']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://retail_user:ci-only-password@127.0.0.1:5432/retail_candidate_import
+      RETAIL_TEST_DATABASE_URL: postgresql+psycopg://retail_user:ci-only-password@127.0.0.1:5432/retail_candidate_test
+      # Whole-suite fixture shares a TestClient IP; rate-limit behavior has its own bounded tests.
+      AUTH_REQUESTS_PER_MINUTE: "1000"
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: retail_user
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: retail_candidate_import
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U retail_user -d retail_candidate_import"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install tested backend dependencies
+        run: python -m pip install -r requirements-test.txt
+      - name: Isolate test database and temporary secrets
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U retail_user retail_candidate_test
+          python - <<'PY'
+          import os, secrets
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as f:
+              for key in ('SECRET_KEY','SEED_ADMIN_PASSWORD','SEED_MANAGER_PASSWORD','SEED_STAFF_PASSWORD','SEED_CUSTOMER_PASSWORD'):
+                  value = secrets.token_urlsafe(32)
+                  print(f'::add-mask::{value}')
+                  f.write(f'{key}={value}\n')
+          PY
+      - name: Backend regression and security tests
+        run: python -m pytest -q tests
+      - name: Verify clean migration and catalog import twice (disposable DB)
+        run: |
+          python -m alembic upgrade head
+          python -m alembic upgrade head
+          python -m scripts.import_real_catalog
+          python -m scripts.import_real_catalog --apply --origin http://localhost:3000
+          python -m scripts.import_real_catalog --apply --origin http://localhost:3000
+          python - <<'PY'
+          from sqlalchemy import create_engine, text
+          from app.core.config import settings
+          from scripts.import_real_catalog import load_catalog
+          manifest = load_catalog()
+          with create_engine(settings.DATABASE_URL).connect() as conn:
+              assert conn.scalar(text('select count(*) from products')) == len(manifest)
+              assert conn.scalar(text('select count(*) from product_images')) == sum(len(p['images']) for p in manifest)
+              assert conn.scalar(text('select count(*) from product_variants')) == len(manifest)
+              for table in ['users','orders','inventory_levels','stock_movements']:
+                  assert conn.scalar(text('select count(*) from '+table)) == 0, table
+              assert not conn.execute(text('''WITH ledger AS (SELECT branch_id,variant_id,sum(qty_change) balance FROM stock_movements GROUP BY 1,2) SELECT 1 FROM inventory_levels FULL JOIN ledger USING(branch_id,variant_id) WHERE coalesce(on_hand_qty,0)<>coalesce(balance,0)''')).first()
+          print('Real catalog metadata and images verified: import twice, no fabricated stock/orders/users; Q7 zero.')
+          PY
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - name: Browser regression (local mock API fixtures)
+        run: |
+          npx playwright-core install chromium
+          export CHROME_PATH="$(node -p "require('playwright-core').chromium.executablePath()")"
+          export BASE_URL=http://127.0.0.1:3000
+          npm start -- -H 127.0.0.1 > "$RUNNER_TEMP/frontend.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            curl -fsS "$BASE_URL/login" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS "$BASE_URL/login" >/dev/null
+          node --test tests/*.test.cjs
