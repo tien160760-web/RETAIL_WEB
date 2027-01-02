@@ -1,0 +1,39 @@
+# Cấu hình mẫu Nginx Reverse Proxy cho VM1 (Frontend Customer & Admin)
+# Thay <BACKEND_VM_IP> bằng địa chỉ IP nội bộ của VM2 (Backend FastAPI cổng 8012).
+# Thay <DOMAIN_OR_VM1_IP> bằng domain hoặc IP công khai của VM1.
+
+server {
+    listen 80;
+    server_name <DOMAIN_OR_VM1_IP>;
+
+    # Hỗ trợ tải lên tối đa 3 ảnh minh chứng trả hàng base64 (mỗi ảnh ≤ 2 MiB) theo docs/backend/returns.md
+    client_max_body_size 10m;
+
+    # Chuyển tiếp API sang Backend FastAPI (VM2)
+    location /api/ {
+        proxy_pass http://<BACKEND_VM_IP>:8012;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    location = /health {
+        proxy_pass http://<BACKEND_VM_IP>:8012/health;
+        proxy_set_header Host $host;
+    }
+
+    # Phục vụ Next.js Frontend (chạy cục bộ trên VM1 cổng 3000)
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

@@ -82,6 +82,12 @@ npm run start
 | `fe_customer` | Đăng ký khách hàng | `http://localhost:3000/customer/register` |
 | `fe_customer` | Thông tin cá nhân khách hàng | `http://localhost:3000/customer/account` |
 | `fe_customer` | Sổ địa chỉ nhận hàng (UC03) | `http://localhost:3000/customer/addresses` |
+| `fe_customer` | Giỏ hàng *(v3.0.0 – UC13)* | `http://localhost:3000/shop/cart` |
+| `fe_customer` | Đặt hàng & thanh toán *(v3.0.0 – UC14, UC15, UC21)* | `http://localhost:3000/shop/checkout` |
+| `fe_customer` | Lịch sử đơn hàng *(v3.0.0 – UC16)* | `http://localhost:3000/customer/orders` |
+| `fe_customer` | Chi tiết, theo dõi, hủy, đánh giá & trả hàng *(v3.0.0)* | `http://localhost:3000/customer/orders/{id}` |
+| `fe_customer` | Đánh giá của tôi *(v3.0.0 – UC22)* | `http://localhost:3000/customer/reviews` |
+| `fe_customer` | Trả hàng & hoàn tiền *(v3.0.0 – UC23, UC24)* | `http://localhost:3000/customer/returns` |
 
 Kiểm tra nhanh trực tiếp Backend (`8012`) và qua Next.js rewrites proxy (`3000`):
 
@@ -264,6 +270,18 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | `GET` | `/api/v1/categories` | Lấy danh sách danh mục đang hoạt động |
 | `GET` | `/api/v1/products?page=1&page_size=20&category_id=&q=&sort=` | Danh sách sản phẩm phân trang, lọc danh mục, tìm kiếm `q`, sắp xếp `sort` |
 | `GET` | `/api/v1/products/{product_id}` | Chi tiết sản phẩm, ảnh và biến thể đang hoạt động |
+| `GET/POST/DELETE` | `/api/v1/cart`, `/api/v1/cart/items` | Xem giỏ, thêm biến thể, xóa toàn bộ giỏ (UC13 – PR #69) |
+| `PATCH/DELETE` | `/api/v1/cart/items/{id}` | Cập nhật số lượng / xóa dòng giỏ hàng (UC13 – PR #69) |
+| `GET` | `/api/v1/customer/branches` | Lấy danh sách chi nhánh đang phục vụ (UC14 – PR #69) |
+| `GET/POST` | `/api/v1/coupons/available`, `/api/v1/coupons/validate` | Danh sách mã khả dụng & kiểm tra mã trên giỏ hàng (UC21 – PR #70) |
+| `POST` | `/api/v1/orders/checkout-preview`, `/api/v1/orders` | Xem trước báo giá/tồn kho & đặt đơn có `Idempotency-Key` (UC14 – PR #69) |
+| `GET` | `/api/v1/orders`, `/api/v1/orders/{id}`, `/api/v1/orders/{id}/tracking` | Lịch sử phân trang, chi tiết & tiến trình đơn hàng (UC16 – PR #69) |
+| `GET/POST` | `/api/v1/orders/{id}/payments`, `/api/v1/payments/callback` | Lịch sử thanh toán, khởi tạo & mô phỏng thanh toán online (UC15 – PR #69) |
+| `POST` | `/api/v1/orders/{id}/cancel` | Khách hàng hủy đơn hợp lệ kèm lý do (UC19 – PR #69) |
+| `GET/POST` | `/api/v1/products/{id}/reviews`, `/api/v1/users/me/reviews` | Đánh giá công khai sản phẩm, gửi đánh giá & lịch sử đánh giá cá nhân (UC22 – PR #70) |
+| `GET/POST` | `/api/v1/returns`, `/api/v1/returns/{id}` | Danh sách hoàn/trả (`offset`), chi tiết kèm ảnh base64 & tạo yêu cầu trả (UC23–24 – PR #68) |
+
+> **Cấu hình mẫu VM1 (Nginx Reverse Proxy):** xem [docs/frontend/vm1-nginx.conf.example](../docs/frontend/vm1-nginx.conf.example) (đã đặt `client_max_body_size 10m;` để hỗ trợ tối đa 3 ảnh minh chứng trả hàng base64).
 
 ### 3.2. Kết quả kiểm thử tích hợp thực tế (`fe_customer` – Issue #13 & Issue #40)
 
@@ -279,3 +297,21 @@ Invoke-RestMethod "http://localhost:3000/api/v1/products?page=1&page_size=20&sor
 | 6 | Chi tiết sản phẩm, chọn biến thể Màu × Size, tổ hợp không tồn tại & tồn kho | `/shop/products/1` (`Apple iPhone 13 Pro`) đổi biến thể khớp đúng SKU/giá (`IP13P-256-BL` `15.490.000 ₫` ↔ `IP13P-512-SL` `17.990.000 ₫`); `/shop/products/999999` trả `404` sạch. *Lưu ý:* API `GET /api/v1/products/{id}` ở PR `#47` chưa trả trường `stock`, nên trên Backend thật phần tồn kho được ẩn (không hiển thị badge giả định) | **PASS** |
 | 7 | Admin ẩn sản phẩm / hồi quy `fe_admin` | Admin `/products` tải đủ 16 SP (`15` đang bán, `1` ẩn, `45` SKU, `4` danh mục); SP ẩn không xuất hiện trên storefront; chi tiết SP trả `404` tự chuyển **"Không tìm thấy sản phẩm"** | **PASS** |
 | 8 | Responsive desktop/tablet/mobile & không có lỗi Console | Đã kiểm thử `1280px`, tablet `768×1024` và mobile `390×844`: `0` tràn ngang (`scrollWidth <= clientWidth`), nút **Tiếp tục mua sắm** cách đều `22px`, **0 Console/page error** ngoài các call `404` cố ý test | **PASS** |
+
+### 3.3. Kết quả kiểm thử v3.0.0 (`fe_customer` – Issue #62: UC13–UC16, UC19, UC21–UC24)
+
+> **Môi trường kiểm thử chéo thực tế (cập nhật 02/01/2027):**
+> - **Customer v3:** Next.js 15 (`localhost:3000`, `next build` `25/25` route + `next start`, nhánh `feat/frontend-customer-issue-62`)
+> - **Admin/Staff v3:** Next.js 15 (`localhost:3001`, `next build` `26/26` route + `next start`, nhánh `origin/fe-admin-v3` – PR #75 của Phạm Ngọc Tài)
+> - **Backend v3 thật:** FastAPI (`localhost:8012`, `RETURN_WINDOW_DAYS=7`, `Pillow 13.0.0`), dựng trong worktree tạm từ tổ hợp `origin/backend/issue-59-coupon-product-review` (**PR #70**) + `origin/backend/issue-58-cart-order-payment` (**PR #69**) + `origin/backend/issue-61-returns-and-refunds` (**PR #68**) — merge sạch **0 conflict**
+> - **Database thật:** PostgreSQL 16 (Docker `retail_web_postgres`, cổng `5433`, Alembic migration `001`→`015` + `scripts/seed_storefront.py` + 2 mã thật `SALE10` & `EXPIRED10`)
+
+| STT | Kịch bản kiểm thử | Kết quả kiểm thử thực tế | Trạng thái |
+| :---: | :--- | :--- | :---: |
+| 1 | `npm run typecheck`, `npm run build` & tương thích nhánh `fe-admin-v3` | `fe_customer` build **25/25** route, `fe-admin-v3` build **26/26** route; `git merge-tree` giữa `feat/frontend-customer-issue-62` với `origin/develop` và `origin/fe-admin-v3` đều **0 conflict** | **PASS** |
+| 2 | Hành trình COD thật → Giao xong qua **UI Tài (`fe-admin-v3`)** → Đánh giá → Trả hàng 1 phần kèm PNG → Duyệt/Nhận/Hoàn tiền qua **UI Tài** | `khachhang01` thêm `IPX-64-SL` (`Apple iPhone X`, `product_id: 2`) qty `2` → tăng qty `3` (`13.470.000 ₫`); `Chi nhánh Cầu Giấy` còn `14`; mã `EXPIRED10` trả `409 Conflict` (`"Mã giảm giá đã hết hạn"`); mã `SALE10` giảm trần `−200.000 ₫` còn `13.270.000 ₫`; tạo đơn thật `order_id: 1` (`ON-9f1fa45bf1ddafdf74498f65e2367c-2d50776ee63021f7`, `COD – chưa thu tiền`). `banhang.hanoi` xử lý toàn trình trên `http://localhost:3001/orders` (`confirm` → `prepare` → `POST /shipments` `GHN` / `GHN-DEMO-001` → `HANDED_TO_CARRIER` → `IN_TRANSIT` → `DELIVERED` thu COD). Khách gửi đánh giá 5 sao (`review_id: 1`, `201 Created`) hiện trên `/customer/reviews` & `/shop/products/2`; gửi trả `1/3` máy kèm `return_evidence.png` (`return_id: 1`, `RT-2df4a4b8af86564ba2d03ac96c1e0a70`, `201 Created`). Nhân viên duyệt/nhận (`restock_qty: 1`)/hoàn tiền trên `http://localhost:3001/returns` — ảnh JPEG base64 từ Pillow hiển thị rõ ở **cả 2 phía**, hoàn tiền **`4.423.333,33 ₫`** (`refund_id: 1`, `MOCK-91337d35718645d08bbf8e307055b7ec`) | **PASS** |
+| 3 | Thanh toán online mô phỏng `FAILED` → thử lại `SUCCESS` → hủy `REFUND_PENDING` → hoàn tiền hủy đơn | Tạo đơn `order_id: 2` (`ON-75aa334f2150cb435802b26819a1e2-28206098819a0faf`, `4.490.000 ₫`, `ONLINE_PAYMENT`): `SIM-62ddcdc25f894d77a565fa50a2fcf14f` thất bại → thử lại sinh `SIM-aaa78ef5dd7e41fbba9337c658fda8ff` trên **cùng đơn** thành công (`PAID`, `Chờ xác nhận`) → hủy đơn chuyển `CANCELLED` / `REFUND_PENDING` & hiện ở mục **Hoàn tiền đơn đã hủy** tại `/customer/returns` → xử lý hoàn tiền hủy qua API `POST /api/v1/staff/returns/2/refund?cancelled=true` (`refund_id: 2`, `4.490.000,00 ₫`, DB `payment_status = REFUNDED`) | **PASS** |
+| 4 | Đổi tài khoản, phân quyền `ADMIN` & hồi quy `fe_admin` | Đổi `khachhang01` → `khachhang02`: badge giỏ `0`, `0` đơn/đánh giá/phiếu trả rò rỉ. `ADMIN` vào 5 route mới đều hiện màn phân quyền và **`0` request `403`**; `/products` tải bình thường (`16` SP, `45` SKU, `4` danh mục) | **PASS** |
+| 5 | Đối chiếu trực tiếp PostgreSQL 16 & Responsive mobile `390×844` | Đã kiểm chứng trực tiếp các bảng `orders` (2), `payments` (3), `shipments` (1), `product_reviews` (1), `returns` (1), `refunds` (2) khớp đúng trạng thái & số tiền. Trên `390×844`: `/shop/cart`, `/shop/checkout`, `/customer/orders`, `/customer/returns` không tràn ngang (0 lỗi HTTP `4xx/5xx` ngoài `409` test mã hết hạn). *Ghi chú nhỏ (không chặn):* Customer hiển thị hoàn tiền 2 số lẻ (`4.423.333,33 ₫`) khớp đúng Decimal của Backend trong khi Admin làm tròn nguyên (`4.423.333 ₫`); đã thêm `suppressHydrationWarning` cho năm footer tại `CustomerLayout.tsx` để tránh lệch hydration khi build sang năm mới | **PASS** |
+
+*Ghi chú: Trước đó bản dựng cũng đã vượt qua toàn bộ kiểm thử mock contract `PR #68/#69/#70` (ngày 31/12/2026) trước khi xác nhận lại trên stack thật nêu trên.*
