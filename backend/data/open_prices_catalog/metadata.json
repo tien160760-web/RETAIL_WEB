@@ -1,0 +1,31 @@
+{
+  "dataset": "Open Prices + Open Food Facts",
+  "data_license": "ODbL-1.0",
+  "image_license": "CC-BY-SA-4.0",
+  "price_dataset_url": "https://huggingface.co/datasets/openfoodfacts/open-prices",
+  "price_snapshot_sha256": "5716e03be4d91804836752fbccab31730daeddbdd4df753bbb634b1408c45ae7",
+  "image_index_url": "https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/data_keys.gz",
+  "image_index_sha256": "ae4ae3bb7f25a0144c1229b15e66b3086f214fce73857dfaa1a68672532c8f30",
+  "retrieved_on": "2027-01-02",
+  "retailer_observed": "Safeway",
+  "country": "US",
+  "original_currency": "USD",
+  "rate_vnd_per_usd": "25959.0",
+  "fx_record_date": "2026-09-30",
+  "fx_source": "https://fiscaldata.treasury.gov/datasets/treasury-reporting-rates-exchange/",
+  "count": 2000,
+  "images": 6000,
+  "category_counts": {
+    "Đồ hộp": 206,
+    "Sữa và chế phẩm": 206,
+    "Tráng miệng": 25,
+    "Đồ uống": 206,
+    "Thực phẩm đông lạnh": 206,
+    "Ngũ cốc và mì": 205,
+    "Thực phẩm chế biến": 205,
+    "Thịt và chế phẩm": 205,
+    "Gia vị và nước sốt": 205,
+    "Rau củ quả": 126,
+    "Bánh kẹo và đồ ăn vặt": 205
+  }
+}

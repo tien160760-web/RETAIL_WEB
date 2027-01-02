@@ -19,11 +19,14 @@
 
    Thay thông tin ví dụ bằng định danh thật. Không đưa mật khẩu vào shell arguments, repository hoặc ảnh chụp. Khởi tạo chi nhánh, nhân viên, mã hàng và số dư kho theo nghiệp vụ thực; không tự tạo số dư giả. Lệnh bootstrap mới cần kiểm thử PostgreSQL ở vòng nghiệm thu tiếp theo.
 
-4. Nếu dùng danh mục sản phẩm tham khảo cho đồ án, xem [nguồn và giấy phép ảnh](docs/database/real-catalog.md). Chạy dry-run để kiểm tra dữ liệu và hash trước khi áp dụng. Danh mục hiện có 10 sản phẩm thật và 26 ảnh có giấy phép, chứa thông tin công khai và giá tham khảo, không phải dữ liệu tồn kho/giá vốn thật của CellphoneS, không tạo giao dịch giả.
+4. Nếu dùng danh mục sản phẩm tham khảo cho đồ án, xem [nguồn và giấy phép ảnh](docs/database/real-catalog.md). Chạy dry-run để kiểm tra dữ liệu và hash trước khi áp dụng. Danh mục điện tử có 10 sản phẩm thật và 26 ảnh có giấy phép; bổ sung tùy chọn [catalog Safeway 2.000 sản phẩm và 6.000 URL ảnh](docs/database/open-prices-catalog.md) với giá quan sát USD và quy đổi VND. Cả hai là dữ liệu công khai/giá tham khảo, không tạo tồn kho, giá vốn hoặc giao dịch giả.
 
    ```bash
    python -m scripts.import_real_catalog
    python -m scripts.import_real_catalog --apply --origin https://<địa-chỉ-frontend>
+   # Danh mục lớn, có thể dùng độc lập hoặc cùng 10 sản phẩm điện tử:
+   python -m scripts.import_open_prices_catalog
+   python -m scripts.import_open_prices_catalog --apply
    ```
 
 5. Chạy API trên máy backend (dùng địa chỉ mạng riêng phù hợp khi triển khai 3 VM):

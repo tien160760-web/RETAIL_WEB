@@ -121,6 +121,38 @@ jobs:
           cd frontend
           export CHROME_PATH="$(node -p "require('playwright-core').chromium.executablePath()")"
           node --test tests-live/real-catalog.test.cjs
+          (cd ../backend && python -m scripts.import_open_prices_catalog &&
+            python -m scripts.import_open_prices_catalog --apply &&
+            python -m scripts.import_open_prices_catalog --apply)
+          (cd ../backend && python - <<'PYTHON'
+          from sqlalchemy import create_engine, text
+          from app.core.config import settings
+          from scripts.import_open_prices_catalog import load_catalog
+          from scripts.import_real_catalog import load_catalog as load_small
+          meta, rows = load_catalog()
+          small = load_small()
+          with create_engine(settings.DATABASE_URL).connect() as conn:
+              assert conn.scalar(text("select count(*) from products")) == len(rows) + len(small)
+              assert conn.scalar(text("select count(*) from product_variants")) == len(rows) + len(small)
+              assert conn.scalar(text("select count(*) from product_images")) == meta["images"] + sum(len(p["images"]) for p in small)
+              assert conn.scalar(text("select count(*) from users")) == 1 # earlier temporary CI admin
+              for t in ("orders","inventory_levels","stock_movements","suppliers"):
+                  assert conn.scalar(text("select count(*) from " + t)) == 0, t
+          print("Large real catalog verified: 2000 imported, rerun idempotent, 6000 source-linked photos, no fake business records.")
+          PYTHON
+          )
+          node --test tests-live/open-prices-catalog.test.cjs
+      - name: Large-data benchmark in separate disposable database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          DATABASE_URL: postgresql+psycopg://retail_user:ci-only-password@127.0.0.1:5432/retail_candidate_benchmark
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U retail_user retail_candidate_benchmark
+          python -m alembic upgrade head
+          python -m scripts.seed_large_data
+          docker exec -i "$POSTGRES_CONTAINER" psql -U retail_user -d retail_candidate_benchmark -v ON_ERROR_STOP=1 < scripts/check_benchmark.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -U retail_user -d retail_candidate_benchmark -v ON_ERROR_STOP=1 < scripts/benchmark.sql
+          docker exec "$POSTGRES_CONTAINER" psql -U retail_user -d retail_candidate_benchmark -c "SELECT (SELECT count(*) FROM products) products, (SELECT count(*) FROM product_variants) variants, (SELECT count(*) FROM inventory_levels) inventory, (SELECT count(*) FROM orders) orders, (SELECT count(*) FROM order_items) order_items, (SELECT count(*) FROM stock_movements) movements;"
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
