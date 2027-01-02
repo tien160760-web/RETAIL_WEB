@@ -361,6 +361,9 @@ export function ReturnsManagementPage() {
 
     if (!res.ok) {
       setToast({ tone: 'error', message: res.error.message });
+      if (res.error.status === 409) {
+        void fetchQueue();
+      }
       return;
     }
 

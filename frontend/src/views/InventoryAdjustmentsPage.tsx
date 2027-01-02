@@ -300,7 +300,11 @@ export function InventoryAdjustmentsPage() {
       });
       if (!active || request !== stockSearchRequestRef.current) return;
       if (res.ok) {
-        const scoped = res.data.filter((inv) => inv.branchId === targetBranchId);
+        const scoped = res.data
+          .filter((inv) => inv.branchId === 0 || inv.branchId === targetBranchId)
+          .map((inv) =>
+            inv.branchId === 0 ? { ...inv, branchId: targetBranchId } : inv
+          );
         mergeVariantMeta(
           scoped.map((inv) => ({
             variantId: inv.variantId,
@@ -876,6 +880,7 @@ export function InventoryAdjustmentsPage() {
               </label>
               <select
                 value={createBranchId}
+                disabled={isSubmittingCreate}
                 onChange={(e) => {
                   const nextBranch = e.target.value;
                   stockSearchRequestRef.current += 1;
