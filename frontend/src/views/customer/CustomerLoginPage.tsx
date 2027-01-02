@@ -19,7 +19,7 @@ export function CustomerLoginPage() {
   const expired = searchParams.get('expired') === '1';
   const fromPath = searchParams.get('from');
   const isSafeFrom = Boolean(
-    fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
+    fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//') && !/[\\\x00-\x20\x7f]/.test(fromPath)
   );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

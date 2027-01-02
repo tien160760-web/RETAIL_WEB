@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, unlink } from 'node:fs/promises';
+import { sanitizeCatalogImage } from './image-sanitizer';
+import { resolvePublicOrigin } from './public-origin';
 import path from 'node:path';
 
 export const runtime = 'nodejs';
@@ -21,16 +24,30 @@ const BACKEND_ORIGIN = (
   'http://127.0.0.1:8012'
 ).replace(/\/+$/, '');
 
-function sanitizeExt(filename: string, mimeType: string): string {
-  const extFromName = path.extname(filename).toLowerCase();
-  if (/^\.(jpg|jpeg|png|webp|gif|avif)$/.test(extFromName)) {
-    return extFromName;
+const MAX_FILES = 8;
+const MAX_REQUEST_BYTES = 10 * 1024 * 1024;
+async function boundedFormData(req: NextRequest): Promise<FormData | null> {
+  const length = req.headers.get('content-length');
+  if (length && Number(length) > MAX_REQUEST_BYTES) return null;
+  if (!req.body) return new FormData();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const step = await reader.read();
+    if (step.done) break;
+    size += step.value.byteLength;
+    if (size > MAX_REQUEST_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(step.value);
   }
-  if (mimeType === 'image/png') return '.png';
-  if (mimeType === 'image/webp') return '.webp';
-  if (mimeType === 'image/gif') return '.gif';
-  if (mimeType === 'image/avif') return '.avif';
-  return '.jpg';
+  return new Request(req.url, {
+    method: 'POST',
+    headers: { 'Content-Type': req.headers.get('content-type') || '' },
+    body: new Uint8Array(Buffer.concat(chunks)),
+  }).formData();
 }
 
 async function verifyAdminAuth(
@@ -53,6 +70,7 @@ async function verifyAdminAuth(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
     });
 
     if (meRes.status === 401) {
@@ -84,7 +102,7 @@ async function verifyAdminAuth(
       roles?: string[];
     } | null;
 
-    const isActive = profile?.is_active !== false;
+    const isActive = profile?.is_active === true;
     const isAdmin =
       Array.isArray(profile?.roles) && profile.roles.includes('ADMIN');
 
@@ -116,10 +134,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const formData = await req.formData();
+    const formData = await boundedFormData(req);
+    if (formData === null) return NextResponse.json({ error: 'Dung lượng yêu cầu vượt 10MB.' }, { status: 413 });
     const files = formData.getAll('files');
 
-    if (!files || files.length === 0) {
+    if (!files || files.length === 0 || files.length > MAX_FILES) {
       return NextResponse.json(
         { error: 'Không có tệp hình ảnh nào được gửi lên.' },
         { status: 400 }
@@ -131,11 +150,12 @@ export async function POST(req: NextRequest) {
     const uploadDir = path.join(process.cwd(), 'uploads');
     await mkdir(uploadDir, { recursive: true });
 
-    const origin = req.nextUrl.origin;
+    const origin = resolvePublicOrigin(req.nextUrl.origin, process.env.FRONTEND_PUBLIC_ORIGIN, process.env.RETAIL_FRONTEND_PRODUCTION === 'true');
     const urls: string[] = [];
 
+    const validated: { name: string; buffer: Buffer }[] = [];
     for (const entry of files) {
-      if (!(entry instanceof File)) continue;
+      if (!(entry instanceof File)) return NextResponse.json({ error: 'Tệp không hợp lệ.' }, { status: 400 });
       if (!ALLOWED_TYPES.has(entry.type)) {
         return NextResponse.json(
           {
@@ -151,7 +171,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const ext = sanitizeExt(entry.name, entry.type);
+      const ext = ".webp";
       const safeBase =
         path
           .basename(entry.name, path.extname(entry.name))
@@ -159,12 +179,31 @@ export async function POST(req: NextRequest) {
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '')
           .slice(0, 40) || 'img';
-      const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safeBase}${ext}`;
+      const fileName = `${randomUUID()}-${safeBase}${ext}`;
 
-      const buffer = Buffer.from(await entry.arrayBuffer());
-      await writeFile(path.join(uploadDir, fileName), buffer);
-
-      urls.push(`${origin}/uploads/${fileName}`);
+      try {
+        const buffer = await sanitizeCatalogImage(Buffer.from(await entry.arrayBuffer()), entry.type);
+        validated.push({ name: fileName, buffer });
+      } catch {
+        return NextResponse.json({ error: 'Ảnh bị hỏng, quá lớn, sai định dạng hoặc có nhiều khung hình.' }, { status: 400 });
+      }
+    }
+    const written: string[] = [];
+    try {
+      for (const { name, buffer } of validated) {
+        const destination = path.join(uploadDir, name);
+        const handle = await open(destination, 'wx');
+        written.push(destination);
+        try {
+          await handle.writeFile(buffer);
+        } finally {
+          await handle.close();
+        }
+        urls.push(`${origin}/uploads/${name}`);
+      }
+    } catch (err) {
+      await Promise.allSettled(written.map(file => unlink(file)));
+      throw err;
     }
 
     if (urls.length === 0) {
