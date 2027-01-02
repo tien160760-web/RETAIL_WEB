@@ -46,6 +46,9 @@ class StockOperations(StockFixture, unittest.TestCase):
         super().setUp()
         with self.engine.begin() as db:
             db.exec_driver_sql("""
+                -- A successful competing checkout commits an order in this isolated
+                -- per-class test schema. Reset orders and dependent rows between cases.
+                TRUNCATE orders RESTART IDENTITY CASCADE;
                 TRUNCATE stock_transfer_items,stock_transfers,inventory_adjustment_items,inventory_adjustments;
                 UPDATE branches SET is_active=true;
             """)
