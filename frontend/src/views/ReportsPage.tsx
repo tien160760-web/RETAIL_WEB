@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   ChevronLeft,
@@ -111,7 +111,22 @@ export function ReportsPage() {
     void loadBranches();
   }, [isAdmin]);
 
+  const periodRequest = useRef(0);
+  const inventoryRequest = useRef(0);
+
   const fetchPeriodReports = useCallback(async () => {
+    const request = ++periodRequest.current;
+    if (!dateFrom || !dateTo || dateFrom > dateTo) {
+      setRevenueLoading(false);
+      setOrdersLoading(false);
+      setProductsLoading(false);
+      setRevenueRows([]);
+      setOrderRows([]);
+      setProductRows([]);
+      setRevenueError(null);
+      setOrdersError(null);
+      setProductsError(null);
+    }
     if (!dateFrom || !dateTo) {
       setDateError('Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.');
       return;
@@ -140,6 +155,7 @@ export function ReportsPage() {
       }),
     ]);
 
+    if (request !== periodRequest.current) return;
     if (revRes.ok) setRevenueRows(revRes.data);
     else {
       setRevenueRows([]);
@@ -163,12 +179,15 @@ export function ReportsPage() {
   }, [dateFrom, dateTo, resolvedBranchId, ranking, productLimit]);
 
   const fetchInventorySnap = useCallback(async () => {
+    const request = ++inventoryRequest.current;
     const trimmed = stockVariantInput.trim();
     const variantId =
       trimmed && /^\d+$/.test(trimmed) && Number(trimmed) >= 1
         ? Number(trimmed)
         : null;
     if (trimmed && variantId === null) {
+      setInventoryLoading(false);
+      setInventoryRows([]);
       setInventoryError('ID biến thể phải là số nguyên dương.');
       return;
     }
@@ -181,6 +200,7 @@ export function ReportsPage() {
       limit: STOCK_PAGE_SIZE,
       offset: stockOffset,
     });
+    if (request !== inventoryRequest.current) return;
     if (res.ok) setInventoryRows(res.data);
     else {
       setInventoryRows([]);
