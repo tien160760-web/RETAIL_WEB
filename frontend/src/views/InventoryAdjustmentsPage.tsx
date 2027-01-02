@@ -16,13 +16,14 @@ import {
 } from 'lucide-react';
 import { useAdminContext } from '../context/AdminContext';
 import {
+  listAllInventory,
   listAllProcurementBranches,
-  listInventory,
 } from '../services/adminV2Api';
 import {
   createInventoryAdjustment,
   decideInventoryAdjustment,
   getInventoryAdjustmentById,
+  listAllInventoryAdjustments,
   listInventoryAdjustments,
 } from '../services/adminV3Api';
 import { BranchItem, InventoryLevelItem } from '../types/adminV2';
@@ -45,6 +46,7 @@ import {
 } from '../components/admin/AdminUiPrimitives';
 
 interface DraftCountLine {
+  branchId: number;
   variantId: number;
   sku: string;
   productName: string;
@@ -86,8 +88,11 @@ export function InventoryAdjustmentsPage() {
   const [createReason, setCreateReason] = useState('');
   const [skuSearch, setSkuSearch] = useState('');
   const [inventoryOptions, setInventoryOptions] = useState<InventoryLevelItem[]>([]);
+  const [loadedStockBranchId, setLoadedStockBranchId] = useState<number | null>(null);
+  const [stockLoadError, setStockLoadError] = useState<string | null>(null);
   const [isSearchingStock, setIsSearchingStock] = useState(false);
   const [draftLines, setDraftLines] = useState<DraftCountLine[]>([]);
+  const stockSearchRequestRef = useRef(0);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formServerError, setFormServerError] = useState<string | null>(null);
   const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
@@ -95,7 +100,12 @@ export function InventoryAdjustmentsPage() {
   const [detailAdj, setDetailAdj] = useState<StockAdjustmentItem | null>(null);
   const [loadedDetailId, setLoadedDetailId] = useState<number | null>(null);
   const [detailLoadError, setDetailLoadError] = useState<string | null>(null);
+  const [detailActionError, setDetailActionError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [variantMetaMap, setVariantMetaMap] = useState<
+    Record<number, { sku: string; productName: string }>
+  >({});
+  const variantMetaRef = useRef<Record<number, { sku: string; productName: string }>>({});
   const [conflictHint, setConflictHint] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -116,11 +126,47 @@ export function InventoryAdjustmentsPage() {
     [branchNameMap]
   );
 
-  const resolvedBranchId = useMemo(() => {
-    if (branchFilter !== 'all') return Number(branchFilter);
-    if (!isAdmin && userBranchIds.length === 1) return userBranchIds[0];
-    return null;
-  }, [branchFilter, isAdmin, userBranchIds]);
+  const mergeVariantMeta = useCallback(
+    (entries: Array<{ variantId: number; sku: string; productName: string }>) => {
+      if (entries.length === 0) return;
+      let changed = false;
+      const next = { ...variantMetaRef.current };
+      for (const entry of entries) {
+        if (!entry.variantId || !entry.sku) continue;
+        const prev = next[entry.variantId];
+        if (!prev || prev.sku !== entry.sku || prev.productName !== entry.productName) {
+          next[entry.variantId] = {
+            sku: entry.sku,
+            productName: entry.productName,
+          };
+          changed = true;
+        }
+      }
+      if (changed) {
+        variantMetaRef.current = next;
+        setVariantMetaMap(next);
+      }
+    },
+    []
+  );
+
+  const activeBranches = useMemo(
+    () => branches.filter((b) => b.isActive),
+    [branches]
+  );
+
+  const activeBranchIds = useMemo(
+    () => new Set(activeBranches.map((b) => b.branchId)),
+    [activeBranches]
+  );
+
+  const selectedBranchId = branchFilter !== 'all' ? Number(branchFilter) : null;
+  const canQuerySelectedBranchOnServer =
+    selectedBranchId !== null &&
+    activeBranchIds.has(selectedBranchId) &&
+    (isAdmin || userBranchIds.includes(selectedBranchId));
+  const needsClientBranchFilter =
+    selectedBranchId !== null && !canQuerySelectedBranchOnServer;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -136,8 +182,21 @@ export function InventoryAdjustmentsPage() {
       if (res.ok) setBranches(res.data);
       else setBranchError(res.error.message);
     };
+    const loadVariantDirectory = async () => {
+      const res = await listAllInventory();
+      if (res.ok) {
+        mergeVariantMeta(
+          res.data.map((inv) => ({
+            variantId: inv.variantId,
+            sku: inv.sku,
+            productName: inv.productName,
+          }))
+        );
+      }
+    };
     void loadBranches();
-  }, []);
+    void loadVariantDirectory();
+  }, [mergeVariantMeta]);
 
   const listRequestRef = useRef(0);
   const detailRequestRef = useRef(0);
@@ -146,68 +205,139 @@ export function InventoryAdjustmentsPage() {
     const request = ++listRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
-    const res = await listInventoryAdjustments({
-      branchId: resolvedBranchId,
+
+    if (!needsClientBranchFilter) {
+      const res = await listInventoryAdjustments({
+        branchId: canQuerySelectedBranchOnServer ? selectedBranchId : null,
+        status: statusFilter,
+        q: debouncedQuery,
+        page,
+        pageSize,
+      });
+      if (request !== listRequestRef.current) return;
+      if (res.ok) {
+        if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
+          setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
+          setIsLoading(false);
+          return;
+        }
+        setAdjustments(res.data.items);
+        setTotal(res.data.total);
+      } else {
+        setAdjustments([]);
+        setTotal(0);
+        setLoadError(res.error.message);
+      }
+      setIsLoading(false);
+      return;
+    }
+
+    const res = await listAllInventoryAdjustments({
+      branchId: null,
       status: statusFilter,
       q: debouncedQuery,
-      page,
-      pageSize,
     });
     if (request !== listRequestRef.current) return;
-    if (res.ok) {
-      if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
-        setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
-        setIsLoading(false);
-        return;
-      }
-      setAdjustments(res.data.items);
-      setTotal(res.data.total);
-    } else {
+    if (!res.ok) {
       setAdjustments([]);
       setTotal(0);
       setLoadError(res.error.message);
+      setIsLoading(false);
+      return;
     }
+
+    const filtered = res.data.filter((item) => item.branchId === selectedBranchId);
+    const maxPage = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const safePage = Math.min(page, maxPage);
+    if (safePage !== page) {
+      setPage(safePage);
+    }
+    const start = (safePage - 1) * pageSize;
+    setAdjustments(filtered.slice(start, start + pageSize));
+    setTotal(filtered.length);
     setIsLoading(false);
-  }, [resolvedBranchId, statusFilter, debouncedQuery, page, pageSize]);
+  }, [
+    needsClientBranchFilter,
+    canQuerySelectedBranchOnServer,
+    selectedBranchId,
+    statusFilter,
+    debouncedQuery,
+    page,
+    pageSize,
+  ]);
 
   useEffect(() => {
     void fetchAdjustments();
   }, [fetchAdjustments]);
 
+  const selectedCreateBranchId = /^\d+$/.test(createBranchId)
+    ? Number(createBranchId)
+    : null;
+  const isStockReadyForBranch =
+    selectedCreateBranchId !== null &&
+    !isSearchingStock &&
+    loadedStockBranchId === selectedCreateBranchId;
+
   useEffect(() => {
-    if (!createOpen || !createBranchId || !/^\d+$/.test(createBranchId)) {
+    const request = ++stockSearchRequestRef.current;
+    if (!createOpen || selectedCreateBranchId === null) {
       setInventoryOptions([]);
+      setLoadedStockBranchId(null);
+      setStockLoadError(null);
+      setIsSearchingStock(false);
       return;
     }
     let active = true;
+    const targetBranchId = selectedCreateBranchId;
+    setInventoryOptions([]);
+    setLoadedStockBranchId(null);
+    setStockLoadError(null);
+    setIsSearchingStock(true);
     const timer = setTimeout(async () => {
-      setIsSearchingStock(true);
-      const res = await listInventory({
-        branchId: Number(createBranchId),
+      const res = await listAllInventory({
+        branchId: targetBranchId,
         q: skuSearch.trim(),
-        stockStatus: 'all',
-        page: 1,
-        pageSize: 20,
       });
-      if (!active) return;
-      setInventoryOptions(res.ok ? res.data.items : []);
+      if (!active || request !== stockSearchRequestRef.current) return;
+      if (res.ok) {
+        const scoped = res.data
+          .filter((inv) => inv.branchId === 0 || inv.branchId === targetBranchId)
+          .map((inv) =>
+            inv.branchId === 0 ? { ...inv, branchId: targetBranchId } : inv
+          );
+        mergeVariantMeta(
+          scoped.map((inv) => ({
+            variantId: inv.variantId,
+            sku: inv.sku,
+            productName: inv.productName,
+          }))
+        );
+        setInventoryOptions(scoped);
+        setLoadedStockBranchId(targetBranchId);
+        setStockLoadError(null);
+      } else {
+        setInventoryOptions([]);
+        setLoadedStockBranchId(null);
+        setStockLoadError(res.error.message);
+      }
       setIsSearchingStock(false);
     }, 250);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [createOpen, createBranchId, skuSearch]);
-
-  const activeBranches = useMemo(
-    () => branches.filter((b) => b.isActive),
-    [branches]
-  );
+  }, [createOpen, selectedCreateBranchId, skuSearch, mergeVariantMeta]);
 
   const openCreateModal = () => {
-    setCreateBranchId(activeBranches[0] ? String(activeBranches[0].branchId) : '');
+    const defaultBranch = activeBranches[0] ? String(activeBranches[0].branchId) : '';
+    stockSearchRequestRef.current += 1;
+    setCreateBranchId(defaultBranch);
     setCreateReason('');
     setSkuSearch('');
+    setInventoryOptions([]);
+    setLoadedStockBranchId(null);
+    setStockLoadError(null);
+    setIsSearchingStock(Boolean(defaultBranch));
     setDraftLines([]);
     setFormErrors({});
     setFormServerError(null);
@@ -215,10 +345,25 @@ export function InventoryAdjustmentsPage() {
   };
 
   const handleAddLine = (inv: InventoryLevelItem) => {
+    if (
+      !isStockReadyForBranch ||
+      selectedCreateBranchId === null ||
+      inv.branchId !== selectedCreateBranchId
+    ) {
+      return;
+    }
+    mergeVariantMeta([
+      {
+        variantId: inv.variantId,
+        sku: inv.sku,
+        productName: inv.productName,
+      },
+    ]);
     if (draftLines.some((l) => l.variantId === inv.variantId)) return;
     setDraftLines((prev) => [
       ...prev,
       {
+        branchId: inv.branchId,
         variantId: inv.variantId,
         sku: inv.sku,
         productName: inv.productName,
@@ -232,12 +377,14 @@ export function InventoryAdjustmentsPage() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmittingCreate) return;
+    if (isSubmittingCreate || !isStockReadyForBranch || selectedCreateBranchId === null) {
+      return;
+    }
     setFormServerError(null);
 
     const errors: Record<string, string> = {};
-    const bId = Number(createBranchId);
-    if (!createBranchId || !Number.isInteger(bId) || bId < 1) {
+    const bId = selectedCreateBranchId;
+    if (!Number.isInteger(bId) || bId < 1) {
       errors.branchId = 'Vui lòng chọn chi nhánh kiểm kê.';
     }
     if (!createReason.trim()) {
@@ -245,6 +392,8 @@ export function InventoryAdjustmentsPage() {
     }
     if (draftLines.length === 0) {
       errors.items = 'Cần chọn ít nhất 1 biến thể để ghi nhận số kiểm đếm.';
+    } else if (draftLines.some((line) => line.branchId !== bId)) {
+      errors.items = 'Danh sách biến thể không khớp với chi nhánh đang chọn. Vui lòng chọn lại.';
     } else {
       for (const line of draftLines) {
         const raw = line.actualQty.trim();
@@ -298,6 +447,7 @@ export function InventoryAdjustmentsPage() {
     setIsLoadingDetail(false);
     setLoadedDetailId(null);
     setDetailLoadError(null);
+    setDetailActionError(null);
     setDetailAdj(null);
     setConflictHint(null);
     setRejectOpen(false);
@@ -310,6 +460,7 @@ export function InventoryAdjustmentsPage() {
     const request = ++detailRequestRef.current;
     setLoadedDetailId(null);
     setDetailLoadError(null);
+    setDetailActionError(null);
     setDetailAdj(adj);
     setConflictHint(null);
     setRejectOpen(false);
@@ -343,6 +494,10 @@ export function InventoryAdjustmentsPage() {
       setDetailAdj(detailRes.data);
       setLoadedDetailId(detailRes.data.adjustmentId);
       setDetailLoadError(null);
+      if (detailRes.data.status !== 'PENDING_APPROVAL') {
+        setRejectOpen(false);
+        setApproveConfirmOpen(false);
+      }
     } else {
       setLoadedDetailId(null);
       setDetailLoadError(detailRes.error.message);
@@ -353,6 +508,7 @@ export function InventoryAdjustmentsPage() {
     if (!detailAdj || isSubmittingDecision || !isDetailReady) return;
     const targetAdjId = detailAdj.adjustmentId;
     const actionRequest = ++detailRequestRef.current;
+    setDetailActionError(null);
     setIsSubmittingDecision(true);
     const res = await decideInventoryAdjustment(targetAdjId, 'APPROVED');
     setIsSubmittingDecision(false);
@@ -366,7 +522,7 @@ export function InventoryAdjustmentsPage() {
           `${res.error.message}. Tồn kho đã thay đổi sau lúc lập phiếu, hãy kiểm tra lại tồn hiện tại rồi từ chối phiếu cũ và lập lại.`
         );
       } else {
-        setToast({ tone: 'error', message: res.error.message });
+        setDetailActionError(res.error.message);
       }
       if (res.error.status === 409) {
         await refreshDetailAndList(targetAdjId);
@@ -378,6 +534,7 @@ export function InventoryAdjustmentsPage() {
       setDetailAdj(res.data);
       setLoadedDetailId(res.data.adjustmentId);
       setDetailLoadError(null);
+      setDetailActionError(null);
       setConflictHint(null);
     }
     setToast({
@@ -698,8 +855,8 @@ export function InventoryAdjustmentsPage() {
             <button
               type="submit"
               form="create-adjustment-form"
-              disabled={isSubmittingCreate}
-              className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              disabled={isSubmittingCreate || !isStockReadyForBranch}
+              className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {isSubmittingCreate && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Gửi phiếu kiểm kê</span>
@@ -723,10 +880,17 @@ export function InventoryAdjustmentsPage() {
               </label>
               <select
                 value={createBranchId}
+                disabled={isSubmittingCreate}
                 onChange={(e) => {
-                  setCreateBranchId(e.target.value);
+                  const nextBranch = e.target.value;
+                  stockSearchRequestRef.current += 1;
+                  setCreateBranchId(nextBranch);
+                  setInventoryOptions([]);
+                  setLoadedStockBranchId(null);
+                  setStockLoadError(null);
+                  setIsSearchingStock(Boolean(nextBranch));
                   setDraftLines([]);
-                  setFormErrors((f) => ({ ...f, branchId: '' }));
+                  setFormErrors((f) => ({ ...f, branchId: '', items: '' }));
                 }}
                 className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
               >
@@ -780,13 +944,25 @@ export function InventoryAdjustmentsPage() {
 
             {createBranchId && (
               <div className="max-h-[160px] overflow-y-auto rounded-[8px] border border-[#E4E4E7] divide-y divide-[#E4E4E7]">
-                {inventoryOptions.length === 0 ? (
+                {isSearchingStock ? (
+                  <p className="p-3 text-[12.5px] text-[#71717A] text-center">
+                    Đang tải tồn kho của chi nhánh đã chọn...
+                  </p>
+                ) : stockLoadError ? (
+                  <p className="p-3 text-[12.5px] text-[#DC2626] text-center">
+                    {stockLoadError}
+                  </p>
+                ) : inventoryOptions.length === 0 ? (
                   <p className="p-3 text-[12.5px] text-[#71717A] text-center">
                     Không tìm thấy dòng tồn kho phù hợp tại chi nhánh này.
                   </p>
                 ) : (
                   inventoryOptions.map((inv) => {
                     const added = draftLines.some((l) => l.variantId === inv.variantId);
+                    const canAdd =
+                      !added &&
+                      isStockReadyForBranch &&
+                      inv.branchId === selectedCreateBranchId;
                     return (
                       <div
                         key={inv.variantId}
@@ -803,9 +979,9 @@ export function InventoryAdjustmentsPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={added}
+                          disabled={!canAdd}
                           onClick={() => handleAddLine(inv)}
-                          className="h-[28px] px-2.5 rounded-[6px] btn-glass text-[12px] font-medium disabled:opacity-50 cursor-pointer shrink-0"
+                          className="h-[28px] px-2.5 rounded-[6px] btn-glass text-[12px] font-medium disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
                         >
                           {added ? 'Đã thêm' : 'Thêm'}
                         </button>
@@ -1000,6 +1176,14 @@ export function InventoryAdjustmentsPage() {
               </div>
             )}
 
+            {detailActionError && (
+              <ToastBanner
+                tone="error"
+                message={detailActionError}
+                onDismiss={() => setDetailActionError(null)}
+              />
+            )}
+
             {conflictHint && (
               <div
                 role="alert"
@@ -1133,8 +1317,15 @@ export function InventoryAdjustmentsPage() {
                 <tbody className="divide-y divide-[#E4E4E7]">
                   {detailAdj.items.map((item) => (
                     <tr key={item.variantId}>
-                      <td className="px-3 py-2 font-mono font-semibold text-[#09090B]">
-                        Biến thể #{item.variantId}
+                      <td className="px-3 py-2 text-[#09090B]">
+                        <p className="font-mono font-semibold">
+                          {variantMetaMap[item.variantId]?.sku ?? `Biến thể #${item.variantId}`}
+                        </p>
+                        {variantMetaMap[item.variantId]?.productName && (
+                          <p className="text-[11.5px] text-[#71717A]">
+                            {variantMetaMap[item.variantId].productName}
+                          </p>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums">
                         {formatNumber(item.systemQty)}

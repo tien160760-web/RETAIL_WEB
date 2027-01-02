@@ -191,6 +191,7 @@ export const REFUND_STATUS_META: Record<
 };
 
 export const ITEM_CONDITION_LABELS: Record<string, string> = {
+  GOOD: 'Đủ điều kiện nhập kho',
   RESTOCK: 'Đủ điều kiện nhập kho',
   DAMAGED: 'Hư hỏng (không nhập kho)',
   MIXED: 'Nhập một phần / Hỏng một phần',

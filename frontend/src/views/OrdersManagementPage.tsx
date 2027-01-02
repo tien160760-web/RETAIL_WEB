@@ -223,7 +223,11 @@ export function OrdersManagementPage() {
     }
   };
 
-  const reloadDetailAndList = async (orderId: number, refreshList = true) => {
+  const reloadDetailAndList = async (
+    orderId: number,
+    refreshList = true,
+    preserveForms = false
+  ) => {
     const request = ++detailRequestRef.current;
     setIsLoadingDetail(true);
     setLoadedDetailId(null);
@@ -237,7 +241,23 @@ export function OrdersManagementPage() {
       setDetailOrder(detailRes.data);
       setLoadedDetailId(detailRes.data.orderId);
       setDetailLoadError(null);
-      resetDetailForms(detailRes.data);
+      if (!preserveForms) {
+        resetDetailForms(detailRes.data);
+      } else {
+        if (detailRes.data.orderStatus !== 'PREPARING' || detailRes.data.shipment) {
+          setCarrierName('');
+          setTrackingNumber('');
+          setShipmentFormErrors({});
+        }
+        if (
+          !['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING'].includes(
+            detailRes.data.orderStatus
+          )
+        ) {
+          setCancelOpen(false);
+          setCancelReason('');
+        }
+      }
     } else {
       setLoadedDetailId(null);
       setDetailLoadError(detailRes.error.message);
@@ -256,7 +276,7 @@ export function OrdersManagementPage() {
     if (!res.ok) {
       if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId, true, true);
       return;
     }
 
@@ -285,7 +305,7 @@ export function OrdersManagementPage() {
     if (!res.ok) {
       if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId, true, true);
       return;
     }
 
@@ -331,7 +351,7 @@ export function OrdersManagementPage() {
     if (!res.ok) {
       if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId, true, true);
       return;
     }
 
@@ -372,7 +392,7 @@ export function OrdersManagementPage() {
     if (!res.ok) {
       if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId, true, true);
       return;
     }
 
@@ -405,7 +425,7 @@ export function OrdersManagementPage() {
     if (!res.ok) {
       if (actionRequest !== detailRequestRef.current) return;
       setDetailError(res.error.message);
-      if (res.error.status === 409) await reloadDetailAndList(targetOrderId);
+      if (res.error.status === 409) await reloadDetailAndList(targetOrderId, true, true);
       return;
     }
 
