@@ -147,6 +147,7 @@ class Order(Base, TimestampMixin):
             "'PREPARING', 'SHIPPING', 'COMPLETED', 'CANCELLED')",
             name="chk_orders_order_status",
         ),
+        Index("ix_orders_expiry", "order_status", "payment_status", "created_at", "order_id"),
         Index(
             "idx_orders_branch_status_created",
             "branch_id",

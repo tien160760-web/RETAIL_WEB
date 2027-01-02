@@ -45,6 +45,8 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
           <nav className="customer-nav" aria-label="Điều hướng chính">
             <Link href="/shop">Trang chủ</Link>
             <Link href="/shop/products">Sản phẩm</Link>
+            {isCustomer && <Link href="/customer/account">Tài khoản</Link>}
+            {isCustomer && <Link href="/customer/addresses">Địa chỉ</Link>}
             <a href="/shop#about">Về chúng tôi</a>
           </nav>
 
@@ -62,11 +64,22 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
           <div className="customer-header-actions">
             {currentUser ? (
               <>
-                <span className="customer-user-name" title={currentUser.email}>
-                  <UserRound size={16} /> {currentUser.fullName}
-                </span>
                 {isCustomer ? (
-                  <button className="customer-icon-button" type="button" onClick={handleLogout} title="Đăng xuất">
+                  <Link
+                    href="/customer/account"
+                    className="customer-user-name customer-user-link"
+                    title={`Tài khoản: ${currentUser.email}`}
+                    aria-label="Trang tài khoản khách hàng"
+                  >
+                    <UserRound size={16} /> <span>{currentUser.fullName}</span>
+                  </Link>
+                ) : (
+                  <span className="customer-user-name" title={currentUser.email}>
+                    <UserRound size={16} /> <span>{currentUser.fullName}</span>
+                  </span>
+                )}
+                {isCustomer ? (
+                  <button className="customer-icon-button" type="button" onClick={handleLogout} title="Đăng xuất" aria-label="Đăng xuất">
                     <LogOut size={18} />
                   </button>
                 ) : (
@@ -98,8 +111,17 @@ export function CustomerLayout({ children }: CustomerLayoutProps) {
           </div>
           <div className="customer-footer-links">
             <Link href="/shop/products">Khám phá sản phẩm</Link>
-            <Link href="/customer/login">Tài khoản khách hàng</Link>
-            <Link href="/customer/register">Tạo tài khoản</Link>
+            {isCustomer ? (
+              <>
+                <Link href="/customer/account">Thông tin cá nhân</Link>
+                <Link href="/customer/addresses">Sổ địa chỉ nhận hàng</Link>
+              </>
+            ) : (
+              <>
+                <Link href="/customer/login">Tài khoản khách hàng</Link>
+                <Link href="/customer/register">Tạo tài khoản</Link>
+              </>
+            )}
           </div>
           <div className="customer-footer-copy">© {new Date().getFullYear()} RETAIL.WEB · All rights reserved.</div>
         </div>

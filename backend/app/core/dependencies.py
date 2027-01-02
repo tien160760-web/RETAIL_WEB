@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.rbac import User
+from app.repositories.branch_repository import BranchRepository
 from app.repositories.user_repository import UserRepository
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -85,21 +86,67 @@ def require_branch_access(
         )
     ),
 ) -> User:
-    """Kiểm tra quyền truy cập chi nhánh của quản trị viên hoặc nhân viên được phân công."""
+    """Kiểm tra quyền truy cập chi nhánh theo phân công."""
 
-    user_roles = {user_role.role.role_name for user_role in current_user.user_roles}
+    user_roles = {
+        assignment.role.role_name
+        for assignment in current_user.user_roles
+    }
 
-    # ADMIN được truy cập tất cả chi nhánh
+    # ADMIN được phép truy cập toàn bộ chi nhánh.
     if "ADMIN" in user_roles:
         return current_user
 
-    # Nhân viên chỉ được truy cập chi nhánh được phân công
-    allowed_branch_ids = {access.branch_id for access in current_user.branch_accesses}
+    # Nhân viên phải có đúng một vai trò.
+    if len(user_roles) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Phân quyền nhân viên không hợp lệ",
+        )
 
+    # Nhân viên phải được phân công đúng một chi nhánh.
+    allowed_branch_ids = {
+        access.branch_id
+        for access in current_user.branch_accesses
+    }
+
+    if len(allowed_branch_ids) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Phân công chi nhánh không hợp lệ",
+        )
+
+    # Chỉ cho phép truy cập chi nhánh được phân công.
     if branch_id not in allowed_branch_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Ban khong co quyen truy cap chi nhanh nay",
+            detail="Bạn không có quyền truy cập chi nhánh này",
+        )
+
+    return current_user
+
+
+def require_active_branch_access(
+    branch_id: int,
+    current_user: User = Depends(require_branch_access),
+    db: Session = Depends(get_db),
+) -> User:
+    """Kiểm tra quyền truy cập chi nhánh đang hoạt động."""
+
+    repository = BranchRepository(db)
+
+    branch = repository.get_by_id(branch_id)
+
+    if branch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy chi nhánh",
+        )
+
+    if not branch.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chi nhánh đã ngừng hoạt động",
         )
 
     return current_user

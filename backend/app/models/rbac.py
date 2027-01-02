@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Index, Text, func
+from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Index, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base, TimestampMixin
 
@@ -147,7 +147,15 @@ class UserBranchAccess(Base):
 
 class CustomerAddress(Base, TimestampMixin):
     __tablename__ = "customer_addresses"
-    __table_args__ = (Index("ix_customer_addresses_user_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_customer_addresses_user_id", "user_id"),
+        Index(
+            "uq_customer_addresses_one_default_per_user",
+            "user_id",
+            unique=True,
+            postgresql_where=text("is_default IS TRUE"),
+        ),
+    )
 
     address_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(

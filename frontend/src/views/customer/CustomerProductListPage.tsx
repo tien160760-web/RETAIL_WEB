@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerProductCard } from '../../components/customer/CustomerProductCard';
@@ -211,6 +212,24 @@ export function CustomerProductListPage() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Tìm theo tên hoặc mã SKU..."
           />
+          {search && (
+            <button
+              type="button"
+              className="customer-search-clear"
+              aria-label="Xóa từ khóa tìm kiếm"
+              onClick={() => {
+                setSearch('');
+                if (urlQuery) {
+                  navigateWithParams((next) => {
+                    next.delete('q');
+                    next.delete('page');
+                  });
+                }
+              }}
+            >
+              <X size={15} />
+            </button>
+          )}
           <button type="submit">Tìm kiếm</button>
         </form>
         <label className="customer-sort-control">

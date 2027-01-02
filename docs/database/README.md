@@ -97,7 +97,8 @@
 
 ## 3. Các Quy tắc Toàn vẹn Dữ liệu Quan trọng (Data Integrity Rules)
 
-### 3.1. Ràng buộc khóa & duy nhất (`UNIQUE Constraints`)
+### 3.1. Ràng buộc khóa & duy nhất (`UNIQUE Constraints` / `Partial Unique Indexes`)
+* `customer_addresses`: Partial Unique Index `uq_customer_addresses_one_default_per_user` trên `(user_id) WHERE is_default IS TRUE` (bổ sung ở revision `013`) – Đảm bảo mỗi người dùng chỉ được có tối đa một địa chỉ mặc định.
 * `inventory_levels`: `UNIQUE (branch_id, variant_id)` – Đảm bảo mỗi biến thể tại một chi nhánh chỉ có một bản ghi theo dõi tồn kho duy nhất.
 * `carts`: `UNIQUE (user_id)` – Mỗi khách hàng chỉ có duy nhất một giỏ hàng hoạt động.
 * `cart_items`: `UNIQUE (cart_id, variant_id)` – Biến thể trùng trong giỏ sẽ cộng dồn số lượng.
@@ -109,41 +110,51 @@
 * **Chống âm kho và chống bán vượt tồn:**
   ```sql
   ALTER TABLE inventory_levels 
-  ADD CONSTRAINT chk_inventory_qty_valid 
-  CHECK (on_hand_qty >= 0 AND reserved_qty >= 0 AND on_hand_qty >= reserved_qty);
+  ADD CONSTRAINT chk_inventory_levels_qty_valid 
+  CHECK (on_hand_qty >= 0 AND reserved_qty >= 0 AND reserved_qty <= on_hand_qty);
   ```
 * **Chống điều chuyển nội bộ trùng chi nhánh:**
   ```sql
   ALTER TABLE stock_transfers 
-  ADD CONSTRAINT chk_transfers_distinct_branches 
+  ADD CONSTRAINT chk_stock_transfers_different_branches 
   CHECK (from_branch_id <> to_branch_id);
   ```
-* **Ràng buộc tiến độ nhận hàng:**
+* **Ràng buộc tiến độ nhận hàng & đơn giá nhập:**
   ```sql
   ALTER TABLE purchase_order_items 
   ADD CONSTRAINT chk_po_items_qty_valid 
-  CHECK (ordered_qty > 0 AND received_qty >= 0 AND received_qty <= ordered_qty AND unit_cost > 0);
+  CHECK (ordered_qty > 0 AND received_qty >= 0 AND received_qty <= ordered_qty);
+
+  ALTER TABLE purchase_order_items 
+  ADD CONSTRAINT chk_po_items_cost_valid 
+  CHECK (unit_cost > 0 AND line_total = ordered_qty * unit_cost);
   ```
 * **Ràng buộc đánh giá hợp lệ:**
   ```sql
   ALTER TABLE product_reviews 
-  ADD CONSTRAINT chk_reviews_rating_range 
+  ADD CONSTRAINT chk_product_reviews_rating_range 
   CHECK (rating BETWEEN 1 AND 5);
   ```
 * **Ràng buộc số lượng nhập lại kho khi trả hàng:**
   ```sql
   ALTER TABLE return_items 
-  ADD CONSTRAINT chk_returns_restock_qty 
-  CHECK (requested_qty > 0 AND received_qty >= 0 AND restock_qty >= 0 AND restock_qty <= received_qty);
+  ADD CONSTRAINT chk_return_items_quantity_valid 
+  CHECK (
+      requested_qty > 0
+      AND (received_qty IS NULL OR received_qty >= 0)
+      AND (restock_qty IS NULL OR restock_qty >= 0)
+      AND (received_qty IS NULL OR restock_qty IS NULL OR restock_qty <= received_qty)
+  );
   ```
 
 ### 3.3. Quy tắc cập nhật và xóa dữ liệu (`ON DELETE` / `ON UPDATE`)
-* **`ON DELETE RESTRICT` (Mặc định cho toàn bộ dữ liệu nghiệp vụ):**
-  * Không cho phép xóa vật lý (Hard Delete) đối với `users`, `branches`, `products`, `product_variants`, `suppliers`, `orders`, `purchase_orders`. Khi ngừng hoạt động, cập nhật cờ logic `is_active = FALSE`.
-* **`ON DELETE CASCADE` (Chỉ dùng cho dữ liệu phụ thuộc vòng đời):**
-  * Áp dụng cho: `user_roles`, `role_permissions`, `user_branch_access`, `customer_addresses`, `product_images`, `cart_items`, `order_status_history`.
-* **`ON DELETE SET NULL` (Dành cho người kiểm duyệt/xử lý):**
-  * Áp dụng cho: `branches.manager_user_id`, `orders.processed_by_staff_id`, `orders.cancelled_by`, `stock_transfers.approved_by`.
+* **`ON DELETE RESTRICT` (các FK nghiệp vụ cốt lõi được khóa tường minh ở revision `010` và `012`):**
+  * Chặn xóa vật lý (Hard Delete) đối với các bản ghi đang được tham chiếu như `users`/`branches`/`coupons` (từ `orders`), `suppliers`/`branches`/`users` (từ `purchase_orders`), `orders` (từ `order_items`, `payments`, `shipments`, `coupon_usages`, `returns`, `refunds`), `returns` (từ `refunds`), và `products` (từ `product_variants`). Khi ngừng hoạt động, cập nhật cờ logic `is_active = FALSE`.
+  * Lưu ý: 32 FK còn lại đang dùng mặc định `ON DELETE NO ACTION` của PostgreSQL (chặn xóa tương đương khi không dùng `DEFERRABLE`).
+* **`ON DELETE CASCADE` (dữ liệu phụ thuộc vòng đời):**
+  * Áp dụng cho: `user_roles`, `role_permissions`, `user_branch_access`, `customer_addresses`, `product_images` (theo `products`), `carts`, `cart_items`, `order_status_history`, `coupon_usages` (theo `coupons`/`users`), `product_reviews` (theo `order_items`), `return_items` (theo `returns`).
+* **`ON DELETE SET NULL` (người kiểm duyệt/xử lý/gán quyền):**
+  * Áp dụng cho: `branches.manager_user_id`, `orders.processed_by_staff_id`, `orders.cancelled_by`, `order_status_history.changed_by`, `shipments.updated_by`, `returns.processed_by_staff_id`, `refunds.processed_by`, `stock_transfers.approved_by`, `stock_transfers.received_by`, `inventory_adjustments.approved_by`, `stock_movements.created_by`, `user_roles.assigned_by`, `user_branch_access.assigned_by`.
 
 ---
 
@@ -235,6 +246,8 @@ Các revision tạo thành một chuỗi duy nhất:
 | `010` | Khôi phục index địa chỉ và áp dụng chính sách FK catalog |
 | `011` | Sửa lỗi nhân tổng trong `vw_branch_daily_sales_report` |
 | `012` | Khóa toàn vẹn dữ liệu bằng `CHECK`, chuẩn hóa `ON DELETE` và trigger `updated_at` |
+| `013` | Bổ sung partial unique index `uq_customer_addresses_one_default_per_user` (mỗi user tối đa 1 địa chỉ mặc định) |
+| `014` | Cho phép đơn nháp, kiểm tra thành tiền từng dòng và thêm index tra cứu biến động theo chứng từ. |
 
 `customer_addresses` chỉ được tạo ở revision `002`; các revision `003` trở đi không tạo lại bảng này. Revision `004` là điểm bắt đầu phần catalog, phụ thuộc Auth/RBAC tại `003`.
 Revision `003` bỏ index `customer_addresses.user_id`; revision `010` khôi phục index phục vụ truy vấn theo khách hàng. Metadata dùng naming convention tương thích tên mặc định PostgreSQL cho PK, UNIQUE, CHECK (giữ tên constraint đã khai báo), FK và index, để autogenerate render thao tác drop/recreate có tên.
@@ -409,7 +422,7 @@ WHERE status NOT IN ('PENDING', 'COMPLETED', 'FAILED');
 
 SELECT po_id FROM purchase_orders
 WHERE status NOT IN (
-    'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
+    'DRAFT', 'PENDING_RECEIPT', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'
 );
 
 SELECT transfer_id FROM stock_transfers
@@ -428,6 +441,16 @@ SELECT return_id FROM returns
 WHERE status NOT IN ('REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED');
 ```
 
+Revision `013` bổ sung partial unique index `uq_customer_addresses_one_default_per_user` trên `customer_addresses (user_id) WHERE is_default IS TRUE` để đảm bảo mỗi người dùng chỉ có tối đa một địa chỉ mặc định. Trước khi upgrade `013` trên database có dữ liệu cũ, kiểm tra truy vấn sau phải trả về **0 dòng**:
+
+```sql
+SELECT user_id, COUNT(*) AS default_count
+FROM customer_addresses
+WHERE is_default IS TRUE
+GROUP BY user_id
+HAVING COUNT(*) > 1;
+```
+
 ---
 
 ## 7. Kế hoạch Bộ dữ liệu Lớn (Benchmark Dataset Plan)
@@ -440,3 +463,26 @@ WHERE status NOT IN ('REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED');
 
 ---
 
+
+## Nhập hàng và tồn kho (UC07–09)
+
+Chạy từ `backend/`. Với bản sao dữ liệu 012 hoặc 013 đã sao lưu, chạy
+`psql -v ON_ERROR_STOP=1 -f scripts/preflight_procurement.sql` trên đúng database
+đích qua cấu hình libpq. Đối chiếu chứng từ nếu có lỗi trước khi nâng cấp.
+Migration 014 kiểm tra cả dòng cũ, không tự sửa số tiền. Downgrade về 013
+sẽ thất bại nếu còn đơn DRAFT. ERD giữ nguyên bảng và quan hệ.
+
+1. Cài `python -m pip install -r requirements-test.txt`, cấu hình DATABASE_URL và SECRET_KEY.
+2. Chạy `python -m alembic upgrade head` rồi `python -m alembic check`.
+3. Trên DB dev, chạy `python -m scripts.seed_dev` hai lần. Kiểm tra 2 NCC DEMO-SUP và DEMO-OLD,
+   4 đơn DEMO ở Hà Nội và TP.HCM, 1 phiếu DEMO-RECEIPT. Chạy lại không cộng tồn thêm.
+4. Đặt RETAIL_TEST_DATABASE_URL trỏ tới PostgreSQL riêng có quyền tạo schema,
+   chạy `python -m unittest discover -s tests`. Không dùng DB thật.
+5. Trong Swagger /docs, dùng quản lý Hà Nội xác nhận DEMO-hanoi-DRAFT.
+   Nhân viên kho nhận một phần với UUID mới, gửi lại đúng yêu cầu với cùng UUID.
+   Kiểm tra chỉ có một phiếu mới và mỗi dòng tăng tồn đúng một lần qua
+   `GET /api/v1/inventory/movements`. Xem [API Contract](../backend/api-contract.md).
+
+Giao dịch khóa đơn trước, sau đó khóa tồn theo thứ tự variant_id. Mã phiếu
+duy nhất được tạo từ po_id và Idempotency-Key. Nếu ghi sổ kho thất bại,
+cả phiếu, tồn và số lượng đã nhận đều rollback.
