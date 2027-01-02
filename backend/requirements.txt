@@ -8,3 +8,4 @@ pydantic[email]
 PyJWT
 bcrypt
 python-multipart
+Pillow

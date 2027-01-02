@@ -15,6 +15,7 @@ from app.schemas.branch_schema import (
     BranchResponse,
     BranchListResponse,
 )
+from app.repositories.return_workflow import has_unsettled_returns
 
 
 class BranchService:
@@ -258,6 +259,13 @@ class BranchService:
                     raise AppException(
                         "BRANCH_HAS_PENDING_ADJUSTMENTS",
                         "Không thể ngừng hoạt động chi nhánh còn phiếu kiểm kê chờ duyệt",
+                        409,
+                    )
+
+                if has_unsettled_returns(self.db, branch_id):
+                    raise AppException(
+                        "BRANCH_HAS_UNSETTLED_RETURNS",
+                        "Không thể ngừng hoạt động chi nhánh còn yêu cầu trả hàng hoặc hoàn tiền chưa xử lý",
                         409,
                     )
 

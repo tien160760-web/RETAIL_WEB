@@ -8,6 +8,7 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.addresses import router as address_router
 from app.api.v1.endpoints.staff import router as staff_router
 from app.api.v1.endpoints import catalog
+from app.api.v1.endpoints.returns import router as returns_router
 from app.api.v1.endpoints import stock_operations
 from app.api.v1.endpoints.branches import router as branch_router
 from app.core.exceptions import AppException
@@ -92,6 +93,8 @@ for router in (
 ):
     app.include_router(router, prefix="/api/v1")
 
+
+app.include_router(returns_router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 def health_check():
