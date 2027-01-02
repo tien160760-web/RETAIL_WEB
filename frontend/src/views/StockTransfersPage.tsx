@@ -51,6 +51,7 @@ import {
 } from '../components/admin/AdminUiPrimitives';
 
 interface DraftTransferLine {
+  branchId: number;
   variantId: number;
   sku: string;
   productName: string;
@@ -102,8 +103,11 @@ export function StockTransfersPage() {
   const [toBranchId, setToBranchId] = useState('');
   const [skuSearch, setSkuSearch] = useState('');
   const [inventoryOptions, setInventoryOptions] = useState<InventoryLevelItem[]>([]);
+  const [loadedStockBranchId, setLoadedStockBranchId] = useState<number | null>(null);
+  const [stockLoadError, setStockLoadError] = useState<string | null>(null);
   const [isSearchingStock, setIsSearchingStock] = useState(false);
   const [draftLines, setDraftLines] = useState<DraftTransferLine[]>([]);
+  const stockSearchRequestRef = useRef(0);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formServerError, setFormServerError] = useState<string | null>(null);
   const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
@@ -398,30 +402,51 @@ export function StockTransfersPage() {
     void fetchTransfers();
   }, [fetchTransfers]);
 
+  const selectedFromBranchId = /^\d+$/.test(fromBranchId)
+    ? Number(fromBranchId)
+    : null;
+  const isStockReadyForBranch =
+    selectedFromBranchId !== null &&
+    !isSearchingStock &&
+    loadedStockBranchId === selectedFromBranchId;
+
   useEffect(() => {
-    if (!createOpen || !fromBranchId || !/^\d+$/.test(fromBranchId)) {
+    const request = ++stockSearchRequestRef.current;
+    if (!createOpen || selectedFromBranchId === null) {
       setInventoryOptions([]);
+      setLoadedStockBranchId(null);
+      setStockLoadError(null);
+      setIsSearchingStock(false);
       return;
     }
     let active = true;
+    const targetBranchId = selectedFromBranchId;
+    setInventoryOptions([]);
+    setLoadedStockBranchId(null);
+    setStockLoadError(null);
+    setIsSearchingStock(true);
     const timer = setTimeout(async () => {
-      setIsSearchingStock(true);
       const res = await listAllInventory({
-        branchId: Number(fromBranchId),
+        branchId: targetBranchId,
         q: skuSearch.trim(),
       });
-      if (!active) return;
+      if (!active || request !== stockSearchRequestRef.current) return;
       if (res.ok) {
+        const scoped = res.data.filter((inv) => inv.branchId === targetBranchId);
         mergeVariantMeta(
-          res.data.map((inv) => ({
+          scoped.map((inv) => ({
             variantId: inv.variantId,
             sku: inv.sku,
             productName: inv.productName,
           }))
         );
-        setInventoryOptions(res.data.filter((i) => i.availableQty > 0));
+        setInventoryOptions(scoped.filter((i) => i.availableQty > 0));
+        setLoadedStockBranchId(targetBranchId);
+        setStockLoadError(null);
       } else {
         setInventoryOptions([]);
+        setLoadedStockBranchId(null);
+        setStockLoadError(res.error.message);
       }
       setIsSearchingStock(false);
     }, 250);
@@ -429,11 +454,12 @@ export function StockTransfersPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [createOpen, fromBranchId, skuSearch, mergeVariantMeta]);
+  }, [createOpen, selectedFromBranchId, skuSearch, mergeVariantMeta]);
 
   const openCreateModal = () => {
     const defaultFrom = activeBranches[0] ? String(activeBranches[0].branchId) : '';
     const otherBranches = activeBranches.filter((b) => String(b.branchId) !== defaultFrom);
+    stockSearchRequestRef.current += 1;
     setFromBranchId(defaultFrom);
     if (otherBranches.length > 0) {
       setToBranchMode('select');
@@ -443,6 +469,10 @@ export function StockTransfersPage() {
       setToBranchId('');
     }
     setSkuSearch('');
+    setInventoryOptions([]);
+    setLoadedStockBranchId(null);
+    setStockLoadError(null);
+    setIsSearchingStock(Boolean(defaultFrom));
     setDraftLines([]);
     setFormErrors({});
     setFormServerError(null);
@@ -450,6 +480,13 @@ export function StockTransfersPage() {
   };
 
   const handleAddLine = (inv: InventoryLevelItem) => {
+    if (
+      !isStockReadyForBranch ||
+      selectedFromBranchId === null ||
+      inv.branchId !== selectedFromBranchId
+    ) {
+      return;
+    }
     mergeVariantMeta([
       {
         variantId: inv.variantId,
@@ -461,6 +498,7 @@ export function StockTransfersPage() {
     setDraftLines((prev) => [
       ...prev,
       {
+        branchId: inv.branchId,
         variantId: inv.variantId,
         sku: inv.sku,
         productName: inv.productName,
@@ -475,14 +513,16 @@ export function StockTransfersPage() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmittingCreate) return;
+    if (isSubmittingCreate || !isStockReadyForBranch || selectedFromBranchId === null) {
+      return;
+    }
     setFormServerError(null);
 
     const errors: Record<string, string> = {};
-    const fromId = Number(fromBranchId);
+    const fromId = selectedFromBranchId;
     const toId = Number(toBranchId.trim());
 
-    if (!fromBranchId || !Number.isInteger(fromId) || fromId < 1) {
+    if (!Number.isInteger(fromId) || fromId < 1) {
       errors.fromBranchId = 'Vui lòng chọn chi nhánh xuất hàng.';
     }
     if (!toBranchId.trim() || !Number.isInteger(toId) || toId < 1) {
@@ -492,6 +532,8 @@ export function StockTransfersPage() {
     }
     if (draftLines.length === 0) {
       errors.items = 'Cần chọn ít nhất 1 biến thể sản phẩm để điều chuyển.';
+    } else if (draftLines.some((line) => line.branchId !== fromId)) {
+      errors.items = 'Danh sách biến thể không khớp với kho nguồn đang chọn. Vui lòng chọn lại.';
     } else {
       for (const line of draftLines) {
         const qty = Number(line.shippedQty);
@@ -1052,8 +1094,8 @@ export function StockTransfersPage() {
             <button
               type="submit"
               form="create-transfer-form"
-              disabled={isSubmittingCreate}
-              className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              disabled={isSubmittingCreate || !isStockReadyForBranch}
+              className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {isSubmittingCreate && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Lập phiếu điều chuyển</span>
@@ -1078,9 +1120,18 @@ export function StockTransfersPage() {
               <select
                 value={fromBranchId}
                 onChange={(e) => {
-                  setFromBranchId(e.target.value);
+                  const nextFrom = e.target.value;
+                  stockSearchRequestRef.current += 1;
+                  setFromBranchId(nextFrom);
+                  if (toBranchId && toBranchId === nextFrom) {
+                    setToBranchId('');
+                  }
+                  setInventoryOptions([]);
+                  setLoadedStockBranchId(null);
+                  setStockLoadError(null);
+                  setIsSearchingStock(Boolean(nextFrom));
                   setDraftLines([]);
-                  setFormErrors((f) => ({ ...f, fromBranchId: '', toBranchId: '' }));
+                  setFormErrors((f) => ({ ...f, fromBranchId: '', toBranchId: '', items: '' }));
                 }}
                 className="w-full h-[38px] px-3 rounded-[8px] border border-[#E4E4E7] bg-white text-[13px] outline-none focus:border-[#18181B]"
               >
@@ -1170,13 +1221,25 @@ export function StockTransfersPage() {
 
             {fromBranchId && (
               <div className="max-h-[160px] overflow-y-auto rounded-[8px] border border-[#E4E4E7] divide-y divide-[#E4E4E7]">
-                {inventoryOptions.length === 0 ? (
+                {isSearchingStock ? (
+                  <p className="p-3 text-[12.5px] text-[#71717A] text-center">
+                    Đang tải tồn kho của kho nguồn đã chọn...
+                  </p>
+                ) : stockLoadError ? (
+                  <p className="p-3 text-[12.5px] text-[#DC2626] text-center">
+                    {stockLoadError}
+                  </p>
+                ) : inventoryOptions.length === 0 ? (
                   <p className="p-3 text-[12.5px] text-[#71717A] text-center">
                     Không có biến thể khả dụng nào phù hợp tại kho nguồn.
                   </p>
                 ) : (
                   inventoryOptions.map((inv) => {
                     const added = draftLines.some((l) => l.variantId === inv.variantId);
+                    const canAdd =
+                      !added &&
+                      isStockReadyForBranch &&
+                      inv.branchId === selectedFromBranchId;
                     return (
                       <div
                         key={inv.variantId}
@@ -1193,9 +1256,9 @@ export function StockTransfersPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={added}
+                          disabled={!canAdd}
                           onClick={() => handleAddLine(inv)}
-                          className="h-[28px] px-2.5 rounded-[6px] btn-glass text-[12px] font-medium disabled:opacity-50 cursor-pointer shrink-0"
+                          className="h-[28px] px-2.5 rounded-[6px] btn-glass text-[12px] font-medium disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
                         >
                           {added ? 'Đã thêm' : 'Thêm'}
                         </button>
