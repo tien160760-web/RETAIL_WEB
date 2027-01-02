@@ -32,7 +32,7 @@ export function LoginPage() {
     if (isAuthChecking || !currentUser) return;
     const fromPath = searchParams.get('from');
     const isSafePath = Boolean(
-      fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
+      fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//') && !/[\\\x00-\x20\x7f]/.test(fromPath)
     );
     if (currentUser.role === 'CUSTOMER') {
       router.replace(isSafePath && fromPath!.startsWith('/shop') ? fromPath! : '/shop');

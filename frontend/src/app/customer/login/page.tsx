@@ -14,7 +14,7 @@ function CustomerLoginInner() {
   useEffect(() => {
     if (!isAuthChecking && currentUser) {
       const from = searchParams.get('from');
-      const isSafe = Boolean(from && from.startsWith('/') && !from.startsWith('//'));
+      const isSafe = Boolean(from && from.startsWith('/') && !from.startsWith('//') && !/[\\\x00-\x20\x7f]/.test(from));
       if (currentUser.role === 'CUSTOMER') {
         const isAllowedForCustomer =
           isSafe &&

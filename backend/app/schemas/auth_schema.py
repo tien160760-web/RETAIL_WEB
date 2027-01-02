@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 def validate_password_bytes(value: str) -> str:
@@ -23,6 +23,18 @@ class RegisterRequest(BaseModel):
     password: Password = Field(min_length=8)
     full_name: str = Field(min_length=1, max_length=100)
     phone: str | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="after")
+    def production_password_policy(self):
+        # Apply to new customers and StaffCreateRequest, not existing logins.
+        from app.core.config import settings
+        if settings.PRODUCTION:
+            folded = self.password.casefold()
+            if (len(self.password) < 12 or len(set(self.password)) < 4
+                    or self.password.isdecimal()
+                    or folded in {self.username.casefold(), str(self.email).casefold()}):
+                raise ValueError("Mật khẩu mới cần ít nhất 12 ký tự và không được quá dễ đoán")
+        return self
 
 
 class LoginRequest(BaseModel):

@@ -1,0 +1,380 @@
+[
+  {
+    "slug": "iphone-15",
+    "name": "Apple iPhone 15",
+    "sku": "REF-IPHONE15-128GB",
+    "size": "128 GB",
+    "reference_price_vnd": 21390000,
+    "source_url": "https://cellphones.com.vn/mobile/apple/iphone-15.html",
+    "observed_on": "2027-01-02",
+    "category": "Điện thoại",
+    "category_slug": "dien-thoai",
+    "images": [
+      {
+        "path": "/catalog-real/iphone-15-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Back_of_iPhone_15.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/f9/Back_of_iPhone_15.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "ThePhotoGraphIc",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "b8f284b16a09d197f4b12992e94527ee4b5acd673da004b1e461bcc435e0c10d"
+      },
+      {
+        "path": "/catalog-real/iphone-15-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Back_and_side_of_iPhone_15.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Back_and_side_of_iPhone_15.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "Kyu3",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "97ff989119982c2b02f67171c6bfd68d30e5a3ce7f99698c6b08337bd9aed595"
+      },
+      {
+        "path": "/catalog-real/iphone-15-3.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_15.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/93/IPhone_15.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "Kyu3",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "010fa19808b260ebce1a3e8f9908307413e826e66c738ec96da932da14d36373"
+      }
+    ]
+  },
+  {
+    "slug": "iphone-16",
+    "name": "Apple iPhone 16",
+    "sku": "REF-IPHONE16-128GB",
+    "size": "128 GB",
+    "reference_price_vnd": 24490000,
+    "source_url": "https://cellphones.com.vn/mobile/dien-thoai-cau-hinh-cao.html",
+    "observed_on": "2027-01-02",
+    "category": "Điện thoại",
+    "category_slug": "dien-thoai",
+    "images": [
+      {
+        "path": "/catalog-real/iphone-16-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Back_of_iPhone_16.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Back_of_iPhone_16.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "Kyu3a",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "431c73bbd75592cc4e38abe97169acf786cabb31364d9863ca8373ff5b729798"
+      },
+      {
+        "path": "/catalog-real/iphone-16-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Back_of_iPhone_16_-_2.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Back_of_iPhone_16_-_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "Kyu3a",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "41d60a05c15395958221734f7a16fe70000dd98b1c37a3ddfd7a0a33049c0937"
+      },
+      {
+        "path": "/catalog-real/iphone-16-3.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Back_view_of_iPhone_16_in_Pink.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/Back_view_of_iPhone_16_in_Pink.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "メイド理世",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "5940e2e353f5cf994d26f67766ff27de6beedb0032197ad1fda3c48a6460719d"
+      }
+    ]
+  },
+  {
+    "slug": "ipad-air-11-m3",
+    "name": "Apple iPad Air 11 inch M3 Wi-Fi",
+    "sku": "REF-IPADAIR11M3-256GB",
+    "size": "256 GB",
+    "reference_price_vnd": 20990000,
+    "source_url": "https://cellphones.com.vn/tablet/ipad-air/ipad-air-m3.html",
+    "observed_on": "2027-01-02",
+    "category": "Máy tính bảng",
+    "category_slug": "may-tinh-bang",
+    "images": [
+      {
+        "path": "/catalog-real/ipad-air-11-m3-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPad_Air_11-inch_(M3).jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/74/IPad_Air_11-inch_%28M3%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "5bc6d27836203a2fd06cb38d0a5c180e710ba46518ac185d11bf1800e6c32d89"
+      },
+      {
+        "path": "/catalog-real/ipad-air-11-m3-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPad_Air_11-inch_(M3)_backside.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/IPad_Air_11-inch_%28M3%29_backside.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "62c45c81495dbef25f509d6c044d4cf064c02e6be7a3b044fc5bb70e0b8295f6"
+      }
+    ]
+  },
+  {
+    "slug": "samsung-galaxy-s25-ultra",
+    "name": "Samsung Galaxy S25 Ultra",
+    "sku": "REF-SAMSUNGGALAXYS25ULTRA-12GB-256GB",
+    "size": "12 GB / 256 GB",
+    "reference_price_vnd": 26990000,
+    "source_url": "https://cellphones.com.vn/mobile.html?itm=menu%5C",
+    "observed_on": "2027-01-02",
+    "category": "Điện thoại",
+    "category_slug": "dien-thoai",
+    "images": [
+      {
+        "path": "/catalog-real/samsung-galaxy-s25-ultra-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Samsung_Galaxy_S25_Ultra_phone%27s_screen.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/62/Samsung_Galaxy_S25_Ultra_phone%27s_screen.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "HuangWending18072009",
+        "license": "CC0",
+        "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "fcc738d0f34426c13df5b7c0728b4c1b452c194be05612f7c0c8c7d17060827d"
+      },
+      {
+        "path": "/catalog-real/samsung-galaxy-s25-ultra-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Rear_view_of_the_Samsung_Galaxy_S25_Ultra_smartphone.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/60/Rear_view_of_the_Samsung_Galaxy_S25_Ultra_smartphone.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "HuangWending18072009",
+        "license": "CC0",
+        "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "ae0b88b7dd38e0e86e52fd71bccb33bfa6460411446019ddafbd4f5da5682d3b"
+      },
+      {
+        "path": "/catalog-real/samsung-galaxy-s25-ultra-3.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Samsung_Galaxy_S25_Ultra_smartphone_-_side_view.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Samsung_Galaxy_S25_Ultra_smartphone_-_side_view.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "HuangWending18072009",
+        "license": "CC0",
+        "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "fdb55663918a0b74596325c3fc1c54e48fde776b879c39fe75af5cc1e164e28e"
+      }
+    ]
+  },
+  {
+    "slug": "iphone-17",
+    "name": "Apple iPhone 17",
+    "sku": "REF-IPHONE17-256GB",
+    "size": "256 GB",
+    "reference_price_vnd": 28890000,
+    "source_url": "https://cellphones.com.vn/mobile.html?itm=menu%5C",
+    "observed_on": "2027-01-02",
+    "category": "Điện thoại",
+    "category_slug": "dien-thoai",
+    "images": [
+      {
+        "path": "/catalog-real/iphone-17-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_17_(Lavender)_-_Backside.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/IPhone_17_%28Lavender%29_-_Backside.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "AzureSaturn",
+        "license": "CC0",
+        "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "c4a9e974919697ab0da637486df2327dee116b72944cb17c74adf8ad49e4c1ba"
+      },
+      {
+        "path": "/catalog-real/iphone-17-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_17_unboxing.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/IPhone_17_unboxing.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "30c03905337e50644a9da98e39932f7ea051cdd36f959e2a037eadc31ec0bc96"
+      },
+      {
+        "path": "/catalog-real/iphone-17-3.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:White_iPhone_17.jpg",
+        "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/8f/White_iPhone_17.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+        "author": "Ahmad Ali Karim",
+        "license": "CC0",
+        "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "40791f3d774ea1ef0fac097407911ccdecf48625a5f65cbfdf00df6157894656"
+      }
+    ]
+  },
+  {
+    "slug": "ipad-mini-7",
+    "name": "Apple iPad mini 7 (A17 Pro) Wi-Fi",
+    "sku": "REF-IPADMINI7-256GB",
+    "size": "256 GB",
+    "reference_price_vnd": 18590000,
+    "source_url": "https://cellphones.com.vn/ipad-mini-7-256gb.html?product_id=93188",
+    "observed_on": "2027-01-02",
+    "category": "Máy tính bảng",
+    "category_slug": "may-tinh-bang",
+    "images": [
+      {
+        "path": "/catalog-real/ipad-mini-7-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPad_mini_%28A17_Pro%29_frontside.jpg",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "73b0f8f724825a45065a175b9769397614235b0a8e821f757d20f71121627449"
+      },
+      {
+        "path": "/catalog-real/ipad-mini-7-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPad_mini_%28A17_Pro%29_backside.jpg",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "c515726cfb05a0612f8c3f6121e194a550e9719b29a208a60460fcd84b75ab12"
+      }
+    ]
+  },
+  {
+    "slug": "iphone-16-pro-max",
+    "name": "Apple iPhone 16 Pro Max",
+    "sku": "REF-IPHONE16PROMAX-256GB",
+    "size": "256 GB",
+    "reference_price_vnd": 34990000,
+    "source_url": "https://cellphones.com.vn/iphone-16-pro-max.html?product_id=90169",
+    "observed_on": "2027-01-02",
+    "category": "Điện thoại",
+    "category_slug": "dien-thoai",
+    "images": [
+      {
+        "path": "/catalog-real/iphone-16-pro-max-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_16_Pro_Max_%2854252162653%29.jpg",
+        "author": "メイド理世",
+        "license": "CC BY-SA 2.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "f310a663f23cb28fc535b9e46f822bcaee7ac1cb7ad07fce906bae1d8146562b"
+      },
+      {
+        "path": "/catalog-real/iphone-16-pro-max-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_16_Pro_Max_%2854252176444%29.jpg",
+        "author": "メイド理世",
+        "license": "CC BY-SA 2.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "833d20d9707c66057e599e3b9da801636822cc2d21f68ad07181adc2d1d32f07"
+      },
+      {
+        "path": "/catalog-real/iphone-16-pro-max-4.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_16_Pro_Max_%2854252162478%29.jpg",
+        "author": "メイド理世",
+        "license": "CC BY-SA 2.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "227b0f4fa4a750aa11955cb62e3119f5588e349b30b52901f8b57989558b3119"
+      }
+    ]
+  },
+  {
+    "slug": "iphone-17-pro",
+    "name": "Apple iPhone 17 Pro",
+    "sku": "REF-IPHONE17PRO-256GB",
+    "size": "256 GB",
+    "reference_price_vnd": 32590000,
+    "source_url": "https://cellphones.com.vn/iphone-17-pro.html?product_id=112599",
+    "observed_on": "2027-01-02",
+    "category": "Điện thoại",
+    "category_slug": "dien-thoai",
+    "images": [
+      {
+        "path": "/catalog-real/iphone-17-pro-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_17_Pro_%28Silver%29_-_Backside.jpg",
+        "author": "AzureSaturn",
+        "license": "CC0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "f29170ee9c0e81c19bd107c643c45e342faf76066e21cb8b0a5526da7d66af7f"
+      },
+      {
+        "path": "/catalog-real/iphone-17-pro-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_17_Pro_backside_%28Cosmic_Orange%29_%28Oct_1%2C_2025%29.jpg",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "10a27e1f8df3f9ec9d9fd5a5faf1951e84fbe41549b02a24b1ec7f0a01c9c67e"
+      },
+      {
+        "path": "/catalog-real/iphone-17-pro-3.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPhone_17_Pro_backside_%28Deep_Blue%29_%28Oct_1%2C_2025%29.jpg",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "dbfd2938655c095301946a708383431e8d6208891ebaf3f22986658762d4710c"
+      }
+    ]
+  },
+  {
+    "slug": "ipad-a16",
+    "name": "Apple iPad (A16, Gen 11) Wi-Fi",
+    "sku": "REF-IPADA16-128GB",
+    "size": "128 GB",
+    "reference_price_vnd": 12090000,
+    "source_url": "https://cellphones.com.vn/ipad-a16-11-inch.html?product_id=101718",
+    "observed_on": "2027-01-02",
+    "category": "Máy tính bảng",
+    "category_slug": "may-tinh-bang",
+    "images": [
+      {
+        "path": "/catalog-real/ipad-a16-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:IPad_%28A16%29_backside.jpg",
+        "author": "茅野ふたば",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "48cfc7f4a9ff15d999150612e4b1f94e4d925c043d8c79f3dff3e22c05d2d540"
+      },
+      {
+        "path": "/catalog-real/ipad-a16-3.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:A16_iPad_with_Magic_Keyboard_on_display.png",
+        "author": "AzureSaturn",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "modified": "Resized Wikimedia thumbnail; converted to JPEG",
+        "sha256": "c1768a18b737b50dc96385969c0d0dc533e473f7d8aa5f24e050ce2dc947a5bc"
+      }
+    ]
+  },
+  {
+    "slug": "macbook-neo",
+    "name": "Apple MacBook Neo 13 inch A18 Pro",
+    "sku": "REF-MACBOOKNEO-8GB-256GB",
+    "size": "8 GB / 256 GB",
+    "reference_price_vnd": 18890000,
+    "source_url": "https://cellphones.com.vn/macbook-neo-13-a18-pro-6-cpu-5-gpu-8gb-256gb.html?product_id=125875",
+    "observed_on": "2027-01-02",
+    "category": "Laptop",
+    "category_slug": "laptop",
+    "images": [
+      {
+        "path": "/catalog-real/macbook-neo-1.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:MacBook_Neo-5594.jpg",
+        "author": "GodeNehler",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "0d84dfb243a8abf744403d63af862c3c3823ce6d54d2419d1803251838e62578"
+      },
+      {
+        "path": "/catalog-real/macbook-neo-2.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:MacBook_Neo-5588.jpg",
+        "author": "GodeNehler",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "modified": "Resized Wikimedia thumbnail",
+        "sha256": "a4c2e7e2b1e08f6fa8b4afcc7bed0165d6d661edaab1e1a89839965aae6a045b"
+      }
+    ]
+  }
+]
