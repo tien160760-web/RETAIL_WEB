@@ -5,13 +5,17 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Package,
   RefreshCw,
   ShieldCheck,
+  ShoppingCart,
+  Star,
   Truck,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import type { CatalogProduct, ProductVariantItem } from '../../types/dashboard';
 import { useCustomerCategories } from '../../hooks/useCustomerCatalog';
 import {
@@ -20,6 +24,12 @@ import {
   fetchCustomerProductById,
   subscribeCatalogChanged,
 } from '../../services/customerCatalog';
+import { addCartItem, formatDateTimeVi } from '../../services/customerSales';
+import {
+  type ProductReviewsPage,
+  fetchProductReviews,
+} from '../../services/customerAfterSales';
+import { isUnauthorizedError } from '../../services/customerAccount';
 import { useAdminContext } from '../../context/AdminContext';
 
 function formatVnd(value: number) {
@@ -53,10 +63,11 @@ function hasDuplicateColorSize(variants: ProductVariantItem[]): boolean {
 }
 
 export function CustomerProductDetailPage() {
+  const router = useRouter();
   const params = useParams<{ id?: string | string[] }>();
   const id = Array.isArray(params?.id) ? params.id[0] ?? '' : params?.id ?? '';
   const { categories } = useCustomerCategories();
-  const { currentUser } = useAdminContext();
+  const { currentUser, logout } = useAdminContext();
 
   const [product, setProduct] = useState<CatalogProduct | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,6 +77,107 @@ export function CustomerProductDetailPage() {
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [selectedImage, setSelectedImage] = useState('');
   const [errorInfo, setErrorInfo] = useState<CustomerErrorInfo | null>(null);
+
+  // UC13: Add to cart state
+  const [quantity, setQuantity] = useState(1);
+  const [addingToCart, setAddingToCart] = useState(false);
+  const [cartFeedback, setCartFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const addCartLockRef = useRef(false);
+
+  // UC22: Public reviews state
+  const [reviewsPage, setReviewsPage] = useState<ProductReviewsPage | null>(null);
+  const [reviewsCurrentPage, setReviewsCurrentPage] = useState(1);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCartFeedback(null);
+    setQuantity(1);
+  }, [currentUser?.id, id]);
+
+  useEffect(() => {
+    setReviewsCurrentPage(1);
+  }, [id]);
+
+  const loadReviews = useCallback(
+    async (targetPage: number) => {
+      if (!id || !/^\d+$/.test(id)) return;
+      setReviewsLoading(true);
+      setReviewsError(null);
+      try {
+        const result = await fetchProductReviews(id, {
+          page: targetPage,
+          pageSize: 10,
+        });
+        setReviewsPage(result);
+      } catch (err: unknown) {
+        const info = classifyCustomerError(err);
+        if (info.kind === 'not_found') {
+          setReviewsPage({ items: [], page: 1, page_size: 10, total: 0, totalPages: 1 });
+        } else {
+          setReviewsError(info.message);
+        }
+      } finally {
+        setReviewsLoading(false);
+      }
+    },
+    [id]
+  );
+
+  useEffect(() => {
+    if (product && !notFound) {
+      void loadReviews(reviewsCurrentPage);
+    }
+  }, [product, notFound, reviewsCurrentPage, loadReviews]);
+
+  async function handleAddToCart() {
+    if (!selectedVariant?.variantId || addCartLockRef.current || addingToCart) return;
+    if (!currentUser) {
+      router.push(`/customer/login?from=${encodeURIComponent(`/shop/products/${id}`)}`);
+      return;
+    }
+    if (currentUser.role !== 'CUSTOMER') {
+      setCartFeedback({
+        kind: 'error',
+        message: 'Chỉ tài khoản khách hàng (CUSTOMER) mới có thể thêm sản phẩm vào giỏ hàng.',
+      });
+      return;
+    }
+
+    const safeQty = Math.max(1, Math.min(999, Math.floor(quantity) || 1));
+    addCartLockRef.current = true;
+    setAddingToCart(true);
+    setCartFeedback(null);
+    try {
+      await addCartItem(selectedVariant.variantId, safeQty);
+      setCartFeedback({
+        kind: 'success',
+        message: `Đã thêm ${safeQty} sản phẩm (${selectedVariant.sku}) vào giỏ hàng.`,
+      });
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) {
+        logout();
+        router.replace(
+          `/customer/login?expired=1&from=${encodeURIComponent(`/shop/products/${id}`)}`
+        );
+        return;
+      }
+      const info = classifyCustomerError(err);
+      setCartFeedback({
+        kind: 'error',
+        message: info.message,
+      });
+      if (info.code === 'UNAVAILABLE' || info.kind === 'not_found') {
+        void loadProduct(false);
+      }
+    } finally {
+      addCartLockRef.current = false;
+      setAddingToCart(false);
+    }
+  }
 
   const requestIdRef = useRef(0);
   const lastRevalidateAtRef = useRef(0);
@@ -567,17 +679,95 @@ export function CustomerProductDetailPage() {
             </div>
           )}
 
+          {selectedVariant && selectedVariant.variantId && (!currentUser || currentUser.role === 'CUSTOMER') && (
+            <div className="customer-detail-cart-row">
+              <div className="customer-qty-stepper" aria-label="Chọn số lượng">
+                <button
+                  type="button"
+                  aria-label="Giảm số lượng"
+                  disabled={addingToCart || quantity <= 1}
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  value={quantity}
+                  aria-label="Số lượng"
+                  disabled={addingToCart}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value);
+                    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 999) {
+                      setQuantity(parsed);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Tăng số lượng"
+                  disabled={addingToCart || quantity >= 999}
+                  onClick={() => setQuantity((q) => Math.min(999, q + 1))}
+                >
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                className="customer-button customer-button-dark"
+                disabled={addingToCart || stock === 0}
+                onClick={() => void handleAddToCart()}
+              >
+                <ShoppingCart size={16} />
+                <span>
+                  {addingToCart
+                    ? 'Đang thêm...'
+                    : currentUser
+                      ? 'Thêm vào giỏ hàng'
+                      : 'Đăng nhập để thêm vào giỏ'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {cartFeedback && (
+            <div
+              className={`${
+                cartFeedback.kind === 'success'
+                  ? 'customer-success-message'
+                  : 'customer-error-message'
+              } customer-detail-cart-feedback`}
+              role={cartFeedback.kind === 'success' ? 'status' : 'alert'}
+            >
+              <span>{cartFeedback.message}</span>
+              {cartFeedback.kind === 'success' && (
+                <Link href="/shop/cart">Xem giỏ hàng</Link>
+              )}
+            </div>
+          )}
+
           <div className="customer-detail-actions">
             {currentUser?.role === 'CUSTOMER' ? (
-              <Link href="/shop/products" className="customer-button customer-button-dark">
+              <Link href="/shop/products" className="customer-button customer-button-outline">
+                Tiếp tục mua sắm
+              </Link>
+            ) : currentUser ? (
+              <Link href="/shop/products" className="customer-button customer-button-outline">
                 Tiếp tục mua sắm
               </Link>
             ) : (
-              <Link href="/customer/login" className="customer-button customer-button-dark">
+              <Link href="/customer/login" className="customer-button customer-button-outline">
                 Đăng nhập để mua hàng
               </Link>
             )}
           </div>
+
+          {currentUser && currentUser.role !== 'CUSTOMER' && (
+            <p className="customer-field-hint" style={{ marginTop: 10 }}>
+              Tài khoản nội bộ chỉ xem sản phẩm, không tạo giỏ hàng khách hàng.
+            </p>
+          )}
 
           <div className="customer-detail-promises">
             <div>
@@ -591,6 +781,99 @@ export function CustomerProductDetailPage() {
           </div>
         </section>
       </div>
+
+      {/* UC22: Đánh giá sản phẩm công khai */}
+      <section className="customer-reviews-section" aria-label="Đánh giá sản phẩm">
+        <div className="customer-reviews-header">
+          <div>
+            <span className="customer-eyebrow">NHẬN XÉT TỪ KHÁCH ĐÃ MUA</span>
+            <h2>
+              Đánh giá sản phẩm
+              {reviewsPage && reviewsPage.total > 0 ? ` (${reviewsPage.total})` : ''}
+            </h2>
+          </div>
+        </div>
+
+        {reviewsLoading ? (
+          <div className="customer-loading">Đang tải đánh giá...</div>
+        ) : reviewsError ? (
+          <div className="customer-error-state" role="alert">
+            <AlertCircle size={24} />
+            <p>{reviewsError}</p>
+            <button
+              type="button"
+              className="customer-button customer-button-outline"
+              onClick={() => void loadReviews(reviewsCurrentPage)}
+            >
+              <RefreshCw size={14} /> Thử lại
+            </button>
+          </div>
+        ) : !reviewsPage || reviewsPage.items.length === 0 ? (
+          <div className="customer-empty-state">
+            <Star size={28} strokeWidth={1.5} />
+            <h3>Chưa có đánh giá nào</h3>
+            <p>Khách hàng đã nhận đơn hàng có thể gửi đánh giá trong mục Đơn hàng của tôi.</p>
+          </div>
+        ) : (
+          <>
+            <div className="customer-review-list">
+              {reviewsPage.items.map((review, index) => (
+                <article
+                  key={`${review.created_at}-${index}`}
+                  className="customer-review-card"
+                >
+                  <div className="customer-review-card-top">
+                    <div className="customer-stars" aria-label={`${review.rating} trên 5 sao`}>
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                          key={star}
+                          size={15}
+                          fill={star <= review.rating ? '#d29112' : 'none'}
+                          color={star <= review.rating ? '#d29112' : '#cbd2c8'}
+                        />
+                      ))}
+                    </div>
+                    <small style={{ color: '#7b8578', fontSize: 12 }}>
+                      {formatDateTimeVi(review.created_at)}
+                    </small>
+                  </div>
+                  <p>{review.comment || 'Không có nội dung nhận xét.'}</p>
+                </article>
+              ))}
+            </div>
+
+            {reviewsPage.totalPages > 1 && (
+              <nav className="customer-pagination" aria-label="Phân trang đánh giá">
+                <button
+                  type="button"
+                  className="customer-pagination-nav"
+                  disabled={reviewsCurrentPage <= 1 || reviewsLoading}
+                  onClick={() => setReviewsCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft size={16} />
+                  <span>Trang trước</span>
+                </button>
+                <span style={{ fontSize: 12, color: '#566254' }}>
+                  Trang {reviewsPage.page}/{reviewsPage.totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="customer-pagination-nav"
+                  disabled={reviewsCurrentPage >= reviewsPage.totalPages || reviewsLoading}
+                  onClick={() =>
+                    setReviewsCurrentPage((p) =>
+                      Math.min(reviewsPage.totalPages, p + 1)
+                    )
+                  }
+                >
+                  <span>Trang sau</span>
+                  <ChevronRight size={16} />
+                </button>
+              </nav>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }

@@ -3,16 +3,22 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  ArrowLeftRight,
+  BarChart3,
   Building2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   FolderTree,
   Package,
   PackageCheck,
   PlusCircle,
+  RotateCcw,
   ShieldCheck,
+  ShoppingBag,
   Store,
+  TicketPercent,
   Truck,
   Users,
   Warehouse,
@@ -57,6 +63,19 @@ export function Sidebar({
 
   const navGroups: MenuGroupDef[] = [
     {
+      id: 'reports',
+      heading: 'Tổng quan & Báo cáo',
+      items: [
+        {
+          id: 'reports',
+          label: 'Báo cáo thống kê',
+          path: '/reports',
+          icon: BarChart3,
+          allowedRoles: ['ADMIN', 'BRANCH_MANAGER'],
+        },
+      ],
+    },
+    {
       id: 'catalog',
       heading: 'Danh mục & Sản phẩm',
       items: [
@@ -82,6 +101,13 @@ export function Sidebar({
           label: 'Quản lý Danh mục',
           path: '/categories',
           icon: FolderTree,
+          allowedRoles: ['ADMIN'],
+        },
+        {
+          id: 'coupons',
+          label: 'Mã giảm giá',
+          path: '/coupons',
+          icon: TicketPercent,
           allowedRoles: ['ADMIN'],
         },
       ],
@@ -117,6 +143,40 @@ export function Sidebar({
           path: '/inventory',
           icon: Warehouse,
           allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF', 'SALES_STAFF'],
+        },
+        {
+          id: 'stock-transfers',
+          label: 'Điều chuyển kho',
+          path: '/stock-transfers',
+          icon: ArrowLeftRight,
+          allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF'],
+        },
+        {
+          id: 'inventory-adjustments',
+          label: 'Kiểm kê kho',
+          path: '/inventory-adjustments',
+          icon: ClipboardCheck,
+          allowedRoles: ['ADMIN', 'BRANCH_MANAGER', 'WAREHOUSE_STAFF'],
+        },
+      ],
+    },
+    {
+      id: 'sales-aftersales',
+      heading: 'Bán hàng & Sau bán',
+      items: [
+        {
+          id: 'orders',
+          label: 'Đơn bán & Giao hàng',
+          path: '/orders',
+          icon: ShoppingBag,
+          allowedRoles: ['SALES_STAFF'],
+        },
+        {
+          id: 'returns',
+          label: 'Trả hàng & Hoàn tiền',
+          path: '/returns',
+          icon: RotateCcw,
+          allowedRoles: ['SALES_STAFF'],
         },
       ],
     },

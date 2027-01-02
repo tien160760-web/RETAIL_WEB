@@ -1,0 +1,105 @@
+ANALYZE
+ANALYZE
+BEGIN
+DROP INDEX
+before
+Seq Scan on stock_movements  (cost=0.00..2735.00 rows=1 width=66) (actual time=0.232..104.009 rows=1 loops=1)
+  Filter: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Rows Removed by Filter: 99999
+  Buffers: shared hit=32 read=1203
+Planning:
+  Buffers: shared hit=66 read=4
+Planning Time: 0.975 ms
+Execution Time: 104.040 ms
+Limit  (cost=434.15..434.17 rows=10 width=12) (actual time=4.257..4.261 rows=10 loops=1)
+  Buffers: shared hit=32 read=214
+  ->  Sort  (cost=434.15..434.22 rows=30 width=12) (actual time=4.255..4.257 rows=10 loops=1)
+        Sort Key: created_at DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=32 read=214
+        ->  Seq Scan on orders  (cost=0.00..433.50 rows=30 width=12) (actual time=0.021..4.120 rows=30 loops=1)
+              Filter: (customer_user_id = 42)
+              Rows Removed by Filter: 14970
+              Buffers: shared hit=32 read=214
+Planning:
+  Buffers: shared hit=43 read=4
+Planning Time: 0.619 ms
+Execution Time: 4.277 ms
+Seq Scan on stock_movements  (cost=0.00..2735.00 rows=1 width=66) (actual time=0.105..34.508 rows=1 loops=1)
+  Filter: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Rows Removed by Filter: 99999
+  Buffers: shared hit=1235
+Planning Time: 0.063 ms
+Execution Time: 34.526 ms
+Limit  (cost=434.15..434.17 rows=10 width=12) (actual time=3.448..3.451 rows=10 loops=1)
+  Buffers: shared hit=246
+  ->  Sort  (cost=434.15..434.22 rows=30 width=12) (actual time=3.446..3.448 rows=10 loops=1)
+        Sort Key: created_at DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=246
+        ->  Seq Scan on orders  (cost=0.00..433.50 rows=30 width=12) (actual time=0.015..3.428 rows=30 loops=1)
+              Filter: (customer_user_id = 42)
+              Rows Removed by Filter: 14970
+              Buffers: shared hit=246
+Planning Time: 0.235 ms
+Execution Time: 3.470 ms
+Seq Scan on stock_movements  (cost=0.00..2735.00 rows=1 width=66) (actual time=1.366..659.961 rows=1 loops=1)
+  Filter: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Rows Removed by Filter: 99999
+  Buffers: shared hit=1235
+Planning Time: 1.262 ms
+Execution Time: 677.667 ms
+Limit  (cost=434.15..434.17 rows=10 width=12) (actual time=5.228..5.232 rows=10 loops=1)
+  Buffers: shared hit=246
+  ->  Sort  (cost=434.15..434.22 rows=30 width=12) (actual time=5.227..5.229 rows=10 loops=1)
+        Sort Key: created_at DESC
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=246
+        ->  Seq Scan on orders  (cost=0.00..433.50 rows=30 width=12) (actual time=0.016..5.209 rows=30 loops=1)
+              Filter: (customer_user_id = 42)
+              Rows Removed by Filter: 14970
+              Buffers: shared hit=246
+Planning Time: 0.234 ms
+Execution Time: 5.255 ms
+ROLLBACK
+after
+Index Scan using ix_movement_reference on stock_movements  (cost=0.42..8.44 rows=1 width=66) (actual time=0.032..0.033 rows=1 loops=1)
+  Index Cond: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Buffers: shared hit=1 read=3
+Planning:
+  Buffers: shared hit=20 read=1
+Planning Time: 0.255 ms
+Execution Time: 0.050 ms
+Limit  (cost=0.29..40.43 rows=10 width=12) (actual time=0.069..0.084 rows=10 loops=1)
+  Buffers: shared hit=10 read=2
+  ->  Index Scan using idx_orders_customer_created on orders  (cost=0.29..120.73 rows=30 width=12) (actual time=0.068..0.081 rows=10 loops=1)
+        Index Cond: (customer_user_id = 42)
+        Buffers: shared hit=10 read=2
+Planning:
+  Buffers: shared hit=19 read=1
+Planning Time: 0.793 ms
+Execution Time: 0.100 ms
+Index Scan using ix_movement_reference on stock_movements  (cost=0.42..8.44 rows=1 width=66) (actual time=0.020..0.021 rows=1 loops=1)
+  Index Cond: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Buffers: shared hit=4
+Planning Time: 1.550 ms
+Execution Time: 0.035 ms
+Limit  (cost=0.29..40.43 rows=10 width=12) (actual time=0.013..0.027 rows=10 loops=1)
+  Buffers: shared hit=12
+  ->  Index Scan using idx_orders_customer_created on orders  (cost=0.29..120.73 rows=30 width=12) (actual time=0.012..0.025 rows=10 loops=1)
+        Index Cond: (customer_user_id = 42)
+        Buffers: shared hit=12
+Planning Time: 0.061 ms
+Execution Time: 0.035 ms
+Index Scan using ix_movement_reference on stock_movements  (cost=0.42..8.44 rows=1 width=66) (actual time=0.030..0.032 rows=1 loops=1)
+  Index Cond: (((reference_type)::text = 'benchmark'::text) AND (reference_id = 50100))
+  Buffers: shared hit=4
+Planning Time: 0.109 ms
+Execution Time: 0.053 ms
+Limit  (cost=0.29..40.43 rows=10 width=12) (actual time=0.025..0.042 rows=10 loops=1)
+  Buffers: shared hit=12
+  ->  Index Scan using idx_orders_customer_created on orders  (cost=0.29..120.73 rows=30 width=12) (actual time=0.023..0.039 rows=10 loops=1)
+        Index Cond: (customer_user_id = 42)
+        Buffers: shared hit=12
+Planning Time: 0.103 ms
+Execution Time: 0.057 ms
