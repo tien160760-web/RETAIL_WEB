@@ -21,7 +21,6 @@ import { useAdminContext } from '../context/AdminContext';
 import {
   listAllInventory,
   listAllProcurementBranches,
-  listInventory,
   searchVariantsForProcurement,
 } from '../services/adminV2Api';
 import {
@@ -182,19 +181,29 @@ export function StockTransfersPage() {
     }));
   }, [branches, transfers]);
 
+  const activeBranches = useMemo(
+    () => branches.filter((b) => b.isActive),
+    [branches]
+  );
+
+  const activeBranchIds = useMemo(
+    () => new Set(activeBranches.map((b) => b.branchId)),
+    [activeBranches]
+  );
+
   const safeServerBranchId = useMemo(() => {
-    const canQueryBranch = (id: number) => isAdmin || userBranchIds.includes(id);
+    const canQueryActiveBranch = (id: number) =>
+      activeBranchIds.has(id) && (isAdmin || userBranchIds.includes(id));
     if (fromBranchFilter !== 'all') {
       const id = Number(fromBranchFilter);
-      if (canQueryBranch(id)) return id;
+      if (canQueryActiveBranch(id)) return id;
     }
     if (toBranchFilter !== 'all') {
       const id = Number(toBranchFilter);
-      if (canQueryBranch(id)) return id;
+      if (canQueryActiveBranch(id)) return id;
     }
-    if (!isAdmin && userBranchIds.length === 1) return userBranchIds[0];
     return null;
-  }, [fromBranchFilter, toBranchFilter, isAdmin, userBranchIds]);
+  }, [fromBranchFilter, toBranchFilter, activeBranchIds, isAdmin, userBranchIds]);
 
   const needsClientFilter =
     Boolean(debouncedSku) ||
@@ -397,16 +406,20 @@ export function StockTransfersPage() {
     let active = true;
     const timer = setTimeout(async () => {
       setIsSearchingStock(true);
-      const res = await listInventory({
+      const res = await listAllInventory({
         branchId: Number(fromBranchId),
         q: skuSearch.trim(),
-        stockStatus: 'all',
-        page: 1,
-        pageSize: 20,
       });
       if (!active) return;
       if (res.ok) {
-        setInventoryOptions(res.data.items.filter((i) => i.availableQty > 0));
+        mergeVariantMeta(
+          res.data.map((inv) => ({
+            variantId: inv.variantId,
+            sku: inv.sku,
+            productName: inv.productName,
+          }))
+        );
+        setInventoryOptions(res.data.filter((i) => i.availableQty > 0));
       } else {
         setInventoryOptions([]);
       }
@@ -416,12 +429,7 @@ export function StockTransfersPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [createOpen, fromBranchId, skuSearch]);
-
-  const activeBranches = useMemo(
-    () => branches.filter((b) => b.isActive),
-    [branches]
-  );
+  }, [createOpen, fromBranchId, skuSearch, mergeVariantMeta]);
 
   const openCreateModal = () => {
     const defaultFrom = activeBranches[0] ? String(activeBranches[0].branchId) : '';
@@ -577,6 +585,12 @@ export function StockTransfersPage() {
       setDetailTransfer(detailRes.data);
       setLoadedDetailId(detailRes.data.transferId);
       setDetailLoadError(null);
+      if (detailRes.data.status !== 'IN_TRANSIT') {
+        setActionMode(null);
+      }
+      if (detailRes.data.status !== 'PENDING') {
+        setConfirmApprove(null);
+      }
     } else {
       setLoadedDetailId(null);
       setDetailLoadError(detailRes.error.message);
@@ -588,6 +602,7 @@ export function StockTransfersPage() {
     const targetTransfer = confirmApprove.transfer;
     const targetAction = confirmApprove.action;
     const actionRequest = ++detailRequestRef.current;
+    setActionError(null);
     setIsSubmittingAction(true);
     const res = await approveStockTransfer(
       targetTransfer.transferId,
@@ -596,12 +611,10 @@ export function StockTransfersPage() {
     setIsSubmittingAction(false);
 
     if (!res.ok) {
-      setToast({ tone: 'error', message: res.error.message });
       setConfirmApprove(null);
-      if (
-        actionRequest === detailRequestRef.current &&
-        (res.error.code === 'TRANSFER_STATE' || res.error.status === 409)
-      ) {
+      if (actionRequest !== detailRequestRef.current) return;
+      setActionError(res.error.message);
+      if (res.error.code === 'TRANSFER_STATE' || res.error.status === 409) {
         await refreshDetailAndList(targetTransfer.transferId);
       }
       return;
@@ -611,6 +624,7 @@ export function StockTransfersPage() {
       setDetailTransfer(res.data);
       setLoadedDetailId(res.data.transferId);
       setDetailLoadError(null);
+      setActionError(null);
     }
     setConfirmApprove(null);
     setToast({
@@ -1380,6 +1394,14 @@ export function StockTransfersPage() {
               </div>
             )}
 
+            {actionError && (
+              <ToastBanner
+                tone="error"
+                message={actionError}
+                onDismiss={() => setActionError(null)}
+              />
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-[10px] bg-[#FAFAFA] border border-[#E4E4E7] text-[12.5px]">
               <div>
                 <p className="text-[#71717A]">Kho nguồn</p>
@@ -1447,14 +1469,6 @@ export function StockTransfersPage() {
                     ? 'Nhập số lượng thực nhận cho từng dòng (có thể nhập 0 nếu không nhận được). Nếu nhận thiếu so với số xuất, bắt buộc ghi lý do.'
                     : 'Chỉ xác nhận hoàn hàng khi kho đích đã ngừng hoạt động và kho nguồn đã kiểm đếm nhận lại đủ hàng.'}
                 </div>
-
-                {actionError && (
-                  <ToastBanner
-                    tone="error"
-                    message={actionError}
-                    onDismiss={() => setActionError(null)}
-                  />
-                )}
 
                 <div className="rounded-[8px] border border-[#E4E4E7] overflow-hidden">
                   <table className="w-full text-left border-collapse text-[12.5px]">

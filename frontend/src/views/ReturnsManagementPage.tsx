@@ -659,7 +659,7 @@ export function ReturnsManagementPage() {
                   const meta = refund
                     ? REFUND_STATUS_META[refund.status] ?? REFUND_STATUS_META.PENDING
                     : null;
-                  const canTriggerRefund = !refund || refund.status === 'FAILED';
+                  const canTriggerRefund = !refund || refund.status !== 'COMPLETED';
                   const isBusy = refundingOrderId === item.orderId;
                   return (
                     <tr key={item.orderId} className="hover:bg-[#FAFAFA]/80">
@@ -1013,14 +1013,17 @@ export function ReturnsManagementPage() {
                                   setReceiveInputs((prev) => {
                                     const curRestock = Number(prev[line.orderItemId]?.restockQty ?? 0);
                                     const nextRecNum = Number(nextRec);
+                                    const shouldClamp =
+                                      nextRec.trim() !== '' &&
+                                      Number.isFinite(nextRecNum) &&
+                                      curRestock > nextRecNum;
                                     return {
                                       ...prev,
                                       [line.orderItemId]: {
                                         receivedQty: nextRec,
-                                        restockQty:
-                                          Number.isFinite(nextRecNum) && curRestock > nextRecNum
-                                            ? String(Math.max(0, nextRecNum))
-                                            : prev[line.orderItemId]?.restockQty ?? '0',
+                                        restockQty: shouldClamp
+                                          ? String(Math.max(0, nextRecNum))
+                                          : prev[line.orderItemId]?.restockQty ?? '0',
                                       },
                                     };
                                   });
@@ -1173,7 +1176,7 @@ export function ReturnsManagementPage() {
                   </p>
                 )}
 
-                {(!detailReturn.refund || detailReturn.refund.status === 'FAILED') && (
+                {(!detailReturn.refund || detailReturn.refund.status !== 'COMPLETED') && (
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2 border-t border-[#E4E4E7]">
                     <label className="inline-flex items-center gap-2 text-[12px] text-[#52525B] cursor-pointer">
                       <input

@@ -395,24 +395,48 @@ export function ReportsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <StatCard
           label="Doanh thu thuần"
-          value={revenueError ? 'Lỗi' : formatVND(totalNetRevenue)}
+          value={
+            dateError
+              ? '—'
+              : revenueLoading
+                ? 'Đang tải...'
+                : revenueError
+                  ? 'Lỗi'
+                  : formatVND(totalNetRevenue)
+          }
           hint={
-            revenueError
-              ? 'Không tải được dữ liệu'
-              : `Chi hoàn tiền trong kỳ: ${formatVND(totalRefundsPaid)}`
+            dateError
+              ? 'Khoảng thời gian lọc chưa hợp lệ'
+              : revenueLoading
+                ? 'Đang đồng bộ báo cáo doanh thu...'
+                : revenueError
+                  ? 'Không tải được dữ liệu'
+                  : `Chi hoàn tiền trong kỳ: ${formatVND(totalRefundsPaid)}`
           }
           icon={<DollarSign className="w-4 h-4" />}
           tone="green"
         />
         <StatCard
           label="Số đơn hoàn tất"
-          value={ordersError ? 'Lỗi' : formatNumber(totalOrders)}
+          value={
+            dateError
+              ? '—'
+              : ordersLoading
+                ? 'Đang tải...'
+                : ordersError
+                  ? 'Lỗi'
+                  : formatNumber(totalOrders)
+          }
           hint={
-            ordersError
-              ? 'Không tải được dữ liệu'
-              : orderRows.length === 0
-                ? 'Chưa có đơn phát sinh trong kỳ'
-                : `${orderRows.length} ngày-chi nhánh có đơn`
+            dateError
+              ? 'Khoảng thời gian lọc chưa hợp lệ'
+              : ordersLoading
+                ? 'Đang đồng bộ báo cáo đơn hàng...'
+                : ordersError
+                  ? 'Không tải được dữ liệu'
+                  : orderRows.length === 0
+                    ? 'Chưa có đơn phát sinh trong kỳ'
+                    : `${orderRows.length} ngày-chi nhánh có đơn`
           }
           icon={<ShoppingBag className="w-4 h-4" />}
           tone="blue"
@@ -420,23 +444,45 @@ export function ReportsPage() {
         <StatCard
           label="Giá trị đơn trung bình"
           value={
-            revenueError || ordersError
-              ? 'Lỗi'
-              : overallAov === null
-                ? '—'
-                : formatVND(Math.round(overallAov))
+            dateError
+              ? '—'
+              : revenueLoading || ordersLoading
+                ? 'Đang tải...'
+                : revenueError || ordersError
+                  ? 'Lỗi'
+                  : overallAov === null
+                    ? '—'
+                    : formatVND(Math.round(overallAov))
           }
-          hint={totalOrders === 0 ? 'Chưa có đơn để tính trung bình' : 'Tổng doanh thu thuần / tổng số đơn'}
+          hint={
+            dateError
+              ? 'Khoảng thời gian lọc chưa hợp lệ'
+              : revenueLoading || ordersLoading
+                ? 'Đang tính theo kỳ lọc mới...'
+                : revenueError || ordersError
+                  ? 'Không tải được dữ liệu'
+                  : totalOrders === 0
+                    ? 'Chưa có đơn để tính trung bình'
+                    : 'Tổng doanh thu thuần / tổng số đơn'
+          }
           icon={<BarChart3 className="w-4 h-4" />}
         />
         <StatCard
           label="Tồn kho (trang đang xem)"
           value={
-            inventoryError
-              ? 'Lỗi'
-              : `${formatNumber(totalOnHandPage)} / ${formatNumber(totalAvailablePage)}`
+            inventoryLoading
+              ? 'Đang tải...'
+              : inventoryError
+                ? 'Lỗi'
+                : `${formatNumber(totalOnHandPage)} / ${formatNumber(totalAvailablePage)}`
           }
-          hint="Tồn thực tế / Tồn khả dụng"
+          hint={
+            inventoryLoading
+              ? 'Đang tải tồn kho theo bộ lọc...'
+              : inventoryError
+                ? 'Không tải được dữ liệu'
+                : 'Tồn thực tế / Tồn khả dụng'
+          }
           icon={<Warehouse className="w-4 h-4" />}
           tone="amber"
         />
@@ -453,7 +499,13 @@ export function ReportsPage() {
             </p>
           </div>
 
-          {revenueLoading ? (
+          {dateError ? (
+            <StatePanel
+              kind="error"
+              title="Khoảng thời gian không hợp lệ"
+              description={dateError}
+            />
+          ) : revenueLoading ? (
             <StatePanel kind="loading" title="Đang tải báo cáo doanh thu..." />
           ) : revenueError ? (
             <StatePanel
@@ -535,7 +587,13 @@ export function ReportsPage() {
             </p>
           </div>
 
-          {ordersLoading ? (
+          {dateError ? (
+            <StatePanel
+              kind="error"
+              title="Khoảng thời gian không hợp lệ"
+              description={dateError}
+            />
+          ) : ordersLoading ? (
             <StatePanel kind="loading" title="Đang tải báo cáo đơn hàng..." />
           ) : ordersError ? (
             <StatePanel
@@ -633,7 +691,13 @@ export function ReportsPage() {
           </div>
         </div>
 
-        {productsLoading ? (
+        {dateError ? (
+          <StatePanel
+            kind="error"
+            title="Khoảng thời gian không hợp lệ"
+            description={dateError}
+          />
+        ) : productsLoading ? (
           <StatePanel kind="loading" title="Đang tải thống kê sản phẩm..." />
         ) : productsError ? (
           <StatePanel
