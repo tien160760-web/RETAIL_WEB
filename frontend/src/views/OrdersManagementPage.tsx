@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -93,13 +93,17 @@ export function OrdersManagementPage() {
   }, [searchInput]);
 
   const hasClientFilter = statusFilter !== 'all' || Boolean(debouncedQuery);
+  const listRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
 
   const fetchOrders = useCallback(async () => {
+    const request = ++listRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
 
     if (!hasClientFilter) {
       const res = await listStaffOrders({ page, pageSize });
+      if (request !== listRequestRef.current) return;
       if (res.ok) {
         if (page > 1 && res.data.items.length === 0 && res.data.total > 0) {
           setPage(Math.max(1, Math.ceil(res.data.total / pageSize)));
@@ -118,6 +122,7 @@ export function OrdersManagementPage() {
     }
 
     const res = await listAllStaffOrders();
+    if (request !== listRequestRef.current) return;
     if (!res.ok) {
       setOrders([]);
       setTotal(0);
@@ -170,6 +175,7 @@ export function OrdersManagementPage() {
   };
 
   const openDetailModal = async (order: StaffOrderSummary) => {
+    const request = ++detailRequestRef.current;
     setDetailError(null);
     setIsLoadingDetail(true);
     setDetailOrder({
@@ -183,6 +189,7 @@ export function OrdersManagementPage() {
       shipment: null,
     });
     const res = await getStaffOrderDetail(order.orderId);
+    if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailOrder(res.data);
@@ -599,7 +606,11 @@ export function OrdersManagementPage() {
             : undefined
         }
         maxWidthClass="max-w-[820px]"
-        onClose={() => !isSubmitting && setDetailOrder(null)}
+        onClose={() => {
+          if (isSubmitting) return;
+          detailRequestRef.current += 1;
+          setDetailOrder(null);
+        }}
         footer={
           detailOrder && (
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
@@ -607,7 +618,7 @@ export function OrdersManagementPage() {
                 {canCancelDetail && !cancelOpen && (
                   <button
                     type="button"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isLoadingDetail}
                     onClick={() => {
                       setCancelOpen(true);
                       setDetailError(null);
@@ -626,7 +637,7 @@ export function OrdersManagementPage() {
                     detailOrder.paymentStatus === 'PAID') && (
                     <button
                       type="button"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || isLoadingDetail}
                       onClick={() => void handleConfirmOrder()}
                       className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
@@ -639,7 +650,7 @@ export function OrdersManagementPage() {
                 {detailOrder.orderStatus === 'CONFIRMED' && (
                   <button
                     type="button"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isLoadingDetail}
                     onClick={() => void handlePrepareOrder()}
                     className="h-[36px] px-4 rounded-[8px] btn-blue-glow text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
@@ -652,7 +663,10 @@ export function OrdersManagementPage() {
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() => setDetailOrder(null)}
+                  onClick={() => {
+                    detailRequestRef.current += 1;
+                    setDetailOrder(null);
+                  }}
                   className="h-[36px] px-4 rounded-[8px] btn-glass text-[13px] font-medium cursor-pointer"
                 >
                   Đóng

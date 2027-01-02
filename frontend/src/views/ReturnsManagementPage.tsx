@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -77,13 +77,18 @@ export function ReturnsManagementPage() {
   const [refundingOrderId, setRefundingOrderId] = useState<number | null>(null);
   const [simulateCancelFailure, setSimulateCancelFailure] = useState(false);
 
+  const queueRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
+
   const fetchQueue = useCallback(async () => {
+    const request = ++queueRequestRef.current;
     setIsLoading(true);
     setLoadError(null);
     const res = await listStaffReturns({
       status: statusFilter,
       offset,
     });
+    if (request !== queueRequestRef.current) return;
     if (res.ok) {
       setReturns(res.data.items);
       setCancellations(res.data.cancellations);
@@ -112,6 +117,7 @@ export function ReturnsManagementPage() {
   };
 
   const openDetailModal = async (item: StaffReturnItem) => {
+    const request = ++detailRequestRef.current;
     setDetailReturn(item);
     setRejectOpen(false);
     setRejectReason('');
@@ -120,6 +126,7 @@ export function ReturnsManagementPage() {
     initReceiveInputs(item);
     setIsLoadingDetail(true);
     const res = await getStaffReturnDetail(item.returnId);
+    if (request !== detailRequestRef.current) return;
     setIsLoadingDetail(false);
     if (res.ok) {
       setDetailReturn(res.data);
@@ -460,8 +467,16 @@ export function ReturnsManagementPage() {
           returns.length === 0 ? (
             <StatePanel
               kind="empty"
-              title="Chưa có yêu cầu trả hàng nào"
-              description="Khi khách gửi yêu cầu trả hàng cho đơn thuộc chi nhánh bạn, phiếu sẽ hiển thị tại đây."
+              title={
+                offset > 0
+                  ? 'Trang này không còn yêu cầu trả hàng nào'
+                  : 'Chưa có yêu cầu trả hàng nào'
+              }
+              description={
+                offset > 0
+                  ? 'Bấm Trước để quay lại trang dữ liệu liền trước.'
+                  : 'Khi khách gửi yêu cầu trả hàng cho đơn thuộc chi nhánh bạn, phiếu sẽ hiển thị tại đây.'
+              }
             />
           ) : (
             <div className="overflow-x-auto">
@@ -549,8 +564,16 @@ export function ReturnsManagementPage() {
         ) : cancellations.length === 0 ? (
           <StatePanel
             kind="empty"
-            title="Không có đơn hủy cần hoàn tiền"
-            description="Các đơn đã thanh toán trực tuyến rồi bị hủy thuộc chi nhánh sẽ xuất hiện tại đây."
+            title={
+              offset > 0
+                ? 'Trang này không còn đơn hủy nào'
+                : 'Không có đơn hủy cần hoàn tiền'
+            }
+            description={
+              offset > 0
+                ? 'Bấm Trước để quay lại trang dữ liệu liền trước.'
+                : 'Các đơn đã thanh toán trực tuyến rồi bị hủy thuộc chi nhánh sẽ xuất hiện tại đây.'
+            }
           />
         ) : (
           <div className="overflow-x-auto">
