@@ -53,8 +53,10 @@ def sanitize(encoded):
         # checksums) before reopening and fully decoding the pixels.
         with Image.open(BytesIO(raw), formats=["PNG", "JPEG"]) as image:
             if (
-                image.width * image.height > MAX_EVIDENCE_PIXELS
-                or image.is_animated
+                image.format not in ("PNG", "JPEG")
+                or image.width * image.height > MAX_EVIDENCE_PIXELS
+                or getattr(image, "is_animated", False)
+                or getattr(image, "n_frames", 1) != 1
             ):
                 raise ValueError
             image.verify()
