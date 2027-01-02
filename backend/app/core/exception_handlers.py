@@ -79,10 +79,9 @@ async def unexpected_exception_handler(
     exc: Exception,
 ):
     logger.error(
-        "Unexpected error on %s %s",
+        "Unexpected %s on %s",
+        type(exc).__name__,
         request.method,
-        request.url.path,
-        exc_info=(type(exc), exc, exc.__traceback__),
     )
 
     return JSONResponse(
