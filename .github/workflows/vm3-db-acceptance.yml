@@ -27,11 +27,20 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install PostgreSQL 16 client and application requirements
+      - name: Use PostgreSQL 16 tools from the same container image
         run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/retail-pg-client" "$RUNNER_TEMP/retail-vm3-backup"
+          cat > "$RUNNER_TEMP/retail-pg-client/pg-tool" <<'SH'
+          #!/bin/sh
+          exec docker exec -i --user "$(id -u):$(id -g)" \
+            -e PGHOST=127.0.0.1 -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD \
+            retail-vm3-ci "$(basename "$0")" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/retail-pg-client/pg-tool"
+          for tool in psql createdb pg_dump pg_restore; do
+            ln -s pg-tool "$RUNNER_TEMP/retail-pg-client/$tool"
+          done
+          echo "$RUNNER_TEMP/retail-pg-client" >> "$GITHUB_PATH"
           python -m pip install -r requirements-test.txt
       - name: Create isolated PostgreSQL with persistent named volume
         run: |
@@ -39,6 +48,7 @@ jobs:
           docker volume create retail-vm3-ci-data
           docker run -d --name retail-vm3-ci \
             --mount source=retail-vm3-ci-data,target=/var/lib/postgresql/data \
+            --mount type=bind,source="$RUNNER_TEMP/retail-vm3-backup",target="$RUNNER_TEMP/retail-vm3-backup" \
             -p 127.0.0.1:5432:5432 \
             -e POSTGRES_USER=ci_dba -e POSTGRES_PASSWORD=ci_dba_ephemeral \
             -e POSTGRES_DB=retail_ci postgres:16-alpine \
@@ -85,6 +95,7 @@ jobs:
           docker rm -f retail-vm3-ci
           docker run -d --name retail-vm3-ci \
             --mount source=retail-vm3-ci-data,target=/var/lib/postgresql/data \
+            --mount type=bind,source="$RUNNER_TEMP/retail-vm3-backup",target="$RUNNER_TEMP/retail-vm3-backup" \
             -p 127.0.0.1:5432:5432 \
             -e POSTGRES_USER=ci_dba -e POSTGRES_PASSWORD=ci_dba_ephemeral \
             -e POSTGRES_DB=retail_ci postgres:16-alpine \
