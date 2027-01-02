@@ -279,6 +279,8 @@ Không chạy lệnh này trỏ vào production. Để nâng cấp database phá
 
 ### Tạo dữ liệu mẫu lặp lại an toàn
 
+Với cửa hàng demo dùng seed_storefront, xem [bộ mở rộng 24 sản phẩm và 72 ảnh nội bộ](demo-gallery.md).
+
 Từ `backend`, chạy lệnh sau. Nếu các biến môi trường chưa được đặt, script yêu cầu nhập mật khẩu ẩn (bcrypt, tối thiểu 12 bytes, tối đa 72 bytes); không ghi mật khẩu vào Git, README, log hay gửi trong báo cáo:
 
 ```powershell

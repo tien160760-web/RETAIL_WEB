@@ -22,7 +22,7 @@ TABLES = (
 )
 
 
-class StorefrontSeedPostgresTests(unittest.TestCase):
+class StorefrontDatabase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         database_url = os.environ.get("RETAIL_TEST_DATABASE_URL")
@@ -55,6 +55,8 @@ class StorefrontSeedPostgresTests(unittest.TestCase):
             check=True,
         )
 
+
+class StorefrontSeedPostgresTests(StorefrontDatabase):
     def test_seed_and_rerun_preserve_storefront_data(self):
         from scripts.seed_storefront import seed_storefront_data
 
@@ -194,3 +196,50 @@ class StorefrontSeedPostgresTests(unittest.TestCase):
     @staticmethod
     def password_hashes(conn):
         return conn.execute(text("SELECT username, password_hash FROM users ORDER BY username")).all()
+
+
+class DemoGalleryTests(StorefrontDatabase):
+    def test_gallery_preserves_edits_and_balances(self):
+        from sqlalchemy.orm import Session
+        from scripts.seed_demo_gallery import extend
+        from scripts.seed_storefront import seed_storefront_data
+
+        passwords = dict.fromkeys(("ADMIN", "BRANCH_MANAGER", "STAFF", "CUSTOMER"), token_urlsafe(24))
+        seed_storefront_data(self.isolated_url, passwords)
+        with Session(self.engine) as db, db.begin():
+            hashes = db.execute(text("SELECT user_id,password_hash FROM users ORDER BY 1")).all()
+            db.execute(text("""
+                UPDATE product_images SET image_url='https://shop.test/custom.jpg'
+                WHERE product_id=(SELECT product_id FROM products WHERE slug='iphone-x')
+            """))
+            extend(db, "https://shop.test")
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE products SET product_name='Edited' WHERE slug='den-ban-mint'"))
+            conn.execute(text("""
+                UPDATE inventory_levels SET reserved_qty=1
+                WHERE variant_id=(SELECT variant_id FROM product_variants WHERE sku='DEMO-MINT-1')
+            """))
+            before = conn.execute(text("SELECT * FROM stock_movements ORDER BY 1")).all()
+        with Session(self.engine) as db, db.begin():
+            extend(db, "https://shop.test")
+        with self.engine.connect() as conn:
+            self.assertTrue(hashes == conn.execute(text("SELECT user_id,password_hash FROM users ORDER BY 1")).all())
+            self.assertEqual(conn.execute(text("SELECT * FROM stock_movements ORDER BY 1")).all(), before)
+            self.assertEqual(conn.scalar(text("SELECT sum(reserved_qty) FROM inventory_levels")), 3)
+            self.assertEqual(conn.scalar(text("SELECT product_name FROM products WHERE slug='den-ban-mint'")), "Edited")
+            self.assertEqual(conn.scalar(text("""
+                SELECT count(*) FROM product_images WHERE image_url='https://shop.test/custom.jpg'
+            """)), 1)
+            self.assertEqual(conn.scalar(text("SELECT count(*) FROM products")), 24)
+            self.assertEqual(conn.scalar(text("SELECT count(*) FROM inventory_levels")), 183)
+            self.assertFalse(conn.execute(text("""
+                SELECT p.slug FROM products p LEFT JOIN product_images i USING(product_id)
+                GROUP BY p.slug HAVING count(DISTINCT i.image_url) <>
+                    CASE WHEN p.slug='iphone-x' THEN 1 ELSE 3 END
+                    OR count(*) FILTER (WHERE i.is_primary) <> 1
+            """)).all())
+            self.assertFalse(conn.execute(text("""
+                SELECT l.inventory_id FROM inventory_levels l
+                LEFT JOIN stock_movements m USING(branch_id,variant_id)
+                GROUP BY l.inventory_id HAVING l.on_hand_qty <> coalesce(sum(m.qty_change),0)
+            """)).all())
