@@ -46,6 +46,8 @@ class StockOperations(StockFixture, unittest.TestCase):
         super().setUp()
         with self.engine.begin() as db:
             db.exec_driver_sql("""
+                -- Checkout can win the race with a transfer and leave a pending order.
+                TRUNCATE orders RESTART IDENTITY CASCADE;
                 TRUNCATE stock_transfer_items,stock_transfers,inventory_adjustment_items,inventory_adjustments;
                 UPDATE branches SET is_active=true;
             """)
