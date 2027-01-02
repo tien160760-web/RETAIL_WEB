@@ -28,7 +28,18 @@ pg_restore --exit-on-error --single-transaction -d retail_restore "$DUMP"
 python scripts/ops/backup.py verify "$DUMP"
 ```
 
+Bản dump -Fc không dùng --create không phục hồi ACL cấp database. Trên đúng database khôi phục cô lập, DBA phải thu hồi quyền PUBLIC và cấp lại CONNECT trước khi sử dụng. Không chạy trên database nguồn:
+
+```sql
+REVOKE ALL ON DATABASE retail_restore FROM PUBLIC;
+GRANT CONNECT ON DATABASE retail_restore TO retail_migrator, retail_app;
+```
+
+Chạy lại grants.sql bằng retail_migrator; kiểm tra quyền sở hữu bảng/view là retail_migrator, backend đăng nhập đúng retail_app. Thử đọc ghi một bản ghi kiểm thử trên database khôi phục rồi hoàn tác/xoá bản ghi thử; kiểm tra CREATE TABLE, CREATE TEMP TABLE, CREATE ROLE, SET ROLE retail_migrator và đọc alembic_version đều bị từ chối. Xác minh API thật kết nối database khôi phục bằng runtime role, không dùng tài khoản DBA.
+
 Đối chiếu đếm đơn, dòng hàng, số dư kho, biến động và tổng tiền. Các chỉ số này không phát hiện mọi thay đổi từng dòng.
+
+Workflow `vm3-db-acceptance.yml` chỉ chạy trên PostgreSQL 16/container và database kiểm thử cô lập; đối chiếu quyền, sao lưu, tạo lại container từ named volume và phục hồi database. Kết quả CI không thay thế việc kiểm tra hostname/TLS, firewall, storage mount, volume backup ngoài máy chủ và restart VM thực.
 
 ## WAL và PITR
 

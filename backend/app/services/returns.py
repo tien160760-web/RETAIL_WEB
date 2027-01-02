@@ -36,23 +36,40 @@ def window_days():
     )
 
 
+MAX_EVIDENCE_BYTES = 2 * 1024**2
+MAX_EVIDENCE_PIXELS = 8_000_000
+MAX_EVIDENCE_BASE64 = 4 * ((MAX_EVIDENCE_BYTES + 2) // 3)
+
+
 def sanitize(encoded):
     try:
-        raw = base64.b64decode(encoded, validate=True)
-        if len(raw) > 2 * 1024**2:
+        # Bound the allocation before decoding untrusted Base64.
+        if len(encoded) > MAX_EVIDENCE_BASE64:
             raise ValueError
+        raw = base64.b64decode(encoded, validate=True)
+        if not raw or len(raw) > MAX_EVIDENCE_BYTES:
+            raise ValueError
+        # Restrict all decoding to PNG/JPEG. Verify structure (including PNG
+        # checksums) before reopening and fully decoding the pixels.
         with Image.open(BytesIO(raw), formats=["PNG", "JPEG"]) as image:
-            if image.width * image.height > 8000000 or image.is_animated:
+            if (
+                image.format not in ("PNG", "JPEG")
+                or image.width * image.height > MAX_EVIDENCE_PIXELS
+                or getattr(image, "is_animated", False)
+                or getattr(image, "n_frames", 1) != 1
+            ):
                 raise ValueError
-            output = BytesIO()
+            image.verify()
+        with Image.open(BytesIO(raw), formats=["PNG", "JPEG"]) as image:
+            image.load()
             rgb = image.convert("RGB")
             rgb.info.clear()
             rgb.thumbnail((1600, 1600))
+            output = BytesIO()
             rgb.save(output, "JPEG", quality=85)
             return base64.b64encode(output.getvalue()).decode("ascii")
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise AppException("INVALID_IMAGE", "Ảnh PNG/JPEG không hợp lệ", 422) from exc
-
 
 def conflict(message):
     raise AppException("RETURN_CONFLICT", message, 409)

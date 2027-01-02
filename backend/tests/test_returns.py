@@ -78,6 +78,18 @@ class Returns(StockFixture, TestCase):
             headers={"Authorization": "Bearer " + token},
         )
 
+    def test_jpeg_evidence_uploaded_and_decoded(self):
+        jpeg = BytesIO()
+        Image.new("RGB", (8, 5), "blue").save(jpeg, "JPEG")
+        payload = dict(self.data, evidence_images=[base64.b64encode(jpeg.getvalue()).decode()])
+        response = self.call(2, "", payload)
+        assert response.status_code == 201
+        detail = self.call(2, "/1")
+        assert detail.status_code == 200
+        with Image.open(BytesIO(base64.b64decode(detail.json()["evidence_images"][0]))) as image:
+            assert image.format == "JPEG"
+            assert image.size == (8, 5)
+
     def race(self, fn):
         barrier = Barrier(2)
 

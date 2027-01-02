@@ -2,7 +2,7 @@ name: V3 candidate validation (isolated)
 
 on:
   push:
-    branches: ['candidate/retail-v3-clean', 'fix/catalog-open-prices-only']
+    branches: ['candidate/retail-v3-clean', 'fix/catalog-open-prices-only', 'candidate/retail-v3-ready']
   workflow_dispatch:
 
 permissions:
